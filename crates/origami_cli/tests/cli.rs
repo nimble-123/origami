@@ -1779,7 +1779,8 @@ fn a_directory_named_fix_is_written_with_a_dot_slash() {
             .unwrap();
         assert_eq!(out.status.code(), Some(1), "{args:?}");
         let doc = json_of(&out.stderr);
-        assert_eq!(doc["files"][0]["path"], "fix/z.prog.abap", "{args:?}");
+        let path = doc["files"][0]["path"].as_str().unwrap().replace('\\', "/");
+        assert_eq!(path, "fix/z.prog.abap", "{args:?}");
     }
     // As the first argument it is the subcommand, which walks the working
     // directory when it has no path.
@@ -1789,7 +1790,9 @@ fn a_directory_named_fix_is_written_with_a_dot_slash() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
-    assert_eq!(json_of(&out.stderr)["files"][0]["path"], "fix/z.prog.abap");
+    let doc = json_of(&out.stderr);
+    let path = doc["files"][0]["path"].as_str().unwrap().replace('\\', "/");
+    assert_eq!(path, "fix/z.prog.abap");
     let out = origami()
         .current_dir(d.path())
         .args(["fix", "./fix", "--no-config", "--check"])
