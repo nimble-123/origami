@@ -1,0 +1,19 @@
+[package]
+name = "origami_fix"
+description = "Rewrite engine of the origami ABAP formatter: rules, independent checks and fallback for origami fix"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+documentation.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+origami_syntax.workspace = true
+origami_abap.workspace = true
+
+[lints]
+workspace = true

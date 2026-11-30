@@ -5,6 +5,7 @@ members = [
     "crates/origami_layout",
     "crates/origami_abap",
     "crates/origami_cds",
+    "crates/origami_fix",
     "crates/origami_core",
     "crates/origami_cli",
     "crates/origami_wasm",
@@ -28,6 +29,7 @@ origami_syntax = { path = "crates/origami_syntax", version = "0.5.0" } # x-relea
 origami_layout = { path = "crates/origami_layout", version = "0.5.0" } # x-release-please-version
 origami_abap = { path = "crates/origami_abap", version = "0.5.0" } # x-release-please-version
 origami_cds = { path = "crates/origami_cds", version = "0.5.0" } # x-release-please-version
+origami_fix = { path = "crates/origami_fix", version = "0.5.0" } # x-release-please-version
 origami_core = { path = "crates/origami_core", version = "0.5.0" } # x-release-please-version
 
 serde = { version = "1.0", features = ["derive"] }

@@ -1,6 +1,6 @@
 //! origami core: the single `format` entry point used by the CLI, the fuzzer
-//! and the benchmarks. The core performs no file, network or environment
-//! access and starts no threads.
+//! and the benchmarks, and `fix`, which rewrites before it formats. The core
+//! performs no file, network or environment access and starts no threads.
 
 mod check;
 pub mod detect;
@@ -13,11 +13,12 @@ pub use explain::{Explained, RULE_PHRASES};
 #[cfg(feature = "fault-injection")]
 pub use options::Fault;
 pub use options::Options;
+pub use origami_fix::Rule as FixRule;
 pub use origami_syntax::{
     BreakCause, Case, Code, Edition, Language, Note, Position, RuleId, Scope, Severity, Stats,
     Style,
 };
-pub use result::{FormatResult, Reported, ReportedRange, Status};
+pub use result::{Fixed, FormatResult, Reported, ReportedRange, Rewrite, Status};
 
 use origami_syntax::{Diagnostic, LineIndex, SourceText};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -51,6 +52,78 @@ pub fn format_lines(
 ) -> FormatResult {
     guarded(|| format_inner(input, hint, opts, lines, false).result)
         .unwrap_or_else(|d| error_result(None, &d, ""))
+}
+
+/// Rewrites one source with `rules` (docs/REWRITES.md) and formats the
+/// result with [`format`]. Only ABAP is rewritten; for every other language,
+/// and for input `format` does not get to format (an error, more than
+/// [`MAX_INPUT_LEN`] bytes), the result is `format`'s, and so it is when no
+/// rule changes anything, in particular with no rules. Never panics: a
+/// panic inside becomes X002.
+pub fn fix(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Fixed {
+    guarded(|| fix_inner(input, hint, opts, rules)).unwrap_or_else(|d| Fixed {
+        result: error_result(None, &d, ""),
+        rewrites: Vec::new(),
+    })
+}
+
+fn fix_inner(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Fixed {
+    let formatted = |result| Fixed {
+        result,
+        rewrites: Vec::new(),
+    };
+    if rules.is_empty() || input.len() > MAX_INPUT_LEN || opts.validate().is_err() {
+        return formatted(format(input, hint, opts));
+    }
+    let src = match SourceText::decode(input) {
+        Ok(src) if detect::detect(&src, hint) == Ok(Language::Abap) => src,
+        _ => return formatted(format(input, hint, opts)),
+    };
+    let rewritten = origami_fix::rewrite(src.text(), rules);
+    let index = LineIndex::new(src.text());
+    let warnings = rewritten
+        .diagnostics
+        .iter()
+        .map(|d| Reported::from(d, &index));
+    let Some(text) = rewritten.text else {
+        let mut result = format(input, hint, opts);
+        result.diagnostics.splice(0..0, warnings);
+        return formatted(result);
+    };
+    // F.10: the formatter and its self-check see the rewritten source.
+    let mut result = format(
+        &src.encode(&text),
+        &LanguageHint::Explicit(Language::Abap),
+        opts,
+    );
+    result.diagnostics.splice(0..0, warnings);
+    let Some(output) = &result.output else {
+        return formatted(result);
+    };
+    result.changed = output.as_slice() != input;
+    result.status = if result.changed {
+        Status::Formatted
+    } else {
+        Status::Unchanged
+    };
+    // The self-check makes output token k the rewritten source's token k.
+    let mut rewrites = SourceText::decode(output)
+        .ok()
+        .and_then(|out| {
+            let tokens = check::relex(Language::Abap, out.text()).ok()?.tokens;
+            let index = LineIndex::new(out.text());
+            let at = |a: &origami_fix::Applied| {
+                let t = tokens.get(a.token.0 as usize)?;
+                Some(Rewrite {
+                    rule: a.rule,
+                    at: index.position(t.start),
+                })
+            };
+            rewritten.applied.iter().map(at).collect::<Option<Vec<_>>>()
+        })
+        .unwrap_or_default();
+    rewrites.sort_by_key(|r| (r.at.offset, r.rule));
+    Fixed { result, rewrites }
 }
 
 /// Runs `f`; a panic inside becomes an X002 diagnostic.

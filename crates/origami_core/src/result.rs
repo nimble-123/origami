@@ -72,3 +72,30 @@ impl FormatResult {
         self.diagnostics.iter().any(|d| d.code == code)
     }
 }
+
+/// The result of [`fix`](crate::fix).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fixed {
+    /// What `format` returns for the rewritten source, plus W005 for
+    /// discarded rewrites. `changed` and `status` compare the output with
+    /// the input. W005 ranges refer to the input; the ranges of the other
+    /// diagnostics refer to the rewritten source, which has the input's
+    /// lines unless a rewrite moved a comment to another line.
+    pub result: FormatResult,
+    /// The rewrites in the output, in output order. Empty when there is no
+    /// output.
+    pub rewrites: Vec<Rewrite>,
+}
+
+/// One rewrite, located in the output like a [`Note`](crate::Note): the
+/// line of `at` is a 1-based line of the formatted output, so a reviewer
+/// note can go below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Rewrite {
+    /// `ABAP-FIX-001` etc.
+    pub rule: &'static str,
+    /// Where the rewritten token starts in the output (normalized like
+    /// `Explained::output_text`): the anchor, or for a removed anchor the
+    /// token that followed it.
+    pub at: Position,
+}

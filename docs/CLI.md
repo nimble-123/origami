@@ -218,6 +218,7 @@ for the path `<internal>`.
 | W002 | warning | unit, comment line or file left as written because of the 255-character limit (a comment line may be indented less) | 0 / 5 | file | yes |
 | W003 | warning | unknown statement formatted generically | 0 / 5 | file | yes |
 | W004 | warning | nesting-depth or size limit reached; the affected units, or the whole file, are left as written | 0 / 5 | file | yes |
+| W005 | warning | `fix`: a rewrite failed its check; the rewrites of the statement, or of the whole file, are discarded and it is only formatted ([REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
 | W101 | warning | unknown config key | 0 / 5 | run | yes |
 | X001 | internal | self-check failed after quarantine | 70 | file | yes |
 | X002 | internal | panic caught | 70 | file | yes |
