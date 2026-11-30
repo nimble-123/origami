@@ -26,7 +26,8 @@ specification both are written from.
 
 ```toml
 [fix]
-rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-006", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009"]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-006", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009",
+         "ABAP-FIX-010", "ABAP-FIX-011", "ABAP-FIX-012", "ABAP-FIX-013", "ABAP-FIX-014", "ABAP-FIX-015"]
 abap_release = "7.54"
 ```
 
@@ -50,8 +51,9 @@ abap_release = "7.54"
   only when `abap_release` is set and at least that release. A rule listed
   in `rules` that does not run for this reason is reported once per
   configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
-  `--strict`), not silently left out. Of the rules of this document, only
-  ABAP-FIX-006 has one (7.54).
+  `--strict`), not silently left out. Of the rules of this document,
+  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40) and ABAP-FIX-011 (7.52) have
+  one; the others have none.
 * A rule may also depend on the release in what it writes (for example
   `ADD 1 TO x` as `x += 1` from 7.54 and as `x = x + 1` below). The rule
   and its check read the configured release; such a rule states the
@@ -146,6 +148,39 @@ Word texts are compared without regard to letter case.
   `a + b`, `|text|`, `DATA(lv_x)`. Every part after the head is glued, so a
   data object is read forward from its head and ends at the first token
   that does not continue it; it never contains a comment or a pragma.
+* **Inline declaration.** The `WORD` `DATA` or `FINAL`, a glued `(`, a glued
+  `WORD` and a glued `)`: `DATA(lv_x)`, `FINAL(lv_x)`.
+* **Variable name.** The variable name of a `WORD` is its text up to the
+  first `-`, or its whole text if it has none: `ls_s` for `ls_s-comp`.
+  Variable names are compared without regard to letter case. A name (see
+  "Data object") says that a word is not a number; its variable name says
+  which data object it starts from. The rules compare the variable names of
+  any words with that of a target that is a name.
+* **Tail.** The `PRAGMA` tokens directly in front of a statement's period;
+  there may be none. A rule that rewrites up to the end of a statement
+  leaves the tail and the period where they are.
+* **Call bracket.** A `(` glued to a `WORD` and followed by a token that is
+  not glued, with the `)` that closes it: the bracket of `m( … )`, unlike
+  the offset and length of `x+2(3)` or the dynamic name of `o->(name)`.
+* **Blocks, procedures, loops.** The structural pass pairs each statement
+  that opens a block with the statement that closes it
+  (`crates/origami_abap/src/block_pairs.rs`): `IF` with `ENDIF`, `LOOP`
+  with `ENDLOOP`, a `SELECT` or `WITH` that opens a loop with `ENDSELECT` or
+  `ENDWITH`, and so on. A statement **lies in** a block when it stands
+  between the two. A **procedure** is a block whose opener has the lead
+  word (section ABAP-FIX-003, "Structure level") `METHOD`, `FORM` or
+  `FUNCTION`. A **loop** is a block whose opener has the lead word `LOOP`,
+  `DO`, `WHILE`, `SELECT`, `WITH` or `PROVIDE`.
+* **Local variable.** A `WORD` V is a local variable for a statement S that
+  lies in a procedure when a statement of that procedure in front of S
+  declares it: a statement whose lead word is `DATA`, whose structure level
+  (section ABAP-FIX-003) is 0, that contains no `BEGIN OF` and no `END OF`,
+  and one of whose chain elements starts with a `WORD` whose text equals
+  V's variable name. A **chain element** of a declaration is the token
+  sequence after its lead word, or after a colon directly behind the lead
+  word, up to the next `COMMA` at depth 0 or the period. Parameters,
+  attributes, global variables and `STATICS` are not local variables;
+  neither is a component declared between `DATA BEGIN OF` and `DATA END OF`.
 
 ### Logical regions
 
@@ -234,7 +269,7 @@ A rule reports each change as an **edit**: its rule ID, its anchor token
 A rule whose output depends on `abap_release` reads the configured release;
 so does its check.
 
-The three rules of this document in these terms: ABAP-FIX-001 replaces the
+For example, the first three rules in these terms: ABAP-FIX-001 replaces the
 range T by a new token, ABAP-FIX-002 the range from N to `IS` by the
 operand, `IS` and a new `NOT`, ABAP-FIX-003 the range of the colon and the
 token after it by that token, unglued.
@@ -2060,6 +2095,1120 @@ except ABAP-FIX-003, whose colon does not matter here.
   `REFERENCE(!…)`, method and type names, `EVENTS`, RAP handler parameters,
   `!table_line`, `!class_constructor`.
 
+### ABAP-FIX-010: `NEW` instead of `CREATE OBJECT`
+
+ABAP Cleaner rule: `CREATE_OBJECT` ("Replace CREATE OBJECT with NEW
+constructor"). Its one option, `ProcessChains` ("Unchain CREATE OBJECT:
+chains", on by default), has no counterpart, as in ABAP-FIX-004. Minimum
+release: 7.40, the release of the instance operator `NEW` (topic
+`ABENNEWS-740-EXPRESSIONS`; ABAP Cleaner: `REQUIRED_RELEASE_740`,
+`CreateObjectRule.java`, line 46). The output does not depend on the
+release beyond that.
+
+The rule is much smaller than ABAP Cleaner's: it rewrites only a target
+that is a local variable which nothing but the statement itself can read
+(conditions 6 to 9). On the corpus that is 800 of the 1,847 statements
+ABAP Cleaner changes; "Why the conditions" says why the others cannot be
+proven from the tokens.
+
+**Pattern.** An anchor token C (the `CREATE`) is rewritten when all of these
+hold:
+
+1. C is the first token of its statement, the `WORD` `CREATE` in keyword
+   position, and the second token is the free `WORD` `OBJECT`.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. The third token O, the target, is a name (section "Terms", "Data
+   object") that is not glued, does not start with `<` and contains no `-`,
+   and the token after O is the period or not glued.
+4. After O follow, in this order and with nothing else between them:
+   optionally the free `WORD` `TYPE` and a `WORD` K, the class, whose next
+   token is the period or not glued; optionally the free `WORD`
+   `EXPORTING`, call it E, and the parameter list P; the tail (section
+   "Terms") and the period. P is the token sequence from the token after E
+   up to, not including, the tail. It is not empty, its first token is a
+   `WORD`, its second the free `WORD` `=`, and at depth 0 (nested brackets
+   skipped) it contains no free `WORD` `EXCEPTIONS`.
+5. None of C, `OBJECT`, K and E has a trailing comment.
+6. The statement lies in a procedure, and O is a local variable for it
+   (section "Terms").
+7. The statement lies in no loop and in no block opened by `TRY` that lies
+   inside that procedure.
+8. No `WORD` of the statement after O, and no `WORD` of the statements
+   between the procedure's opener and the statement except the first token
+   of the chain element that declares O, has O's variable name. No
+   verbatim token of the file contains O's text as a word: bounded on both
+   sides by the start or end of the token or by a character that is not a
+   letter, a digit or `_` (any letter case).
+9. No statement of the procedure in front of the statement has the lead
+   word `ASSIGN` and contains a `(` that is not glued to the token before it
+   (a dynamic name: `ASSIGN (lv_name) TO <fs>`).
+
+**After.** The edit names the range from C to the last token of P; without
+P, to K; without K, to O. Its sequence is, in this order:
+
+1. O, kept, with C's `glued` flag;
+2. a new `WORD` `=`, not glued;
+3. a new `WORD` `NEW`, not glued;
+4. K, kept, not glued; without `TYPE`, a new `WORD` `#`, not glued;
+5. a new `(`, glued;
+6. the tokens of P, kept, the first not glued, the others with their own
+   flags;
+7. a new `)`, not glued.
+
+C, `OBJECT`, `TYPE` and E are removed. The tail and the period stay.
+
+```abap
+CREATE OBJECT o.                          o = NEW #( ).
+CREATE OBJECT o TYPE K.                   o = NEW K( ).
+CREATE OBJECT o EXPORTING P.              o = NEW #( P ).
+CREATE OBJECT o TYPE K EXPORTING P.       o = NEW K( P ).
+```
+
+Comments (section "Comments of removed and moved tokens"): those that led C
+or `OBJECT` lead O, those that led `TYPE` lead K, those that led E lead the
+first token of P, those that trailed `TYPE` trail O. O keeps its own: an
+end-of-line comment after the target stays in front of `=` (`lo " c` /
+`= NEW #( … )`, as ABAP Cleaner places it). The tail stays behind the new
+`)`: `CREATE OBJECT lo EXPORTING a = 1 ##NEEDED.` becomes `lo = NEW #( a = 1
+) ##NEEDED.` A pragma between C and P makes condition 4 fail.
+
+**Why the conditions.** The keyword documentation states the equivalence
+for a statically known class. Topic `ABAPCREATE_OBJECT_EXPLICIT`: "When a
+class is used, the instance operator `NEW` acts like the statement `CREATE
+OBJECT oref TYPE class`". Topic `ABAPCREATE_OBJECT_IMPLICIT`, for the form
+without `TYPE`: "If the character `#` is used in an operand position with
+the operand type of a class reference variable, the instance operator `NEW`
+works like the statement `CREATE DATA dref`" (the topic is about `CREATE
+OBJECT`; "`CREATE DATA`" is the documentation's wording), and topic
+`ABENCONSTRUCTOR_EXPRESSION_NEW`: with `#` "the operand type is used", here
+the static type of O. Parameters: topic `ABENNEW_CONSTRUCTOR_PARAMS_CLASS`,
+`NEW class|#( [let_exp] p1 = a1 p2 = a2 ... )`: "The description of the
+statement `CREATE OBJECT` specifies how parameters are passed and which
+classes can be used." The bracket has no `EXPORTING` (abaplint does not
+parse `NEW cl_x( EXPORTING a = 1 )`, see ABAP-FIX-008), so the rule removes
+E itself. `sy-subrc`: topic `ABAPCREATE_OBJECT`: "If the `CREATE OBJECT`
+statement is executed successfully, `sy-subrc` is set to 0"; topic
+`ABENCONSTRUCTOR_EXPRESSION_NEW`: "If an instance of a class is created
+successfully, the instance operator `NEW` sets `sy-subrc` to 0."
+
+A target typed with an interface or an abstract class: `CREATE OBJECT`
+without `TYPE` needs a class reference variable whose static type is not
+abstract (`ABAPCREATE_OBJECT_IMPLICIT`), after `TYPE` a concrete class
+(`ABAPCREATE_OBJECT_EXPLICIT`), and for `NEW` "The same descriptions apply
+as to the `CREATE` statements" (`ABENCONSTRUCTOR_EXPRESSION_NEW`). Both
+forms are rejected by the syntax check alike; no program that runs is
+affected.
+
+The documentation also states two differences, both about the target:
+
+* When the target is set. `ABAPCREATE_OBJECT`: "If the reference variable
+  `oref` specified after `CREATE OBJECT` is passed simultaneously to the
+  instance constructor, it already points to the new object when it is
+  executed." `ABENCONSTRUCTOR_EXPRESSION_NEW`: "the information in the
+  parentheses is evaluated before the created object is bound to the target
+  variable", and "Assignments to a reference variable also always create a
+  temporary reference variable that is only assigned to the target variable
+  afterwards. This means that the object to which the target variable
+  points before the assignment can be addressed using it throughout the
+  entire expression." While the instance constructor runs, the target holds
+  the new object with `CREATE OBJECT` and its old value with `NEW`.
+* What an exception leaves in the target. `ABAPCREATE_OBJECT`: "If a
+  catchable exception is raised when the object is created in the runtime
+  framework, the object is not created and the object reference variable
+  `oref` is initialized. If a catchable exception is raised when the object
+  is created in the instance constructor of the class, the created object is
+  deleted and the object reference variable `oref` is initialized." With
+  `NEW` the target is never assigned; topic `ABENEQUALS_OPERATOR`: "If an
+  exception is raised on the right side, the statement is not executed, and
+  the value of the target field is undefined."
+
+Code that reads the target during the constructor, or after a handled
+exception, sees the difference. For an attribute, a global variable, a
+parameter, a field symbol or a component, that code can be the constructor
+itself or anything it calls, in other objects the file does not show; ABAP
+Cleaner checks only the parameter list (condition 8, `CreateObjectRule`,
+lines 151 to 164). Conditions 6 to 9 leave a target that nothing else can
+reach and that is initial whenever the statement runs:
+
+* A local variable (condition 6) lives only during one call of the
+  procedure. It starts initial: a reference variable declared with `DATA`
+  can only have `VALUE IS INITIAL` (topic `ABAPDATA`, form 4), and without
+  `VALUE` "data objects are filled with their type-specific initial values".
+  `STATICS` keep their value between calls and are not local variables.
+* Condition 7: outside a loop the statement runs at most once per call;
+  `TRY` counts because `RETRY` runs its block again. So the target is still
+  initial when the statement runs, and initial after an exception in both
+  forms.
+* Condition 8: the procedure has not used the target before the statement,
+  so no data reference, field symbol or parameter can point to it (all of
+  them need its name), and the statement itself does not pass it to the
+  constructor. A macro body of the file that names it would be expanded by
+  a macro call that does not show the name.
+* Condition 9: `ASSIGN (name)` can reach a local variable through a name
+  computed at run time.
+
+What the file cannot show, and the rule therefore assumes: no macro
+defined in another file and called in the procedure names the target, and
+no enhancement implementation inserted into the procedure accesses it.
+
+Conditions 3 and 4 select the statement's static forms; the others have no
+counterpart in `NEW` (see "Excluded"). Condition 5 asks for what section
+"Comments of removed and moved tokens" needs: C and `OBJECT` have no token
+of the statement in front of them, and a comment trailing K or E would end
+in front of the glued `(`.
+
+**Excluded, and why:**
+
+* `EXCEPTIONS` (condition 4): `NEW` is "a functional call of the instance
+  constructor. As in functional calls of functional methods, no
+  non-class-based exceptions can be handled"
+  (`ABENNEW_CONSTRUCTOR_PARAMS_CLASS`).
+* `TYPE (name)`, `PARAMETER-TABLE`, `EXCEPTION-TABLE`: condition 4; for
+  `NEW` "The dynamic specification of `name` is not possible"
+  (`ABAPCREATE_OBJECT_EXPLICIT`).
+* `AREA HANDLE` (shared objects), `FOR TESTING` (the RAP test variant), and
+  `CREATE OBJECT ole class` (automation objects): condition 4; `NEW` has no
+  such addition.
+* Chains: condition 2. A chain of one loses its colon through ABAP-FIX-003
+  first.
+* Targets that are attributes (`mo_x`, `me->mo_x`), global variables,
+  parameters, field symbols, components (`ls_s-ref`) or reached through a
+  selector, and every statement outside a procedure: conditions 3 and 6.
+* Statements in a loop or a `TRY` block, a target the procedure uses in
+  front of the statement or the statement passes to the constructor, a
+  procedure with a dynamic `ASSIGN` in front of it: conditions 7 to 9.
+* A pragma between `CREATE` and the parameters, a comment the edit cannot
+  place: conditions 4 and 5.
+* Macro bodies: verbatim (F.5). Macro calls: their first word is not
+  `CREATE`.
+
+**Examples.**
+
+```abap
+before: DATA lo_reader TYPE REF TO lcl_reader.
+        CREATE OBJECT lo_reader.
+after:  DATA lo_reader TYPE REF TO lcl_reader.
+        lo_reader = NEW #( ).
+
+before: CREATE OBJECT lo_writer TYPE lcl_file_writer EXPORTING iv_path = lv_path iv_mode = 'A'.
+after:  lo_writer = NEW lcl_file_writer( iv_path = lv_path iv_mode = 'A' ).
+
+before: CREATE OBJECT lo_huffman EXPORTING it_lengths = lt_lengths ##NEEDED.
+after:  lo_huffman = NEW #( it_lengths = lt_lengths ) ##NEEDED.
+```
+
+Each target is a local variable declared with `DATA` in front of the
+statement and not used before it, outside loops and `TRY` blocks.
+
+Not rewritten:
+
+```abap
+CREATE OBJECT mo_log.                          " an attribute: condition 6
+LOOP AT lt_keys INTO lv_key.
+  CREATE OBJECT lo_item EXPORTING iv_key = lv_key.
+ENDLOOP.                                       " in a loop: condition 7
+IF lo_item IS INITIAL.
+  CREATE OBJECT lo_item.                       " used before: condition 8
+ENDIF.
+CREATE OBJECT lo_node EXPORTING io_parent = lo_node.
+                                               " the target as a parameter
+CREATE OBJECT lo_x TYPE (lv_class).            " dynamic: condition 4
+CREATE OBJECT lo_x EXCEPTIONS failed = 1.      " condition 4
+CREATE OBJECT: lo_a, lo_b.                     " a chain: condition 2
+```
+
+**Interaction.** ABAP-FIX-003 runs first: `CREATE OBJECT: lo_a.` loses its
+colon and is rewritten in the same pass. ABAP-FIX-008 does not touch the
+bracket of `NEW` (its condition 3), so this rule removes `EXPORTING` itself.
+
+**Differences from ABAP Cleaner 1.29.2** (default options, rule run alone;
+origami with `abap_release = "7.58"`):
+
+* `not-local`: ABAP Cleaner rewrites targets that are not local variables,
+  and statements outside procedures (conditions 3 and 6); origami leaves
+  them. On the corpus 844 statements: 722 whose target has no `DATA`
+  declaration in the procedure (attributes, global variables, parameters),
+  94 outside a procedure, 28 with a field symbol, a component or a selector
+  in the target.
+* `loop-or-try`: ABAP Cleaner rewrites statements in loops and `TRY`
+  blocks; origami leaves them (condition 7). On the corpus 104.
+* `used-before`: ABAP Cleaner rewrites when the procedure uses the target
+  in front of the statement; origami leaves it (condition 8). On the corpus
+  94.
+* `dynamic-assign`: as condition 9. On the corpus 1.
+* `chain`: ABAP Cleaner splits a chain and rewrites each statement; origami
+  leaves it. On the corpus 2.
+* `pragma`: ABAP Cleaner rewrites with a pragma behind the target and leaves
+  the pragma there (`lo ##NEEDED = NEW #( ).`); origami leaves a pragma in
+  front of the parameters and keeps one at the end of the statement at the
+  end. Expected: 0.
+* `comment`: ABAP Cleaner also rewrites the statements condition 5 leaves.
+  Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). On the corpus 2.
+* Same in both: 800 statements, with and without `TYPE` and `EXPORTING`,
+  parameters over several lines, a comment after the target. Left by both:
+  `EXCEPTIONS`, `TYPE (name)`, `AREA HANDLE`, `FOR TESTING`, the target as
+  an actual parameter.
+
+### ABAP-FIX-011: `RAISE … NEW` instead of `RAISE … TYPE`
+
+ABAP Cleaner rule: `RAISE_TYPE` ("Replace RAISE ... TYPE with RAISE ...
+NEW"). No option. Minimum release: 7.52, from which the operand of `RAISE
+EXCEPTION oref` is a general expression position (topic
+`ABENNEWS-752-EXPRESSIONS`; ABAP Cleaner: `REQUIRED_RELEASE_752`,
+`RaiseTypeRule.java`, lines 47 to 52). `RAISE SHORTDUMP` itself needs 7.53;
+the input already has it.
+
+**Pattern.** An anchor token T (the `TYPE`) is rewritten when all of these
+hold:
+
+1. The first token of the statement is the `WORD` `RAISE` in keyword
+   position. It is followed by the free `WORD` `EXCEPTION`, by the free
+   `WORD`s `RESUMABLE` and `EXCEPTION`, or by the free `WORD` `SHORTDUMP`,
+   and then by T, the free `WORD` `TYPE`.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. The token after T is a `WORD` X, the exception class, that is not glued,
+   and the token after X is the period or not glued.
+4. After X follow either the tail and the period, or the free `WORD`
+   `EXPORTING`, call it E, the parameter list P (the tokens after E up to,
+   not including, the tail), the tail and the period. P is not empty, its
+   first token is a `WORD`, its second the free `WORD` `=`, and at depth 0
+   it contains no free `WORD` `EXCEPTIONS`.
+5. Neither X nor E has a trailing comment.
+
+**After.** The edit names the range from T to the last token of P, or to X
+without P. Its sequence is a new `WORD` `NEW` with T's `glued` flag; X,
+kept, not glued; a new `(`, glued; the tokens of P, kept, the first not
+glued; a new `)`, not glued. T and E are removed.
+
+```abap
+RAISE EXCEPTION TYPE X.                   RAISE EXCEPTION NEW X( ).
+RAISE EXCEPTION TYPE X EXPORTING P.       RAISE EXCEPTION NEW X( P ).
+RAISE RESUMABLE EXCEPTION TYPE X …        RAISE RESUMABLE EXCEPTION NEW X( … ).
+RAISE SHORTDUMP TYPE X …                  RAISE SHORTDUMP NEW X( … ).
+```
+
+Comments: those that led T lead the new `NEW`, those that trailed T trail
+the token before T (`EXCEPTION` or `SHORTDUMP`), those that led E lead the
+first token of P. The tail stays behind `)`.
+
+**Why the conditions.** Topic `ABAPRAISE_EXCEPTION_CLASS`: `RAISE
+[RESUMABLE] EXCEPTION { {TYPE cx_class [message] [EXPORTING p1 = a1 p2 = a2
+...]} | oref }`; "If `oref` is specified, either an exception object
+instantiated using `NEW` or `CREATE OBJECT` can be used"; `oref` "is a
+general expression position". For `EXPORTING`: "The syntax is the same as
+for the statement `CREATE OBJECT`", which `NEW` follows for its parameters
+(ABAP-FIX-010). Topic `ABAPRAISE_SHORTDUMP` has the same two forms, and its
+examples raise the same runtime error with `TYPE cx_demo_t100 EXPORTING
+…` and with an object created by `NEW cx_demo_t100( … )`.
+
+One difference is documented, for `RAISE EXCEPTION … TYPE` only
+(`ABAPRAISE_EXCEPTION_CLASS`): "If the addition `TYPE` is used exception
+objects are only created if they are required for performance reasons",
+that is, for a `CATCH` or `CLEANUP` with `INTO` or a runtime error; "In
+principle, however, an exception can be regarded as an instance of an
+exception object being generated. A difference in behavior can occur only
+if a non-handled exception of the instance constructor replaces the
+original exception when the object is generated. However, this situation
+should never occur." With `NEW` the object is always created, so an
+exception class whose instance constructor raises an exception it does not
+handle behaves differently in a handler without `INTO`. The rule rests on
+the documentation's statement that this "should never occur". For `RAISE
+SHORTDUMP` there is no such difference: "If the addition `TYPE` is
+specified, an exception object of the exception class `cx_class` is
+created" (`ABAPRAISE_SHORTDUMP`). Whether `sy-subrc` differs in a handler
+without `INTO` (the constructor that `NEW` always calls sets it to 0) does
+not matter: topic `ABENSYSTEM_FIELDS` calls the content of system fields
+after statements that call ABAP code implicitly "not reliable".
+
+Condition 4 leaves `MESSAGE` and `USING MESSAGE`, which exist only with
+`TYPE` (`ABAPRAISE_EXCEPTION_MESSAGE`); ABAP Cleaner leaves them too
+(`RaiseTypeRule`, lines 102 to 105). Condition 5: a comment trailing X or
+E would end in front of the glued `(`.
+
+**Excluded, and why:**
+
+* `MESSAGE …`, `USING MESSAGE`: condition 4.
+* `RAISE EXCEPTION oref` and `RAISE EXCEPTION NEW …`: no `TYPE`.
+* The non-class-based `RAISE exception`: no `EXCEPTION` after `RAISE`.
+* Chains: condition 2 (ABAP-FIX-003 removes the colon of a chain of one
+  first).
+* A pragma between `RAISE` and the parameters, a comment the edit cannot
+  place: conditions 4 and 5.
+* Macro bodies: verbatim (F.5).
+
+**Examples** (`abap_release = "7.52"` or later):
+
+```abap
+before: RAISE EXCEPTION TYPE zcx_error.
+after:  RAISE EXCEPTION NEW zcx_error( ).
+
+before: RAISE EXCEPTION TYPE zcx_error EXPORTING textid = zcx_error=>not_found previous = lx_root.
+after:  RAISE EXCEPTION NEW zcx_error( textid = zcx_error=>not_found previous = lx_root ).
+
+before: RAISE RESUMABLE EXCEPTION TYPE zcx_warning.
+after:  RAISE RESUMABLE EXCEPTION NEW zcx_warning( ).
+
+before: RAISE SHORTDUMP TYPE cx_demo_t100 EXPORTING textid = cx_demo_t100=>demo.
+after:  RAISE SHORTDUMP NEW cx_demo_t100( textid = cx_demo_t100=>demo ).
+
+before: RAISE EXCEPTION " no handler expected
+          TYPE zcx_error.
+after:  RAISE EXCEPTION " no handler expected
+          NEW zcx_error( ).
+```
+
+Not rewritten:
+
+```abap
+RAISE EXCEPTION TYPE zcx_error MESSAGE e001(zz) WITH lv_a.   " condition 4
+RAISE EXCEPTION TYPE zcx_error USING MESSAGE.                " condition 4
+RAISE EXCEPTION TYPE zcx_error " class
+  EXPORTING textid = zcx_error=>c.                           " condition 5
+```
+
+**Interaction.** ABAP-FIX-003 runs first. ABAP-FIX-008 does not touch the
+bracket of `NEW` (its condition 3), so this rule removes `EXPORTING`
+itself.
+
+**Differences from ABAP Cleaner 1.29.2** (origami with `abap_release =
+"7.58"`):
+
+* `comment`: ABAP Cleaner also rewrites the statements condition 5 leaves
+  and puts the comment behind the `(`. Expected: 0.
+* `chain`: ABAP Cleaner rewrites `RAISE EXCEPTION TYPE: cx_a.` into `RAISE
+  EXCEPTION NEW:( cx_a ).`; origami leaves chains. Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). On the corpus 19.
+* Same in both: 687 statements; `RAISE EXCEPTION`, `RAISE RESUMABLE
+  EXCEPTION` and `RAISE SHORTDUMP`, with and without `EXPORTING`, a
+  namespace in the class name (`/ns/cx_a`), a pragma at the end, a comment
+  in front of `TYPE`. Left by both: `MESSAGE`, `USING MESSAGE`.
+
+### ABAP-FIX-012: Method call without `CALL METHOD`
+
+ABAP Cleaner rule: `CALL_METHOD` ("Replace CALL METHOD with functional
+call"). Its one option, `ProcessChains` (on by default), has no
+counterpart, as in ABAP-FIX-004. Minimum release: none; the output does not
+depend on the release.
+
+**Pattern.** An anchor token C (the `CALL`) is rewritten when all of these
+hold:
+
+1. C is the first token of its statement, the `WORD` `CALL` in keyword
+   position, and the second token is the free `WORD` `METHOD`.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. The third token is a `WORD` H, not the free `WORD` `OF`. The method
+   designator D is H followed by any number of selector pairs (section
+   "Terms", "Data object"): `m`, `lo->m`, `zcl_c=>m`, `super->constructor`,
+   `lo->if_x~m`. No `WORD` of D ends with `->` or `=>`. If D is H alone, H
+   contains an underscore `_`.
+4. One of:
+   * (form A) the token after D is the `(` of a call bracket (section
+     "Terms");
+   * (form B) the token after D is the period or not glued, and the tokens
+     after D up to, not including, the tail, the parameter list P, are
+     either none or start with a free `WORD` `EXPORTING`, `IMPORTING`,
+     `CHANGING`, `RECEIVING` or `EXCEPTIONS`.
+5. Neither C nor `METHOD` has a trailing comment; in form B the last token
+   of D has none either.
+
+**After.**
+
+* Form A: the edit names C and `METHOD`; its sequence is empty.
+* Form B: the edit names the range from C to the last token of P, or to the
+  last token of D without P. Its sequence is the tokens of D, kept, the
+  first with C's `glued` flag; a new `(`, glued; the tokens of P, kept, the
+  first not glued; a new `)`, not glued. C and `METHOD` are removed; the
+  tail and the period stay.
+
+```abap
+CALL METHOD D( … ).                       D( … ).
+CALL METHOD D.                            D( ).
+CALL METHOD D EXPORTING … IMPORTING ….    D( EXPORTING … IMPORTING … ).
+```
+
+Comments: those that led C or `METHOD` lead H.
+
+`EXPORTING` stays: when the call passes only input parameters,
+ABAP-FIX-008 removes it in the next pass, under its own conditions.
+`RECEIVING` stays too; ABAP-FIX-013 takes it, in the same pass.
+
+**Why the conditions.** Topic `ABAPCALL_METHOD_STATIC` gives the two
+statements `CALL METHOD meth( … ).` and `CALL METHOD meth
+[parameter_list].` and says: "Both statements have the same semantics";
+"The first statement prefixes the standalone method call with a `CALL
+METHOD`"; "The second statement does not have any parentheses for filling
+the parameter interface. Instead, either an explicit parameter list is
+specified or no parameter list at all." The standalone call with brackets
+takes every addition, `EXCEPTIONS` included (`ABAPCALL_METHOD_STATIC_SHORT`,
+alternative 4, "the option of handling non-class-based exceptions"), in the
+fixed order of `ABAPCALL_METHOD_PARAMETERS`, which the rule keeps. Both
+calls set `sy-subrc` alike: "Each method call sets the system field
+`sy-subrc` to 0 in the moment the method is called"
+(`ABAPCALL_METHOD_STATIC_SHORT`).
+
+Condition 3 restricts D to the static names of topic
+`ABAPCALL_METHOD_METH_IDENT_STAT` (`meth`, `oref->meth`, `class=>meth`,
+`super->meth`); "In the second variant without parentheses, no chained
+method calls are possible and the operators `NEW` and `CAST` cannot be
+used to specify the method" (`ABAPCALL_METHOD_STATIC`). A dynamic call
+(`CALL METHOD (name)`, `lo->(name)`, `zcl_c=>(name)`, `(class)=>m`) has no
+form without `CALL METHOD`: the statement "is now only intended for dynamic
+method calls" (`ABAPCALL_METHOD_STATIC`). The lexer leaves `lo->` of
+`lo->(name)` as one word, hence the test for `->` and `=>` at the end.
+`PARAMETER-TABLE` and `EXCEPTION-TABLE` belong to dynamic calls and fail
+condition 4. `CALL METHOD OF` is the call of an automation (OLE) method
+(`ABAPCALL_METHOD_OLE2`). A method name without a selector becomes the
+first word of the statement; the documentation does not say how a
+statement `delete( ).` is read when the name is an ABAP word, so the name
+must contain an underscore, which no ABAP word does (section ABAP-FIX-009).
+Condition 5: C and `METHOD` have no token of the statement in front of
+them, and in form B a comment trailing the last token of D would end in
+front of the glued `(`.
+
+Why `EXPORTING` stays: one change per rule keeps the check of each rule
+simple, and ABAP-FIX-008 already states when `EXPORTING` may go (no other
+addition, no pragma or comment in the way, no parameter named like an
+addition). Its pattern holds for the call bracket this rule writes.
+
+**Excluded, and why:**
+
+* Dynamic calls, `PARAMETER-TABLE`, `EXCEPTION-TABLE`, `CALL METHOD OF`:
+  conditions 3 and 4.
+* Chains (`CALL METHOD: a, b.`, `CALL METHOD m EXPORTING p =: 1, 2.`):
+  condition 2.
+* A method name without selector and without underscore (`CALL METHOD
+  init.`): condition 3.
+* A table expression or a call in front of the method name without
+  brackets (`CALL METHOD lt_tab[ 1 ]->m.`): condition 4.
+* A pragma between `CALL` and the parameter list, a comment the edit cannot
+  place: conditions 4 and 5.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: CALL METHOD lo_obj->refresh.
+after:  lo_obj->refresh( ).
+
+before: CALL METHOD zcl_util=>log EXPORTING iv_text = lv_text.
+after:  zcl_util=>log( EXPORTING iv_text = lv_text ).
+
+before: CALL METHOD lo_obj->read EXPORTING iv_key = lv_key IMPORTING es_data = ls_data
+          EXCEPTIONS not_found = 1 OTHERS = 2.
+after:  lo_obj->read( EXPORTING iv_key = lv_key IMPORTING es_data = ls_data
+          EXCEPTIONS not_found = 1 OTHERS = 2 ).
+
+before: CALL METHOD super->constructor EXPORTING previous = previous.
+after:  super->constructor( EXPORTING previous = previous ).
+
+before: CALL METHOD lo_obj->get_next( ).
+after:  lo_obj->get_next( ).
+
+before: CALL METHOD lo_obj->m EXPORTING iv_a = 1 ##NO_TEXT.
+after:  lo_obj->m( EXPORTING iv_a = 1 ) ##NO_TEXT.
+```
+
+With ABAP-FIX-008 also listed, the second, fourth and last pair lose
+`EXPORTING` in the next pass.
+
+Not rewritten:
+
+```abap
+CALL METHOD lo_obj->(lv_method) EXPORTING iv_a = 1.   " dynamic: condition 3
+CALL METHOD (lv_class)=>run.                          " dynamic: condition 3
+CALL METHOD lo_obj->m PARAMETER-TABLE lt_par.         " condition 4
+CALL METHOD: lo_a->m, lo_b->m.                        " a chain: condition 2
+CALL METHOD init.                                     " no underscore: condition 3
+CALL METHOD lo_obj->m " comment
+  EXPORTING iv_a = 1.                                 " condition 5
+```
+
+**Interaction.** ABAP-FIX-003 runs first (`CALL METHOD: lo->m.`).
+ABAP-FIX-008 removes `EXPORTING` from the result in the next pass;
+ABAP-FIX-013 removes `RECEIVING` in the same pass. `CALL METHOD lo->m
+EXPORTING a = 1 RECEIVING r = x.` becomes `x = lo->m( a = 1 ).` in two
+passes, if `x` qualifies for ABAP-FIX-013.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `exporting`: ABAP Cleaner also removes `EXPORTING` when it is the only
+  addition (it runs its `EXPORTING_KEYWORD` rule on the statement,
+  `CallMethodRule.java`, line 156); origami leaves that to ABAP-FIX-008. The
+  key is assigned when the two outputs are equal once `EXPORTING` is taken
+  out of origami's. On the corpus 123.
+* `parameter-table`: ABAP Cleaner rewrites `CALL METHOD lo->m
+  PARAMETER-TABLE lt.` into `lo->m( PARAMETER-TABLE lt ).`, which abaplint
+  does not parse; origami leaves it. Expected: 0.
+* `keyword-name`: ABAP Cleaner rewrites `CALL METHOD init.` into `init( ).`;
+  origami leaves a name without selector and underscore. Expected: 0.
+* `comment`: ABAP Cleaner also rewrites the statements condition 5 leaves
+  and puts the `(` in front of the comment. Expected: 0.
+* `chain`: ABAP Cleaner splits a chain and rewrites each statement; origami
+  leaves it. Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). On the corpus 12.
+* Same in both: 168 statements; instance, static and `super->` calls,
+  interface methods, `IMPORTING`, `CHANGING`, `RECEIVING` and `EXCEPTIONS`
+  kept in the bracket, the prefix of a call with brackets removed, a pragma
+  at the end. Left by both: dynamic calls.
+
+### ABAP-FIX-013: Assignment instead of `RECEIVING`
+
+ABAP Cleaner rule: `RECEIVING_KEYWORD` ("Omit RECEIVING"). No option.
+Minimum release: none, as ABAP Cleaner; the result needs a functional call
+with `IMPORTING` and `CHANGING`, which the documentation of the latest
+release does not date (see "Verification").
+
+**Pattern.** An anchor token R (the `RECEIVING`) is rewritten when all of
+these hold:
+
+1. The statement is a standalone call: its first token F is a `WORD`
+   followed by a glued `(` or `SELECTOR`, every token from the second up to
+   the tail that is not inside a nested bracket is glued to the token
+   before it (a closing bracket excepted), and the last of them is the `)`
+   of a call bracket B: `lo->m( … )`, `lo->get( )->m( … )`,
+   `zcl_c=>m( … )`.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. R is a free `WORD` `RECEIVING` inside B at depth 0 (nested brackets
+   skipped).
+4. Inside B, no free `WORD` `EXCEPTIONS` stands at depth 0, and in front of
+   R there is no inline declaration (section "Terms") at any depth.
+5. After R follow a `WORD` r that is not glued, the free `WORD` `=`, the
+   receiver X and the `)` of B. X is an inline declaration, or a single
+   name (section "Terms", "Data object") that does not start with `<`.
+6. If X is a name: no `WORD` in B in front of R has X's variable name,
+   except a `WORD` directly followed by a free `WORD` `=` (a formal
+   parameter).
+7. The statement lies in a procedure and in no `TRY` block that lies in
+   that procedure. X is an inline declaration or a local variable (section
+   "Terms").
+8. No `PRAGMA` stands from R to the end of X, and no comment is attached to
+   R, r, the `=` after r or a token of X.
+
+**After.** The edit names the range from F to the last token of X. Its
+sequence is, in this order: the tokens of X, kept, the first with F's
+`glued` flag; a new `WORD` `=`, not glued; a new token with F's kind and
+text, not glued; the tokens from the token after F to the token in front of
+R, kept, with their own flags. F, R, r and the `=` after r are removed; the
+`)` of B, the tail and the period stay.
+
+```abap
+lo->m( RECEIVING r = x ).                 x = lo->m( ).
+lo->m( EXPORTING a = 1 RECEIVING r = x ). x = lo->m( EXPORTING a = 1 ).
+lo->m( IMPORTING e = y RECEIVING r = DATA(x) ).
+                                          DATA(x) = lo->m( IMPORTING e = y ).
+```
+
+F is written anew because it changes its place without its comments
+(section "Edits"): comments that led F, a comment line in front of the
+statement, lead the first token of X and so stay in front of the statement.
+F has no trailing comment, since the token after it is glued.
+
+**Why the conditions.** Topic `ABAPCALL_METHOD_PARAMETERS`, addition
+`RECEIVING`: "An actual parameter can be assigned to the return value of a
+functional method using `RECEIVING`. The data type of the actual parameter
+does not have to follow the general rules of the typing check and it is
+sufficient if the return value can be converted to the actual parameter in
+accordance with the conversion rules. If the method is completed without
+errors, the content of the formal parameter is assigned to the actual
+parameter. The content is converted if necessary. If an exception is raised
+here, it cannot be handled and a runtime error always occurs instead."; its
+example: "The first call is the usual functional method call. The second
+call demonstrates the unusual use of the addition `RECEIVING`. The result
+is the same in both cases." Topic `ABAPCALL_METHOD_FUNCTIONAL`: "The
+semantics of the syntax used in parameter passing are the same as in
+standalone method calls", with three restrictions: no `RECEIVING`, no
+inline declarations for actual parameters, no `EXCEPTIONS` (conditions 3
+and 4). Topic `ABENEQUALS_RETURN_VALUES`: the target of `destination =
+meth( )` is "A variable that is compatible with the return value or
+result, or in whose type the return value or result can be converted", or
+an inline declaration whose type "is the statically known type of the
+return value"; with `RECEIVING`, "If an inline declaration is specified and
+a formal parameter is completely typed, this type is used"
+(`ABAPCALL_METHOD_PARAMETERS`), and a return value is completely typed. So
+the same targets are allowed, they get the same type, and the value is
+converted by the same rules. Both calls set `sy-subrc` to 0.
+
+Two differences remain, and the conditions handle them:
+
+* An exception raised by the method. With `RECEIVING`, the receiver is
+  assigned only "If the method is completed without errors"; for the
+  assignment, topic `ABENEQUALS_OPERATOR` says: "If an exception is raised
+  on the right side, the statement is not executed, and the value of the
+  target field is undefined." Condition 7 makes the receiver unobservable
+  after an exception: a local variable or an inline declaration of the
+  procedure, and no `TRY` in the procedure around the statement, so a
+  class-based exception leaves the procedure, and the variable with it. (A
+  non-class-based exception of a functional call is a runtime error, and
+  `EXCEPTIONS` is excluded.)
+* A conversion error when the value is assigned. With `RECEIVING` it
+  "cannot be handled and a runtime error always occurs"; in the assignment
+  "the exceptions described in the conversion rules can occur"
+  (`ABENEQUALS_OPERATOR`), which a handler can catch. By condition 7 there
+  is no handler in the procedure; one further up the call stack would now
+  catch what was a runtime error before. The rule accepts this: it changes
+  only a program that would otherwise terminate.
+
+Condition 5 restricts X to a variable or a component of a structure. The
+documentation does not say when the actual parameter of `RECEIVING` is
+resolved; for a field symbol or a reference the method could change which
+data object it designates, and the two forms could then write to different
+places. Condition 6: in which order the outputs of `IMPORTING` and
+`RECEIVING` are assigned is not documented, so a receiver that also takes
+an output stays. Condition 1 keeps the call the whole statement: `RECEIVING`
+is only possible in a standalone call. Condition 8 asks for what section
+"Comments of removed and moved tokens" needs and keeps comment lines
+between the parameters, often commented-out parameters, inside the
+bracket; moving them in front of the statement with X would separate them
+from the call.
+
+**Excluded, and why:**
+
+* `EXCEPTIONS` in the call, another inline declaration in it: condition 4.
+* `CALL METHOD … ( … RECEIVING … )`: its first token is `CALL` in keyword
+  position (condition 1); ABAP-FIX-012 removes `CALL METHOD` first.
+* A receiver that is a field symbol, has a selector or a table expression,
+  or is an output parameter as well: conditions 5 and 6.
+* A receiver that is an attribute, a global variable or a parameter, or a
+  statement in a `TRY` block or outside a procedure: condition 7.
+* Comments on the moved part and pragmas in it: condition 8.
+* Macro bodies: verbatim (F.5).
+
+**Examples** (each statement in a method, outside `TRY`, with `lv_count`
+declared by `DATA` in front of it):
+
+```abap
+before: lo_obj->count( EXPORTING iv_from = 1 RECEIVING rv_count = lv_count ).
+after:  lv_count = lo_obj->count( EXPORTING iv_from = 1 ).
+
+before: lo_obj->get_list( IMPORTING et_messages = lt_messages RECEIVING rt_list = DATA(lt_list) ).
+after:  DATA(lt_list) = lo_obj->get_list( IMPORTING et_messages = lt_messages ).
+
+before: /ui2/cl_json=>serialize( EXPORTING data = ls_data RECEIVING r_json = FINAL(lv_json) ).
+after:  FINAL(lv_json) = /ui2/cl_json=>serialize( EXPORTING data = ls_data ).
+
+before: " number of open items
+        lo_obj->get_count( RECEIVING rv_count = lv_count ) ##NEEDED.
+after:  " number of open items
+        lv_count = lo_obj->get_count( ) ##NEEDED.
+```
+
+Not rewritten:
+
+```abap
+lo_obj->m( RECEIVING r = lv_x EXCEPTIONS failed = 1 ).     " condition 4
+lo_obj->m( IMPORTING e = DATA(lv_e) RECEIVING r = lv_x ).  " condition 4
+lo_obj->m( RECEIVING r = <ls_line>-value ).                " condition 5
+lo_obj->m( IMPORTING e = lv_x RECEIVING r = lv_x ).        " condition 6
+lo_obj->m( RECEIVING r = mv_attribute ).                   " condition 7
+lo_obj->m(
+*   iv_mode = 'A'
+    RECEIVING r = lv_x ).                                  " condition 8
+```
+
+**Interaction.** ABAP-FIX-012 runs first and turns `CALL METHOD lo->m
+EXPORTING a = 1 RECEIVING r = x.` into a call this rule takes in the same
+pass. ABAP-FIX-008 removes the `EXPORTING` that remains in the next pass
+(`x = lo->m( a = 1 ).`); the statement is in its scope, its first token in
+name position.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `not-local`: ABAP Cleaner rewrites receivers that are not local
+  variables or inline declarations of a procedure (attributes, parameters,
+  variables of a report); origami leaves them (condition 7). On the corpus
+  18.
+* `in-try`: ABAP Cleaner rewrites calls in `TRY` blocks; origami leaves
+  them (condition 7). On the corpus 14.
+* `field-symbol`: ABAP Cleaner rewrites a field symbol as receiver
+  (`<lfs_schema>-eventtime = convert_tstamp_utc( … )`); origami leaves it
+  (condition 5). On the corpus 4.
+* `receiver`: likewise for receivers with a selector or a table
+  expression (`lo->attr`, `lt_t[ 1 ]`), and `receiver-in-args` for a
+  receiver that also takes an output (condition 6). Expected: 0 each.
+* `comment`: ABAP Cleaner moves the receiver and keeps comment lines in the
+  bracket; origami leaves the statement (condition 8). On the corpus 3,
+  each with a commented-out parameter in front of `RECEIVING`.
+* `pragma`: ABAP Cleaner rewrites with a pragma behind the receiver;
+  origami leaves it. Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). On the corpus 1.
+* Same in both: 18 statements; receivers that are local variables and
+  inline declarations with `DATA` and `FINAL`, calls over `->`, `=>` and a
+  namespace, `EXPORTING` and `IMPORTING` kept. Left by both: `EXCEPTIONS`,
+  an inline declaration among the other parameters, `CALL METHOD`.
+
+### ABAP-FIX-014: `lines( )` instead of `DESCRIBE TABLE … LINES`
+
+ABAP Cleaner rule: `DESCRIBE_TABLE` ("Replace DESCRIBE TABLE ... LINES with
+lines( )"). No option. Minimum release: none, as ABAP Cleaner; the
+documentation of the latest release does not date `lines( )` (see
+"Verification").
+
+**Pattern.** An anchor token D (the `DESCRIBE`) is rewritten when all of
+these hold:
+
+1. D is the first token of its statement, the `WORD` `DESCRIBE` in keyword
+   position, and the second token is the free `WORD` `TABLE`.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. From the third token follow, in this order: the table T, a data object
+   (section "Terms"), optionally followed by a glued `[` and a glued `]`
+   (`itab[]`); the free `WORD` `LINES`; the target L, an inline declaration
+   or a data object whose head is a name; the tail; the period.
+4. The head of L does not start with `sy-` or `syst-` (any letter case).
+5. No `PRAGMA` stands from D to the end of L, and no comment is attached
+   to these tokens except comments that lead D.
+6. The statement lies in a procedure. If its opener has the lead word
+   `METHOD`, the procedure lies in the block of a statement `CLASS c
+   IMPLEMENTATION`, and the file has a statement `CLASS c DEFINITION`
+   (the same name, without `DEFERRED` and `LOAD`) that contains no free
+   `WORD` `INHERITING`, and no token of its block is the `WORD` `lines` (any
+   letter case).
+7. No token of the file contains `-TFILL` or `-TLENG` in its text (any
+   letter case; literals, string templates and verbatim tokens included),
+   no `WORD` of the file is `sy` or `syst`, and no verbatim token contains
+   `sy` or `syst` as a word (bounded as in ABAP-FIX-010, condition 8).
+8. No statement from this one to the closer of the procedure has the lead
+   word `INCLUDE`.
+
+**After.** The edit names the range from D to the last token of L. Its
+sequence is: the tokens of L, kept, the first with D's `glued` flag; a new
+`WORD` `=`, not glued; a new `WORD` `lines`, not glued; a new `(`, glued;
+the tokens of T, kept, the first not glued; a new `)`, not glued. D,
+`TABLE` and `LINES` are removed. Comments that led D lead the first token
+of L; the tail stays.
+
+```abap
+DESCRIBE TABLE T LINES L.                 L = lines( T ).
+```
+
+**Why the conditions.** Topic `ABAPDESCRIBE_TABLE`, addition `LINES`:
+"Determines the current number of table lines in the internal table `itab`.
+The return value has the type `i`. In an inline declaration, a variable of
+the type `i` is declared." "The current number of lines of an internal
+table can also be determined using the built-in function `lines`", and its
+example "shows that the addition of `LINES` to `DESCRIBE TABLE` and the
+built-in function `lines` have the same result". Topic
+`ABENDESCRIPTIVE_FUNCTIONS_TABLE`: `lines( arg )` "returns the number of
+lines in an internal table. The argument `arg` is a functional operand
+position that expects an internal table. The return value has the type
+`i`." The target of `LINES` may be an existing variable "to which the
+return value can be converted" or an inline declaration; the same holds
+for the assignment of a built-in function (`ABENEQUALS_RETURN_VALUES`), and
+both declare type `i`. A table with a header line: its name means the table
+body "in expressions in which an internal table is expected" and in
+"statements whose operand type is an internal table" (`ABENITAB_HEADER_LINE`),
+so both forms count the lines of the body.
+
+What `lines( )` does not do: "In addition, the system fields `sy-tfill` and
+`sy-tleng` are filled with the current number of table lines and the
+length of a table line in bytes" (`ABAPDESCRIBE_TABLE`). Topic
+`ABENSYSTEM_FIELDS`: "The structure `sy` exists only once in an internal
+session and is used by all programs in this internal session", and "The
+content of system fields is only defined as described in the table above
+or for individual ABAP statements. In contexts other than those described,
+the content of system fields is not reliable. In particular statements
+where no effect on system fields is documented may affect the content of
+certain system fields, such as `sy-subrc`, in undefined ways. This is
+especially true for statements that call ABAP code implicitly or explicitly
+when executed." A program can therefore rely on the two fields only within
+the procedure that ran `DESCRIBE TABLE`, until a statement calls other
+code; a caller that reads them after the procedure returned reads what the
+documentation calls not reliable. Whether a read follows within the
+procedure needs flow analysis; condition 7 makes it unnecessary by leaving
+every file that reads the fields at all, by name (`sy-tfill`,
+`syst-tleng`), through the whole structure `sy`, through a literal of a
+dynamic name (`ASSIGN ('SY-TFILL') TO <fs>`) or in a macro body.
+Condition 6 limits the rule to procedures, as ABAP Cleaner does
+(`DescribeTableRule.skipOutsideMethodFunctionOrForm`): an event block or
+dialog module may continue in code of another file. Condition 8 for the
+same reason: an `INCLUDE` inserts statements of another file.
+
+Condition 6 has a second reason. Topic `ABAPCALL_METHOD_FUNCTIONAL`: "If a
+functional method has the same name as a built-in function, the functional
+method is always called." In a method, `lines( lt )` calls a method
+`lines` of the class, its own, an alias or an inherited one. In a `FORM` or
+a function module no method is called without a selector. In a method the
+class must be defined in the file, inherit from no class, and have no
+component or alias named `lines`.
+
+Condition 4 follows ABAP Cleaner (`DescribeTableRule`, lines 114 to 116):
+a system field should not be the target. Condition 5 asks for what section
+"Comments of removed and moved tokens" needs and keeps the statement on
+the lines ABAP Cleaner also leaves.
+
+**Excluded, and why:**
+
+* `KIND`, `OCCURS`, `DESCRIBE TABLE` without `LINES`: condition 3; they
+  return other properties.
+* Chains: condition 2.
+* A target in `sy`: condition 4.
+* A pragma or comment inside the statement: condition 5.
+* Statements outside procedures, in methods of a class defined in another
+  file, inheriting, or with a component `lines`: condition 6.
+* Every file that reads `sy-tfill` or `sy-tleng` or the whole `sy`:
+  condition 7.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: DESCRIBE TABLE lt_items LINES lv_count.
+after:  lv_count = lines( lt_items ).
+
+before: DESCRIBE TABLE <lt_any> LINES DATA(lv_lines).
+after:  DATA(lv_lines) = lines( <lt_any> ).
+
+before: DESCRIBE TABLE lt_items[] LINES ls_stat-count.
+after:  ls_stat-count = lines( lt_items[] ).
+
+before: DESCRIBE TABLE lt_items LINES lv_count ##NEEDED.
+after:  lv_count = lines( lt_items ) ##NEEDED.
+```
+
+Not rewritten:
+
+```abap
+DESCRIBE TABLE lt_items KIND lv_kind LINES lv_count.   " condition 3
+DESCRIBE TABLE lt_items LINES sy-dbcnt.                " condition 4
+DESCRIBE TABLE lt_items " all items
+  LINES lv_count.                                      " condition 5
+DESCRIBE TABLE lt_items LINES lv_count.
+lv_width = sy-tleng.                                   " condition 7
+```
+
+**Interaction.** ABAP-FIX-003 runs first (`DESCRIBE TABLE: lt LINES n.`).
+None with the other rules.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `sy-fields`: ABAP Cleaner follows the program flow of the method and
+  rewrites where no read of `sy-tfill` or `sy-tleng` can follow; origami
+  leaves every statement of a file that reads them (condition 7).
+  Expected: 0.
+* `lines-shadow`: ABAP Cleaner does not consider a method named `lines`;
+  origami leaves the statements of condition 6. Expected: 0.
+* `include`: as condition 8. Expected: 0.
+* `pragma`: ABAP Cleaner leaves a statement with a pragma at its end;
+  origami rewrites it and keeps the pragma at the end. Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: all 25 statements ABAP Cleaner changes on the corpus;
+  targets that are variables, components and inline declarations, tables
+  that are field symbols and attributes (`lo->mt`), `lt[]`, in methods,
+  form routines and function modules. Left by both: `KIND`, `OCCURS`, a
+  target in `sy`, statements outside procedures, a comment inside the
+  statement.
+
+### ABAP-FIX-015: Explicit type, length and decimals in declarations
+
+ABAP Cleaner rule: `IMPLICIT_TYPE` ("Make implicit type explicit").
+Options: `ExecuteOnTypes`, `ExecuteOnConstantsAndStatics`,
+`ExecuteOnDataAndClassData` and `ReplaceParenthesisWithLength`, all on by
+default (`ImplicitTypeRule.java`, lines 115 to 118). origami does what the
+defaults do: all five statements, and the length moved out of the
+brackets. Minimum release: none, as ABAP Cleaner.
+
+**Terms of this rule.** A declaration statement here has the lead word
+`DATA`, `CLASS-DATA`, `STATICS`, `CONSTANTS` or `TYPES`. If it has a colon,
+the colon directly follows the lead word. Its elements are its chain
+elements (section "Terms", "Local variable"). The **enumeration level** of
+an element is the number of elements that start with the words `BEGIN OF
+ENUM` minus the number that start with `END OF ENUM`, in front of the
+element, in its statement and in all `TYPES` statements in front of it in
+the file.
+
+**Pattern.** An element is rewritten when all of these hold:
+
+1. Its enumeration level is 0, and it does not start with the words
+   `BEGIN OF` or `END OF`.
+2. After the `PRAGMA` tokens it may start with, its first token is a name
+   N (section "Terms", "Data object"). N is either followed by a glued `(`,
+   a glued `WORD` L, the length, and a glued `)`, or by the period or a
+   token that is not glued.
+3. At depth 0 the element contains no free `WORD` `LIKE` or `OCCURS`.
+4. L, if there is one, has no leading zero: its text is not two or more
+   characters long with `0` as the first (`03` and `005` have one, `0` and
+   `30` have none).
+5. Its tokens after N and the length (the rest) begin with one of the forms
+   of the table below. t is a free `WORD` `c`, `n`, `x` or `p` (any letter
+   case) whose next token is the period or not glued; "TYPE t" means the
+   free `WORD` `TYPE` followed by t. "Followed by LENGTH" and "followed by
+   DECIMALS" mean that the next token is that free `WORD`; it and the token
+   after it are len and dec. An element whose rest starts with `TYPE` and
+   does not match a row, or that has the length L and a free `LENGTH`, is
+   not rewritten; so is an element without `TYPE` that contains a free
+   `DECIMALS` at depth 0.
+6. No `PRAGMA` stands in the range of the row, and no comment is attached
+   to its tokens except comments that lead its first token and comments
+   that trail its last.
+
+| Element | Range | Sequence |
+|---|---|---|
+| `N`, rest not starting with `TYPE` or `LENGTH` | N | N `TYPE` `c` `LENGTH` `1` |
+| `N LENGTH len` | N | N `TYPE` `c` |
+| `N(L)`, rest not starting with `TYPE` | N to `)` | N `TYPE` `c` `LENGTH` L |
+| `N(L) TYPE t`, t not `p` | N to t | N `TYPE` t `LENGTH` L |
+| `N(L) TYPE p`, followed by `DECIMALS` | N to `p` | N `TYPE` `p` `LENGTH` L |
+| `N(L) TYPE p`, not followed by `DECIMALS` | N to `p` | N `TYPE` `p` `LENGTH` L `DECIMALS` `0` |
+| `N TYPE t`, t not `p`, not followed by `LENGTH` | t | t `LENGTH` `1` |
+| `N TYPE p`, followed by neither `LENGTH` nor `DECIMALS` | `p` | `p` `LENGTH` `8` `DECIMALS` `0` |
+| `N TYPE p DECIMALS dec` | `p` | `p` `LENGTH` `8` |
+| `N TYPE p LENGTH len`, len not followed by `DECIMALS` | len | len `DECIMALS` `0` |
+
+**After.** One edit per element, with the first token of the row's range
+as its anchor. It names the range and replaces it by the sequence, all of
+whose tokens are new: N, `TYPE`, t, L and len are written anew with their
+kind and text byte for byte, so the letter case stays; the other tokens are
+the `WORD`s `TYPE`, `c`, `LENGTH`, `DECIMALS`, `1`, `8` and `0`. The first
+token of the sequence has the `glued` flag of the first token of the range;
+all others are not glued. Everything after the range, `VALUE`, `READ-ONLY`
+and the rest, stays. Since every token of the range is written anew,
+comments that led its first token lead the first new token and comments
+that trailed its last token trail the last new token (section "Comments of
+removed and moved tokens"): `DATA lv_x " flag` becomes `DATA lv_x TYPE c
+LENGTH 1 " flag`, as in ABAP Cleaner. The edits of two elements never
+touch: a comma stands between them.
+
+**Why the conditions.** Topic `ABAPTYPES_IMPLICIT` lists the obsolete short
+forms `dtype`, `dtype(len)`, `dtype LENGTH len`, `dtype TYPE c|n|p|x`,
+`dtype(len) TYPE p`, `dtype TYPE p LENGTH len` and `dtype TYPE p DECIMALS
+dec`: "If `TYPE abap_type` is not specified, the type is set implicitly to
+the standard type `c`. If `len` or `dec` is not specified for the ABAP types
+`c`, `n`, `p`, and `x`, the length is set to the type-friendly standard
+length. No decimal places are set for `p`." Its example: `TYPES: t1, t2
+TYPE p.` and `TYPES: t1 TYPE c LENGTH 1, t2 TYPE p LENGTH 8 DECIMALS 0.`
+Topic `ABAPDATA`: apart from `VALUE` and `READ-ONLY`, "these are the same
+syntax forms as in the statement `TYPES`"; `ABAPDATA_SIMPLE`: "The syntax
+and meaning of `LENGTH`, `len`, `DECIMALS`, and `dec` are identical to the
+definition of elementary data types using `TYPES`", and "If `len` or `dec`
+are not specified for the ABAP types `c`, `n`, `p`, and `x`, the bound type
+is created using the type-specific standard length and, for `p`, without
+decimal places." `CONSTANTS`: "The syntax of the additions `options` of the
+statement `CONSTANTS` for declaring constants matches the statement
+`DATA`" (`ABAPCONSTANTS`); `STATICS` and `CLASS-DATA` the same
+(`ABAPSTATICS`, `ABAPCLASS-DATA`). The standard lengths: `c` and `n` 1
+character (`ABENBUILTIN_TYPES_CHARACTER`), `x` 1 byte
+(`ABENBUILTIN_TYPES_BYTE`), `p` 8 bytes (`ABENBUILTIN_TYPES_NUMERIC`), the
+values of ABAP Cleaner (`ABAP.java`, lines 118 to 121). The length in
+brackets is the same `len` as after `LENGTH`, a number or a constant
+(ABAP Cleaner moves both). A `VALUE` does not change the implicit type:
+`CONSTANTS lc_yes VALUE 'ABC'.` declares `c` of length 1 in both forms.
+
+Condition 1: in an enumeration, `TYPES val [VALUE …]` declares an
+enumerated constant, not a type: "Each enumerated value `val1`, `val2`, ...
+is declared by a separate `TYPES` statement. However, it does not define a
+data type" (`ABAPTYPES_ENUM`); ABAP Cleaner skips them
+(`Command.isInsideBeginOfEnumBlock`). Condition 3: `LIKE` takes the type
+of a data object; `OCCURS` declares a table, and ABAP Cleaner's comment on
+it (`ImplicitTypeRule.java`, lines 225 to 230) notes that `DATA lt_val(20)
+OCCURS 0 WITH HEADER LINE.` with `TYPE c LENGTH 20` would be a syntax
+error. A length in brackets with `d`, `f`, `i` or `t` is ignored
+(`ABENDECLARATION_WRONG_LENGTH`); removing it would be a different change,
+and ABAP Cleaner leaves it too. Condition 4 follows ABAP Cleaner, which
+moves a length out of the brackets only when it is a constant or an integer
+without a leading zero (`ImplicitTypeRule.java`, line 256;
+`ABAP.consistsOfDigitsOnlyWithNoLeading0`); `LENGTH 03` would mean the same
+length. In classes some short forms are syntax
+errors ("This is only allowed outside of classes or interfaces",
+`ABAPTYPES_IMPLICIT`); the explicit form compiles, so no program that runs
+changes. Condition 6 lets every comment keep its place in front of or
+behind the element's changed part.
+
+**Excluded, and why:**
+
+* `LIKE`, `OCCURS`, `TYPE` of any other type, `BEGIN OF` and `END OF`
+  elements: conditions 1, 3 and 5.
+* Enumerated values: condition 1.
+* A length in brackets with `TYPE d`, `f`, `i`, `t`: condition 5.
+* A length in brackets with a leading zero (`gv_jobno(03) TYPE n`):
+  condition 4.
+* `PARAMETERS`, `SELECT-OPTIONS`, `FIELD-SYMBOLS`, `RANGES`: not
+  declaration statements of this rule (ABAP Cleaner does not change them
+  either).
+* A pragma inside the range, a comment inside it: condition 6.
+* A colon that does not follow the lead word directly.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: DATA lv_flag.
+after:  DATA lv_flag TYPE c LENGTH 1.
+
+before: DATA lv_text(30).
+after:  DATA lv_text TYPE c LENGTH 30.
+
+before: DATA lv_num TYPE n.
+after:  DATA lv_num TYPE n LENGTH 1.
+
+before: DATA lv_amount TYPE p.
+after:  DATA lv_amount TYPE p LENGTH 8 DECIMALS 0.
+
+before: DATA lv_rate(5) TYPE p DECIMALS 2.
+after:  DATA lv_rate TYPE p LENGTH 5 DECIMALS 2.
+
+before: DATA lv_price TYPE p LENGTH 10.
+after:  DATA lv_price TYPE p LENGTH 10 DECIMALS 0.
+
+before: CONSTANTS lc_yes VALUE 'X'.
+after:  CONSTANTS lc_yes TYPE c LENGTH 1 VALUE 'X'.
+
+before: DATA: lv_a, lv_b(3) TYPE x, lv_c TYPE i.
+after:  DATA: lv_a TYPE c LENGTH 1, lv_b TYPE x LENGTH 3, lv_c TYPE i.
+
+before: TYPES ty_code(4).
+after:  TYPES ty_code TYPE c LENGTH 4.
+
+before: DATA lv_len(lc_len) ##NEEDED.
+after:  DATA lv_len TYPE c LENGTH lc_len ##NEEDED.
+```
+
+Not rewritten:
+
+```abap
+DATA lv_x LIKE lv_y.                       " condition 3
+DATA lt_lines(72) OCCURS 0.                " condition 3
+DATA lv_i(4) TYPE i.                       " a wrong length: condition 5
+DATA gv_jobno(03) TYPE n.                  " a leading zero: condition 4
+TYPES: BEGIN OF ENUM ty_color,
+         red,
+         green,
+       END OF ENUM ty_color.               " enumerated values: condition 1
+DATA lv_x(5) " width
+  TYPE p.                                  " a comment inside: condition 6
+```
+
+**Interaction.** ABAP-FIX-003 runs first (`DATA: lv_x.`). None with the
+other rules.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `leading-zero`: with a leading zero in the length, ABAP Cleaner leaves
+  the brackets but still adds what is missing after them (`DATA y(05).`
+  becomes `DATA y(05) TYPE c.`, `DATA z(05) TYPE p.` becomes `DATA z(05)
+  TYPE p DECIMALS 0.`); origami leaves the element as written. With `TYPE
+  c`, `n` or `x` both leave it. Expected: 0 (the corpus's one such element,
+  `gv_jobno(03) TYPE n` in `ABAP-SDK-for-Azure`,
+  `zrest_sched_batch_top.prog.abap`, is left by both).
+* `comment`: ABAP Cleaner also rewrites an element with a comment inside the
+  range and leaves the comment where it was (`DATA lv_x(5) " width` /
+  `TYPE p LENGTH 5 DECIMALS 0.`); origami leaves it. Expected: 0.
+* `pragma`: likewise with a pragma inside the range. Expected: 0.
+* `realign`: ABAP Cleaner puts every changed element of a chain on a line
+  of its own; that is layout.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: all 172 statements ABAP Cleaner changes on the corpus;
+  `DATA`, `CONSTANTS`, `STATICS`, `CLASS-DATA` and `TYPES`, chains,
+  components of structures, lengths that are numbers and constants, types
+  `c`, `n`, `x` and `p`, a comment behind the element. Left by both:
+  `LIKE`, `OCCURS`, enumerated values, wrong lengths for `i`, a length with
+  a leading zero and `TYPE n`.
+
 ## Verification
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
@@ -2208,3 +3357,87 @@ whose return value is not of a numeric type, which ABAP-FIX-006 avoids
 (condition 9), and that `a = a + b - c` and `a += b - c` give different
 results on a system, which ABAP-FIX-006 takes from the documented interim
 results.
+
+### ABAP-FIX-010 to ABAP-FIX-015: ABAP Cleaner side
+
+These rules are specified, not yet implemented; the origami side of the
+three layers comes with the implementation. What was run on 2026-11-30, for
+the specification:
+
+* ABAP Cleaner 1.29.2, each rule alone with its default options and no
+  release restriction, on the 1,964 `.abap` files of the corpus, as for
+  ABAP-FIX-004 to ABAP-FIX-009; the statements it changes counted with the
+  same splitter.
+* The patterns of the six sections, reimplemented on tokens for this
+  experiment (outside the repository, with an approximation of origami's
+  lexer, statements, blocks and verbatim regions), over the 1,920 files of
+  `corpus/manifest.toml`, compared statement by statement with ABAP
+  Cleaner's changes. This gives the expected counts per key below. The
+  comparison ignores comments, so the keys `comment` count statements the
+  pattern leaves only because of a comment. ABAP Cleaner's changes inside
+  macro bodies were found by their text in the verbatim regions.
+  `fix-compare` will count again.
+* The cases the six sections attribute to ABAP Cleaner, as snippets through
+  ABAP Cleaner (each rule alone), and the examples before and after through
+  abaplint 2.120.112, which reads each "before" as the statement type
+  expected (`CreateObject`, `Raise`, `Call`, `Describe`, `Data`, `Constant`,
+  `Type`) and each "after" as `Move`, `Raise`, `Call`, `Data`, `Constant` or
+  `Type`. abaplint parses `delete( ).` as a call and does not parse
+  `lo->m( PARAMETER-TABLE lt ).`
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/commands/CreateObjectRule.java`, `RaiseTypeRule.java`,
+  `CallMethodRule.java`, `DescribeTableRule.java`,
+  `rules/syntax/ReceivingKeywordRule.java`,
+  `rules/declarations/ImplicitTypeRule.java`,
+  `rulehelpers/SyFieldAnalyzer.java`, `base/ABAP.java`), for the options,
+  their defaults and the release requirements.
+* The statements the conditions rest on, in the ABAP keyword documentation
+  of the latest release: `ABAPCREATE_OBJECT`, `ABAPCREATE_OBJECT_IMPLICIT`,
+  `ABAPCREATE_OBJECT_EXPLICIT`, `ABAPCREATE_OBJECT_PARAMETERS`,
+  `ABENCONSTRUCTOR_EXPRESSION_NEW`, `ABENNEW_CONSTRUCTOR_PARAMS_CLASS`,
+  `ABENNEWS-740-EXPRESSIONS`, `ABENEQUALS_OPERATOR`, `ABAPDATA`,
+  `ABAPRAISE_EXCEPTION_CLASS`, `ABAPRAISE_SHORTDUMP`,
+  `ABENNEWS-752-EXPRESSIONS`, `ABAPCALL_METHOD_STATIC`,
+  `ABAPCALL_METHOD_STATIC_SHORT`, `ABAPCALL_METHOD_METH_IDENT_STAT`,
+  `ABAPCALL_METHOD_PARAMETERS`, `ABAPCALL_METHOD_FUNCTIONAL`,
+  `ABENEQUALS_RETURN_VALUES`, `ABAPDESCRIBE_TABLE`,
+  `ABENDESCRIPTIVE_FUNCTIONS_TABLE`, `ABENITAB_HEADER_LINE`,
+  `ABENSYSTEM_FIELDS`, `ABAPTYPES_IMPLICIT`, `ABAPDATA_SIMPLE`,
+  `ABAPCONSTANTS`, `ABAPSTATICS`, `ABAPCLASS-DATA`,
+  `ABENDECLARATION_WRONG_LENGTH`, `ABENBUILTIN_TYPES_CHARACTER`,
+  `ABENBUILTIN_TYPES_BYTE`, `ABENBUILTIN_TYPES_NUMERIC`, `ABAPTYPES_ENUM`.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Statements it changes (1,920) | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| ABAP-FIX-010 | `CREATE_OBJECT` | 523 / 512 | 1,847 | 800 | `not-local` 844, `loop-or-try` 104, `used-before` 94, `chain` 2, `macro-body` 2, `dynamic-assign` 1 |
+| ABAP-FIX-011 | `RAISE_TYPE` | 137 / 135 | 706 | 687 | `macro-body` 19 |
+| ABAP-FIX-012 | `CALL_METHOD` | 73 / 73 | 303 | 168 | `exporting` 123, `macro-body` 12 |
+| ABAP-FIX-013 | `RECEIVING_KEYWORD` | 20 / 20 | 58 | 18 | `not-local` 18, `in-try` 14, `field-symbol` 4, `comment` 3, `macro-body` 1 |
+| ABAP-FIX-014 | `DESCRIBE_TABLE` | 9 / 9 | 25 | 25 | none |
+| ABAP-FIX-015 | `IMPLICIT_TYPE` | 97 / 97 | 172 | 172 | none |
+
+The keys not listed are expected at 0, with origami run with
+`abap_release = "7.58"`. Every difference is a statement only ABAP Cleaner
+changes, or (`exporting`) changes further; origami changes no statement
+that ABAP Cleaner leaves. For ABAP-FIX-015 the one element with a leading
+zero in the corpus is left by both.
+
+Not verified:
+
+* The release from which the functional call with `IMPORTING` and
+  `CHANGING` (ABAP-FIX-013), the function `lines( )` (ABAP-FIX-014) and the
+  addition `LENGTH` (ABAP-FIX-015) exist. The documentation of the latest
+  release does not date them; the rules follow ABAP Cleaner, which requires
+  no release for them.
+* ABAP-FIX-010 assumes that no macro defined in another file and no
+  enhancement implementation reads the local target; the file does not show
+  either.
+* ABAP-FIX-011 rests on the documentation's statement that an exception
+  class whose instance constructor raises an exception it does not handle
+  "should never occur".
+* ABAP-FIX-013: when the actual parameter of `RECEIVING` is resolved; the
+  documentation does not say, which is why field symbols and selectors are
+  excluded.
+* ABAP-FIX-014: whether `DESCRIBE TABLE … LINES` and the assignment of
+  `lines( )` raise the same exception when the target cannot take the
+  number (an `int1` target for more than 255 lines).
