@@ -3,7 +3,7 @@
 //! terms on their own, so that a misreading on one side shows up as a
 //! rejected edit instead of agreeing with itself.
 
-use crate::{Step, Violation};
+use crate::{Edit, Step, Transition, Violation};
 use origami_abap::kinds::*;
 use origami_abap::structure::keyword_position;
 use origami_syntax::{TokenIndex, TriviaPosition};
@@ -139,6 +139,72 @@ pub(super) fn has_trailing_comment(step: &Step, i: usize) -> bool {
         .is_some()
 }
 
+pub(super) fn has_leading_comment(step: &Step, i: usize) -> bool {
+    step.comments(TokenIndex(i as u32), TriviaPosition::Leading)
+        .next()
+        .is_some()
+}
+
+/// The first token of statement `r` that is not a pragma, upper case, when
+/// it is a word in keyword position: the lead word (ABAP-FIX-003,
+/// "Structure level").
+pub(super) fn lead_word(step: &Step, r: &Range<usize>) -> Option<String> {
+    let p = r.clone().find(|&i| kind(step, i) != PRAGMA)?;
+    (kind(step, p) == WORD && keyword_position(&step.text, step.tokens(), p, r.end - 1))
+        .then(|| text(step, p).to_ascii_uppercase())
+}
+
+/// The data object whose head is token `i` ("Terms", "Data object"): the
+/// index after its last token, or `None` when `i` is no head. It is read
+/// forward and ends at the first token that does not continue it.
+pub(super) fn data_object(step: &Step, i: usize) -> Option<usize> {
+    let t = step.tokens();
+    let glued_paren = |k: usize| t.get(k).is_some_and(|x| x.kind == LPAREN && x.glued);
+    match kind(step, i) {
+        CHAR_LITERAL | STRING_LITERAL => {}
+        WORD if !(word_in(step, i, &["DATA", "FINAL"]) && glued_paren(i + 1)) => {}
+        _ => return None,
+    }
+    // Selector pairs.
+    let mut k = i + 1;
+    while k + 1 < t.len()
+        && t[k].kind == SELECTOR
+        && t[k].glued
+        && t[k + 1].kind == WORD
+        && t[k + 1].glued
+    {
+        k += 2;
+    }
+    // At most one glued bracket: `(`, at least one token, its `)`, all glued.
+    if glued_paren(k) {
+        let mut depth = 0;
+        for (j, x) in t.iter().enumerate().skip(k) {
+            if !x.glued || x.kind == PERIOD {
+                break;
+            }
+            match x.kind {
+                LPAREN => depth += 1,
+                RPAREN => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(if j > k + 1 { j + 1 } else { k });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Some(k)
+}
+
+/// The kind of item `k` of `edit`'s sequence in the output.
+pub(super) fn output_kind(t: &Transition, edit: &Edit, k: usize) -> Result<u16, Violation> {
+    let out = t
+        .output(edit)
+        .ok_or_else(|| fail("the edit is missing from the output"))?;
+    Ok(t.after.tokens()[out.start + k].kind)
+}
+
 /// A logical region: its first token and the tokens that belong to it, in
 /// ascending order (the tokens inside nested brackets left out).
 pub(super) struct Region {
@@ -203,7 +269,22 @@ impl<'a> Statement<'a> {
         self.inside[i - self.range.start].is_some()
     }
 
-    fn period(&self) -> usize {
+    /// The opener of the innermost bracket token `i` stands in.
+    pub fn enclosing(&self, i: usize) -> Option<usize> {
+        self.inside[i - self.range.start]
+    }
+
+    /// The token that closes the bracket opened at `i`.
+    pub fn closer(&self, i: usize) -> Option<usize> {
+        self.closer[i - self.range.start]
+    }
+
+    /// The token whose bracket the token `c` closes.
+    pub fn opener(&self, c: usize) -> Option<usize> {
+        self.range.clone().find(|&o| self.closer(o) == Some(c))
+    }
+
+    pub fn period(&self) -> usize {
         self.range.end - 1
     }
 
@@ -264,7 +345,7 @@ impl<'a> Statement<'a> {
     }
 
     /// The first word, upper case, when it is in keyword position.
-    fn keyword(&self) -> Option<String> {
+    pub fn keyword(&self) -> Option<String> {
         let (s, step) = (self.range.start, self.step);
         (kind(step, s) == WORD && keyword_position(&step.text, step.tokens(), s, self.period()))
             .then(|| text(step, s).to_ascii_uppercase())
@@ -273,9 +354,16 @@ impl<'a> Statement<'a> {
     /// In name position, or in keyword position with a word of the scope
     /// list.
     pub fn in_scope(&self) -> bool {
+        self.in_scope_with(&[])
+    }
+
+    /// As [`Self::in_scope`], with the words `more` added to the scope list.
+    pub fn in_scope_with(&self, more: &[&str]) -> bool {
         let (s, step) = (self.range.start, self.step);
         !keyword_position(&step.text, step.tokens(), s, self.period())
-            || self.keyword().is_some_and(|k| SCOPE.contains(&k.as_str()))
+            || self
+                .keyword()
+                .is_some_and(|k| SCOPE.contains(&k.as_str()) || more.contains(&k.as_str()))
     }
 
     /// The logical regions of the statement.

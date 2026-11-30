@@ -1,11 +1,12 @@
 //! ABAP-FIX-003: chain of one without the colon.
 
-use super::terms::{Statement, fail, glued, has_trailing_comment, kind, neighbours, text, word_in};
+use super::terms::{
+    Statement, fail, glued, has_trailing_comment, kind, lead_word, neighbours, text, word_in,
+};
 use crate::{Edit, Item, Step, Transition, Violation};
 use origami_abap::kinds::{
     CHAR_LITERAL, COLON, COMMA, PRAGMA, STRING_LITERAL, TEMPLATE_FULL, TEMPLATE_HEAD, WORD,
 };
-use origami_abap::structure::keyword_position;
 use origami_syntax::TokenIndex;
 use std::ops::Range;
 
@@ -109,14 +110,6 @@ const DECLARATIONS: &[&str] = &[
     "FIELD-SYMBOLS",
     "RANGES",
 ];
-
-/// The first token of statement `r` that is not a pragma, upper case, when
-/// it is a word in keyword position.
-fn lead_word(step: &Step, r: &Range<usize>) -> Option<String> {
-    let p = r.clone().find(|&i| kind(step, i) != PRAGMA)?;
-    (kind(step, p) == WORD && keyword_position(&step.text, step.tokens(), p, r.end - 1))
-        .then(|| text(step, p).to_ascii_uppercase())
-}
 
 /// A `WORD` `word` whose next token, pragmas skipped, is the `WORD` `OF`:
 /// a `BEGIN OF` or an `END OF`, brackets not considered.
