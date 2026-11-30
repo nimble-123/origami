@@ -1,0 +1,370 @@
+//! The terms of docs/REWRITES.md ("Terms", "Logical regions") as the checks
+//! read them. Only the checks use this module: the rules derive the same
+//! terms on their own, so that a misreading on one side shows up as a
+//! rejected edit instead of agreeing with itself.
+
+use crate::{Edit, Step, Violation};
+use origami_abap::kinds::*;
+use origami_abap::structure::keyword_position;
+use origami_syntax::{TokenIndex, TriviaPosition};
+use std::ops::Range;
+
+pub(super) const COMPARISON: &[&str] = &[
+    "=", "<>", "<", ">", "<=", ">=", "><", "=<", "=>", "EQ", "NE", "LT", "GT", "LE", "GE",
+];
+pub(super) const ASSIGNMENT: &[&str] = &["?=", "+=", "-=", "*=", "/=", "&&="];
+const ARITHMETIC: &[&str] = &[
+    "+", "-", "*", "/", "**", "DIV", "MOD", "&&", "&", "BIT-AND", "BIT-OR", "BIT-XOR", "BIT-NOT",
+];
+pub(super) const LOGICAL: &[&str] = &[
+    "AND", "OR", "EQUIV", "NOT", "IS", "IN", "BETWEEN", "LIKE", "ESCAPE", "EXISTS", "CASE",
+];
+pub(super) const OPENERS: &[&str] = &[
+    "IF",
+    "ELSEIF",
+    "WHILE",
+    "CHECK",
+    "ASSERT",
+    "CONDITION",
+    "UNTIL",
+    "WHERE",
+    "ON",
+    "HAVING",
+    "WHEN",
+];
+pub(super) const ENDERS: &[&str] = &[
+    "THEN",
+    "ELSE",
+    "NEXT",
+    "FOR",
+    "LET",
+    "VARY",
+    "UP",
+    "GROUP",
+    "ORDER",
+    "INTO",
+    "APPENDING",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+    "INNER",
+    "LEFT",
+    "RIGHT",
+    "CROSS",
+    "JOIN",
+    "FIELDS",
+    "OFFSET",
+    "BYPASSING",
+    "CONNECTION",
+    "PACKAGE",
+    "%_HINTS",
+];
+/// First words in keyword position of the statements in scope.
+const SCOPE: &[&str] = &[
+    "IF", "ELSEIF", "WHILE", "CHECK", "ASSERT", "WAIT", "LOOP", "DELETE", "MODIFY", "SELECT",
+    "WITH", "OPEN", "UPDATE", "RETURN", "APPEND", "INSERT", "CALL", "RAISE", "READ",
+];
+
+pub(super) fn fail(message: impl Into<String>) -> Violation {
+    Violation::new("F.3", message)
+}
+
+pub(super) fn text(step: &Step, i: usize) -> &str {
+    step.tokens()[i].text(&step.text)
+}
+
+pub(super) fn kind(step: &Step, i: usize) -> u16 {
+    step.tokens()[i].kind
+}
+
+pub(super) fn glued(step: &Step, i: usize) -> bool {
+    step.tokens()[i].glued
+}
+
+/// A `WORD` whose text is one of `set`, in any letter case.
+fn word_in(step: &Step, i: usize, set: &[&str]) -> bool {
+    kind(step, i) == WORD && set.iter().any(|w| w.eq_ignore_ascii_case(text(step, i)))
+}
+
+/// Glued to the token before it, or followed by a glued `(`, `[` or
+/// selector.
+pub(super) fn name_word(step: &Step, i: usize) -> bool {
+    let t = step.tokens();
+    t[i].kind == WORD
+        && (t[i].glued
+            || t.get(i + 1)
+                .is_some_and(|n| n.glued && matches!(n.kind, LPAREN | LBRACKET | SELECTOR)))
+}
+
+/// A free word whose text is one of `set`.
+pub(super) fn free(step: &Step, i: usize, set: &[&str]) -> bool {
+    word_in(step, i, set) && !name_word(step, i)
+}
+
+fn reserved(step: &Step, i: usize) -> bool {
+    [COMPARISON, ASSIGNMENT, ARITHMETIC, LOGICAL, OPENERS, ENDERS]
+        .iter()
+        .any(|set| free(step, i, set))
+}
+
+pub(super) fn operand_end(step: &Step, i: usize) -> bool {
+    match kind(step, i) {
+        RPAREN | RBRACKET | CHAR_LITERAL | STRING_LITERAL | TEMPLATE_FULL | TEMPLATE_TAIL => true,
+        WORD => !reserved(step, i),
+        _ => false,
+    }
+}
+
+pub(super) fn operand_start(step: &Step, i: usize) -> bool {
+    match kind(step, i) {
+        LPAREN => !glued(step, i),
+        CHAR_LITERAL | STRING_LITERAL | TEMPLATE_FULL | TEMPLATE_HEAD | AT => true,
+        WORD => !reserved(step, i),
+        _ => false,
+    }
+}
+
+/// The previous and next token of `i`, skipping pragmas.
+pub(super) fn neighbours(step: &Step, i: usize) -> (Option<usize>, Option<usize>) {
+    let not_pragma = |&k: &usize| kind(step, k) != PRAGMA;
+    (
+        (0..i).rev().find(not_pragma),
+        (i + 1..step.tokens().len()).find(not_pragma),
+    )
+}
+
+pub(super) fn has_trailing_comment(step: &Step, i: usize) -> bool {
+    step.comments(TokenIndex(i as u32), TriviaPosition::Trailing)
+        .next()
+        .is_some()
+}
+
+/// Whether the edit names exactly the tokens `expected`, each once.
+pub(super) fn names_exactly(edit: &Edit, expected: &[usize]) -> bool {
+    let mut found: Vec<usize> = edit.names.iter().map(|t| t.0 as usize).collect();
+    let mut expected = expected.to_vec();
+    found.sort_unstable();
+    expected.sort_unstable();
+    found == expected
+}
+
+/// A logical region: its first token and the tokens that belong to it, in
+/// ascending order (the tokens inside nested brackets left out).
+pub(super) struct Region {
+    pub start: usize,
+    pub members: Vec<usize>,
+}
+
+impl Region {
+    pub fn contains(&self, i: usize) -> bool {
+        self.members.binary_search(&i).is_ok()
+    }
+}
+
+/// One statement with its brackets matched.
+pub(super) struct Statement<'a> {
+    step: &'a Step,
+    /// The statement's tokens, up to and including its period.
+    range: Range<usize>,
+    /// For each bracket opener (a `TEMPLATE_MIDDLE` too), its closer.
+    closer: Vec<Option<usize>>,
+    /// For each token, the opener of the innermost bracket it stands in.
+    inside: Vec<Option<usize>>,
+}
+
+impl<'a> Statement<'a> {
+    /// The statement that contains token `i`.
+    pub fn of(step: &'a Step, i: usize) -> Option<Statement<'a>> {
+        let range = step.statements[step.statement_of(TokenIndex(i as u32))?].clone();
+        let s = range.start;
+        let mut closer = vec![None; range.len()];
+        let mut inside = vec![None; range.len()];
+        let mut open: Vec<usize> = Vec::new();
+        for k in range.clone() {
+            inside[k - s] = open.last().copied();
+            match kind(step, k) {
+                LPAREN | LBRACKET | TEMPLATE_HEAD => open.push(k),
+                RPAREN | RBRACKET | TEMPLATE_TAIL | TEMPLATE_MIDDLE => {
+                    if let Some(o) = open.pop() {
+                        closer[o - s] = Some(k);
+                    }
+                    if kind(step, k) == TEMPLATE_MIDDLE {
+                        open.push(k);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(Statement {
+            step,
+            range,
+            closer,
+            inside,
+        })
+    }
+
+    pub fn range(&self) -> Range<usize> {
+        self.range.clone()
+    }
+
+    fn period(&self) -> usize {
+        self.range.end - 1
+    }
+
+    /// Whether the bracket opened at `i` is nested: a glued `(`, a `(`
+    /// before the free word `SELECT`, a `[`, or an embedded expression of a
+    /// string template.
+    pub fn nested(&self, i: usize) -> bool {
+        match kind(self.step, i) {
+            LBRACKET | TEMPLATE_HEAD | TEMPLATE_MIDDLE => true,
+            LPAREN => {
+                glued(self.step, i)
+                    || (i + 1 < self.period() && free(self.step, i + 1, &["SELECT"]))
+            }
+            _ => false,
+        }
+    }
+
+    /// The token after the nested bracket opened at `i` (after the whole
+    /// template for a `TEMPLATE_HEAD`).
+    fn skip(&self, i: usize) -> usize {
+        let mut k = i;
+        loop {
+            match self.closer[k - self.range.start] {
+                Some(c) if kind(self.step, c) == TEMPLATE_MIDDLE => k = c,
+                Some(c) => return (c + 1).min(self.period()),
+                None => return self.period(),
+            }
+        }
+    }
+
+    /// The tokens from `from` to `end` (exclusive), nested brackets skipped
+    /// as a whole, each with its depth counted from `from`. Stops at a token
+    /// that closes a bracket opened before `from`.
+    pub fn walk(&self, from: usize, end: usize) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut depth = 0;
+        let mut k = from;
+        while k < end {
+            match kind(self.step, k) {
+                RPAREN if depth > 0 => {
+                    depth -= 1;
+                    out.push((k, depth));
+                }
+                RPAREN | RBRACKET | TEMPLATE_MIDDLE | TEMPLATE_TAIL => break,
+                _ if self.nested(k) => {
+                    k = self.skip(k);
+                    continue;
+                }
+                LPAREN => {
+                    out.push((k, depth));
+                    depth += 1;
+                }
+                _ => out.push((k, depth)),
+            }
+            k += 1;
+        }
+        out
+    }
+
+    /// The first word, upper case, when it is in keyword position.
+    fn keyword(&self) -> Option<String> {
+        let (s, step) = (self.range.start, self.step);
+        (kind(step, s) == WORD && keyword_position(&step.text, step.tokens(), s, self.period()))
+            .then(|| text(step, s).to_ascii_uppercase())
+    }
+
+    /// In name position, or in keyword position with a word of the scope
+    /// list.
+    pub fn in_scope(&self) -> bool {
+        let (s, step) = (self.range.start, self.step);
+        !keyword_position(&step.text, step.tokens(), s, self.period())
+            || self.keyword().is_some_and(|k| SCOPE.contains(&k.as_str()))
+    }
+
+    /// The logical regions of the statement.
+    pub fn regions(&self) -> Vec<Region> {
+        if !self.in_scope() {
+            return Vec::new();
+        }
+        let (s, step) = (self.range.start, self.step);
+        let keyword = self.keyword();
+        let kw = keyword.as_deref().unwrap_or("");
+        // Outside every bracket, or directly inside a nested one.
+        let top = |i: usize| self.inside[i - s].is_none();
+        let in_nested = |i: usize| self.inside[i - s].is_some_and(|o| self.nested(o));
+        let first_at_top =
+            |w: &str| (s + 1..self.period()).find(|&i| top(i) && free(step, i, &[w]));
+        let mut starts = Vec::new();
+        match kw {
+            "ASSERT" if free(step, s + 1, &["ID"]) => {
+                starts.extend(first_at_top("CONDITION").map(|i| i + 1));
+            }
+            "IF" | "ELSEIF" | "WHILE" | "CHECK" | "ASSERT" => starts.push(s + 1),
+            "WAIT" => starts.extend(first_at_top("UNTIL").map(|i| i + 1)),
+            _ => {}
+        }
+        let where_at_top = matches!(
+            kw,
+            "LOOP" | "DELETE" | "MODIFY" | "SELECT" | "WITH" | "OPEN" | "UPDATE"
+        );
+        let sql = matches!(kw, "SELECT" | "WITH" | "OPEN");
+        for i in s + 1..self.period() {
+            let opens = (free(step, i, &["WHERE"]) && (where_at_top && top(i) || in_nested(i)))
+                || (sql && free(step, i, &["ON", "HAVING"]))
+                || free(step, i, &["WHEN"])
+                || (free(step, i, &["WHILE", "UNTIL"]) && in_nested(i));
+            if opens {
+                starts.push(i + 1);
+            }
+            // Not glued: `cl=>xsdbool( … )` is a method call.
+            if word_in(step, i, &["XSDBOOL", "BOOLC"])
+                && !glued(step, i)
+                && kind(step, i + 1) == LPAREN
+                && glued(step, i + 1)
+            {
+                starts.push(i + 2);
+            }
+        }
+        starts
+            .into_iter()
+            .map(|start| Region {
+                start,
+                members: self
+                    .walk(start, self.period())
+                    .into_iter()
+                    .take_while(|&(k, d)| {
+                        !(d == 0 && (free(step, k, OPENERS) || free(step, k, ENDERS)))
+                    })
+                    .map(|(k, _)| k)
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The innermost region token `i` belongs to: of those that hold it, the
+    /// one that starts last.
+    pub fn region_of(&self, i: usize) -> Option<Region> {
+        self.regions()
+            .into_iter()
+            .filter(|r| r.contains(i))
+            .max_by_key(|r| r.start)
+    }
+}
+
+/// Runs `check` on `src` with `edits` applied, as the pipeline would, but
+/// also when the generic checks fail: for preconditions the pipeline can
+/// never reach because a generic check rejects the edit first.
+#[cfg(test)]
+pub(super) fn check_directly(
+    src: &str,
+    edits: impl Fn(&Step) -> Vec<Edit>,
+    check: crate::CheckFn,
+) -> Result<(), Violation> {
+    let before = Step::new(src.to_string()).unwrap();
+    let edits = edits(&before);
+    let after = Step::new(crate::apply::apply(&before, &edits)).unwrap();
+    let (_, map) = crate::check::compare(&before, &after, &edits);
+    let t = crate::Transition::new(&before, &after, &map);
+    edits.iter().try_for_each(|e| check(&t, e))
+}
