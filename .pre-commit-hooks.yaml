@@ -8,7 +8,7 @@
 
 - id: origami-fix
   name: origami (fix)
-  description: Format ABAP and CDS-family files with origami
+  description: Format ABAP and CDS-family files with origami (runs `origami --write`, layout only; this is not the command `origami fix`)
   entry: origami --write
   language: system
   files: \.(abap|asddls|asddlxs|asdcls|asbdef|srvdsrv|acds)$

@@ -18,8 +18,9 @@ can be written independently of each other.
   and parsed by abaplint. Equivalence is shown against these two tools, not
   against the ABAP compiler.
 
-Not built yet. This document is the specification the first version is
-implemented from.
+Implemented in `crates/origami_fix`: the rules in `src/rules/`, their
+checks, written apart from them, in `src/checks/`. This document is the
+specification both are written from.
 
 ## Configuration
 
@@ -166,20 +167,23 @@ A comment never changes between end of line and own line, as in `format`
 ## Fix invariants
 
 These hold for every `origami fix` run. The checker verifies F.1 to F.6 on
-every run; F.7 to F.10 are properties of the pipeline. The tests named here
-are planned: `crates/origami_core/tests/fix.rs` and the rule directories
-`crates/origami_core/tests/rules/<ID>/`.
+every run; F.7 to F.10 are properties of the pipeline. The tests named here:
+`fix.rs` (`crates/origami_core/tests/`) tests each invariant with test-only
+rules; `checks.rs` and `passes.rs` (`crates/origami_fix/tests/`) test each
+rule's F.3 check against this document and the repeated pass; `fix_rules.rs`
+(`crates/origami_core/tests/`) runs the fixtures in `fix_rules/<ID>/` and
+`fix_rules/all/`: expected output, no W005, idempotence.
 
 | # | Rule | Test |
 |---|---|---|
 | F.1 | A rule reports each edit with its rule ID and its anchor token (the operator for ABAP-FIX-001, the `NOT` for ABAP-FIX-002, the colon for ABAP-FIX-003). | `fix.rs` |
 | F.2 | With the tokens that edits name left out of both, the input and output token sequences are identical: same number, kinds, texts byte for byte and `glued` flags, and the same comments attached to the same tokens in the same position, except for the re-anchored comments of F.4. A statement without an edit is identical as a whole. | `fix.rs` |
-| F.3 | Each edit satisfies the preconditions of exactly one enabled rule at its anchor, and the tokens it names are exactly the rule's "after" for that anchor. The checker derives the "after" from this document, not from the rule's code. | `rules/<ID>/` |
+| F.3 | Each edit satisfies the preconditions of exactly one enabled rule at its anchor, and the tokens it names are exactly the rule's "after" for that anchor. The checker derives the "after" from this document, not from the rule's code. | `fix.rs`, `checks.rs` |
 | F.4 | No comment and no pragma is lost, duplicated, changed or moved to another statement. Within a statement, the comments keep their order among the tokens, their text, syntax and placement; only the comments of a removed or moved token change their anchor, as described above. A pragma token is never named by an edit of the first three rules, so it keeps its place among the tokens no edit names. | `fix.rs` |
 | F.5 | A verbatim region (an `OPAQUE` token: AMDP body, `EXEC SQL`, macro body) is never named by an edit and is unchanged byte for byte. | `fix.rs` |
 | F.6 | An edit names tokens of one statement only and never a period, so the statements of the rewritten file correspond one to one to those of the input. No rule specified here spans statements. | `fix.rs` |
-| F.7 | The rules run in the order of their IDs, each on the output of the one before. The checker checks each step against the input of that step. The pass over the rules is repeated until a pass makes no edit, at most four times, because a rule can make room for an earlier one (`CHECK a AND: NOT b IS INITIAL.`: ABAP-FIX-003 removes the colon, then ABAP-FIX-002 matches). | `fix.rs`, `crates/origami_fix/tests/passes.rs` |
-| F.8 | `fix` is idempotent: run on its own output, no rule makes an edit. | `fix.rs` |
+| F.7 | The rules run in the order of their IDs, each on the output of the one before. The checker checks each step against the input of that step. The pass over the rules is repeated until a pass makes no edit, at most four times, because a rule can make room for an earlier one (`CHECK a AND: NOT b IS INITIAL.`: ABAP-FIX-003 removes the colon, then ABAP-FIX-002 matches). | `fix.rs`, `passes.rs` |
+| F.8 | `fix` is idempotent: run on its own output, no rule makes an edit. | `fix.rs`, `fix_rules.rs`, `passes.rs` |
 | F.9 | A file with a structural error (E001 to E005) is neither rewritten nor formatted. | `fix.rs` |
 | F.10 | After the rewrite, the formatter's self-check holds as in INVARIANTS.md, with the rewritten tokens in the place of the input. | `fix.rs` |
 
@@ -199,9 +203,8 @@ included.
    a changed number of statements) discards all edits of the file, which
    is then formatted only. W005 is reported once for the file.
 
-W005 is the next free warning code (W001 to W004 and W101 are taken). It
-enters `docs/CLI.md` and `crates/origami_syntax/src/diagnostic.rs` with the
-implementation.
+W005 is listed in [CLI.md](CLI.md) and defined in
+`crates/origami_syntax/src/diagnostic.rs`.
 
 ## ABAP
 
@@ -317,25 +320,26 @@ SELECT * FROM t INTO TABLE @lt_rows UP TO lt ROWS.
 **Differences from ABAP Cleaner 1.29.2** (default options, rule run alone;
 see "Verification"):
 
-* ABAP Cleaner leaves `EQ`, and only `EQ`, inside `xsdbool( … )`,
+* `bool-eq`: ABAP Cleaner leaves `EQ`, and only `EQ`, inside `xsdbool( … )`,
   `boolc( … )` and the `WHERE ( … )` of a `FOR … IN` iteration in `VALUE`
   and `REDUCE`, where `=` could be read as a parameter assignment. It
   replaces `NE`, `GE` and the others there. origami replaces `EQ` there too:
   these brackets hold a logical expression, so `=` is a comparison. The
-  corpus has two such places (`xsdbool( sy-subrc EQ 0 )`,
+  corpus has three such places (`xsdbool( sy-subrc EQ 0 )` twice,
   `xsdbool( retry EQ abap_true )`).
-* ABAP Cleaner replaces the operator when the left operand is named like an
-  operator or reserved word (`IF eq EQ 1`, `IF group EQ 1`,
-  `IF a EQ case`); origami leaves these. Both leave
+* `reserved-name`: ABAP Cleaner replaces the operator when the left
+  operand is named like an operator or reserved word (`IF eq EQ 1`,
+  `IF group EQ 1`, `IF a EQ case`); origami leaves these. Both leave
   `IF a EQ ne` and `IF lt LT gt`.
-* ABAP Cleaner replaces `EQ'x'` and `EQ - 1`; origami leaves them.
-* ABAP Cleaner rewrites the key of `READ TABLE … WITH KEY a EQ 1`; abaplint
-  2.120.112 does not parse that input. origami leaves it.
-* ABAP Cleaner rewrites inside macro bodies (`DEFINE … END-OF-DEFINITION`);
-  origami never changes a verbatim region.
-* ABAP Cleaner replaces the obsolete forms `><` `=<` `=>` only outside
-  classes. In classes they are a syntax error, so the difference only shows
-  in code that does not compile.
+* `glued-or-sign`: ABAP Cleaner replaces `EQ'x'` and `EQ - 1`; origami
+  leaves them.
+* `read-key`: ABAP Cleaner rewrites the key of `READ TABLE … WITH KEY a EQ
+  1`; abaplint 2.120.121 does not parse that input. origami leaves it.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies (`DEFINE …
+  END-OF-DEFINITION`); origami never changes a verbatim region.
+* `obsolete-in-class`: ABAP Cleaner replaces the obsolete forms `><` `=<`
+  `=>` only outside classes. In classes they are a syntax error, so the
+  difference only shows in code that does not compile.
 * Same in both: no change in `SUBMIT`, in `SELECT-OPTIONS … OPTION`, in macro
   calls, in `PROVIDE … WHERE`, in literals, and in `… UP TO lt ROWS`.
 
@@ -445,14 +449,25 @@ IF a NOT IN lt_range.                " NOT after an operand: condition 2
 
 In `NOT NOT a IS INITIAL` only the inner `NOT` matches (the outer one's
 operand would start with `NOT`), giving `NOT a IS NOT INITIAL`; a second run
-leaves that (condition 6). abaplint 2.120.112 does not parse `NOT NOT`.
+leaves that (condition 6). abaplint 2.120.121 does not parse `NOT NOT`.
 
 **Differences from ABAP Cleaner 1.29.2:**
 
-* ABAP Cleaner writes the moved `NOT` in upper case (`IF not a is initial.`
-  becomes `IF a is NOT initial.`); origami keeps the token's text.
-* ABAP Cleaner re-aligns the condition after the change. That is layout;
-  `format` does it after the rewrite.
+* `not-case`: ABAP Cleaner writes the moved `NOT` in upper case (`IF not a
+  is initial.` becomes `IF a is NOT initial.`); origami keeps the token's
+  text.
+* `realign`: ABAP Cleaner re-aligns the condition after the change. That is
+  layout; `format` does it after the rewrite.
+* `reserved-name`: an operand or column named like a reserved word ends the
+  logical region in front of it (section "Logical regions"), so origami
+  leaves every `NOT` of the region from there on; ABAP Cleaner rewrites
+  them. In `LOOP AT … WHERE NOT package IS INITIAL AND NOT path IS INITIAL`,
+  the column `package` is the ender `PACKAGE`: origami changes neither
+  `NOT`, ABAP Cleaner both. Leaving tokens unchanged is the safe side. The
+  corpus has one such statement.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies (`DEFINE …
+  END-OF-DEFINITION`); origami never changes a verbatim region (F.5). The
+  corpus has one such statement.
 * Otherwise the same forms, as observed: the predicates `INITIAL`, `BOUND`,
   `ASSIGNED`, `SUPPLIED`, `REQUESTED`, `INSTANCE OF` and, in ABAP SQL,
   `NULL` and `INITIAL`; after `IF`, `ELSEIF`, `WHILE`, `CHECK`, `ASSERT`,
@@ -557,42 +572,114 @@ SELECT: a, b FROM t INTO TABLE @lt.  " commas
 
 **Differences from ABAP Cleaner 1.29.2:**
 
-* ABAP Cleaner moves an end-of-line comment after the colon, or after the
-  keyword when the colon starts the next line, to a comment line in front of
-  the statement (`DATA: " c` becomes `" c` and `DATA …` below). It does the
-  same with a pseudo comment (`DATA: "#EC NEEDED`). origami keeps the
-  comment at the end of the line (section "Comments of removed and moved
-  tokens"), so a pseudo comment stays at the end of the statement's line.
-  The corpus has two such chains.
-* ABAP Cleaner removes the colon next to a pragma (`DATA ##NEEDED: g` becomes
-  `DATA ##NEEDED g`); origami leaves these. The corpus has none.
-* ABAP Cleaner turns `o->m:( 1 )` into `o->m ( 1 )`; origami leaves it.
-  abaplint parses neither.
+* `colon-comment`: ABAP Cleaner moves the comments that stand after the
+  colon to comment lines in front of the statement: an end-of-line comment
+  after the colon, or after the keyword when the colon starts the next line
+  (`DATA: " c` becomes `" c` and `DATA …` below), and comment lines between
+  the colon and the element, ABAP Doc included (`METHODS:`, `"! text`,
+  `m …` becomes `"! text` and `METHODS m …` below). It does the same with
+  a pseudo comment (`DATA: "#EC NEEDED`). origami keeps every comment
+  where it is (section "Comments of removed and moved tokens"), so a pseudo
+  comment stays at the end of the statement's line. The corpus has twelve
+  such chains, two with an end-of-line comment and ten with comment lines.
+* `pragma-colon`: ABAP Cleaner removes the colon next to a pragma (`DATA
+  ##NEEDED: g` becomes `DATA ##NEEDED g`); origami leaves these. The corpus
+  has none.
+* `glued-bracket`: ABAP Cleaner turns `o->m:( 1 )` into `o->m ( 1 )`;
+  origami leaves it. abaplint parses neither.
+* `structure-statement`: a chain of one that opens, closes or lies inside
+  a structure declared over several statements, its `BEGIN OF` and `END
+  OF` in separate statements, typically around `INCLUDE TYPE` or `INCLUDE
+  STRUCTURE` (`TYPES: BEGIN OF t.`, `INCLUDE TYPE x.`, `TYPES: END OF
+  t.`). origami removes the colon: a chain of one stands for the same
+  statement without it, and `TYPES BEGIN OF t. INCLUDE TYPE x. TYPES END OF
+  t.` is the regular form, which abaplint reads as the same statements.
+  ABAP Cleaner mostly keeps the colon, but not uniformly: on the corpus it
+  keeps it in 66 statements (45 `END OF`, 20 `TYPES: BEGIN OF`, one
+  component between an `INCLUDE` and the `END OF`) and removes it in 37
+  (36 `DATA: BEGIN OF` in generated `*T00` includes, one `TYPES: BEGIN OF`
+  whose components are `TYPES` statements of their own).
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies (`DEFINE …
+  END-OF-DEFINITION`); origami never changes a verbatim region (F.5). The
+  corpus has one such statement.
 * Same in both: every kind of statement, including `METHODS`, `INTERFACES`,
   `ALIASES`, `EVENTS`, `SET HANDLER`, `CALL METHOD`, `WRITE`, `CLEAR`,
   `PERFORM`, `CHECK`, `SELECT-OPTIONS`, `PARAMETERS`, `RANGES`, `TABLES`,
   `INCLUDE`, `MESSAGE` and `METHOD`; `BEGIN OF` and `END OF` as single
-  elements; a colon away from the keyword (`CALL METHOD o->m: …`,
-  `x = : 1`, `x := 1`); a colon glued on both sides (`DATA:j`); a chain with
-  an empty element left as written.
+  elements only where ABAP Cleaner removes the colon too, which on the
+  corpus are the `DATA: BEGIN OF` of generated `*T00` includes and a
+  `TYPES: BEGIN OF` followed by `TYPES` components (see
+  `structure-statement`); a colon away from the keyword (`CALL METHOD o->m:
+  …`, `x = : 1`, `x := 1`); a colon glued on both sides (`DATA:j`); a
+  chain with an empty element left as written.
 
 ## Verification
 
-ABAP Cleaner 1.29.2 (the VS Code extension's binaries), each rule run alone
-with its default options through the Java API, on 2026-11-30:
+The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
 
-* On hand-written snippets for every case named in this document.
-* On the 1,964 ABAP files of the test corpus. The rules changed 92
-  (`COMPARISON_OPERATOR`), 87 (`NOT_IS`) and 674 (`CHAIN_OF_ONE`) files, the
-  numbers in `scripts/abap-cleaner-compare/rules.tsv`.
-  `COMPARISON_OPERATOR` changed only statements in the scope above (`IF`,
-  `ELSEIF`, `WHILE`, `CHECK`, `ASSERT`, `LOOP`/`DELETE`/SQL `WHERE`, `COND`).
-  `NOT_IS` changed only the forms listed. `CHAIN_OF_ONE` changed two chains
-  with a comment after the colon, the only corpus places where the outputs
-  will differ for that rule.
+**At run time.** The checker verifies F.1 to F.6 on every run (W005).
 
-abaplint 2.120.112 (`tools/abaplint-oracle`) parsed the snippets before and
-after.
+**In CI: abaplint.** `cargo xtask fix-oracle`, a step of the `corpus` job,
+runs `fix` on every ABAP file of the test corpus with each rule alone and
+with all rules together. It fails on W005, X001 or X002, and when a second
+run over the output still rewrites or changes anything (F.8). Every file
+with a rewrite then goes to abaplint 2.120.121 (`tools/abaplint-oracle`)
+before and after: each statement abaplint parses in the input must have the
+same statement type in the output, comment lines left out. `cargo xtask
+stress` also runs `fix` with all rules on each mutated ABAP input: no X001
+or X002, and a second run is stable.
+
+On the 1,920 ABAP files: 863 rewrites by ABAP-FIX-001, 208 by ABAP-FIX-002,
+3,026 by ABAP-FIX-003 (4,097 with all three together); abaplint compared 705
+files with 1,554 rewritten outputs and skipped one, a Web Dynpro view it
+does not read. No problem. The stress test (20,000 inputs, seed 1)
+rewrote 3,935 mutated inputs without a failure or W005.
+
+**Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
+(the VS Code extension's binaries, through its Java API) with only the
+corresponding rule active and its default options, and `fix` with only the
+rule, on the same 1,920 files. ABAP Cleaner's output is formatted by origami
+as well, and the two outputs are compared without whitespace and letter
+case. Each statement that differs is assigned to the key in front of one of
+the documented differences of its rule, or to "unexplained"; the command
+fails on an unexplained statement. The result is committed:
+`scripts/abap-cleaner-compare/fix-compare.tsv` (the counts) and
+`fix-compare-statements.tsv` (every differing statement with file, line,
+input and both outputs).
+
+| Rule | Files ABAP Cleaner changes | Files origami changes | Files identical | Differing statements | Documented | Unexplained |
+|---|---:|---:|---:|---:|---|---:|
+| ABAP-FIX-001 | 92 | 92 | 1,887 | 5 | `bool-eq` 3, `macro-body` 2 | 0 |
+| ABAP-FIX-002 | 84 | 84 | 1,889 | 2 | `reserved-name` 1, `macro-body` 1 | 0 |
+| ABAP-FIX-003 | 672 | 674 | 1,848 | 79 | `structure-statement` 66, `colon-comment` 12, `macro-body` 1 | 0 |
+
+The other keys count 0; `not-case` and `realign` are letter case and
+layout, which the comparison does not see. A key is assigned only when its
+condition holds in the statement: `macro-body` when the statement is the
+body between `DEFINE` and `END-OF-DEFINITION`, `reserved-name` when a
+reserved word stands as an operand in front of the first `NOT` that only
+ABAP Cleaner moved, `structure-statement` when the statement opens, closes
+or lies inside a structure whose `BEGIN OF` and `END OF` are in different
+declarations.
+
+ABAP Cleaner cannot parse 29 of the files; they are counted, not compared.
+The files are those of `corpus/manifest.toml`; `rules.tsv` counts every
+`.abap` file below `corpus/repos` (1,964), hence 87 and 674 there.
+
+Reproduce:
+
+```sh
+cargo xtask corpus fetch
+(cd tools/abaplint-oracle && npm ci)
+cargo xtask fix-oracle
+cargo xtask stress 20000 1
+cargo build --release -p xtask
+ABAP_CLEANER_PLUGINS=…/abapcleaner.app/Contents/Eclipse/plugins \
+  target/release/xtask fix-compare
+```
+
+The cases named in this document were also run as hand-written snippets
+through ABAP Cleaner and abaplint, before and after.
 
 Not verified: the ABAP documentation's rule for the positions of pragmas,
 which is the reason for condition 3 of ABAP-FIX-003, and whether a pseudo

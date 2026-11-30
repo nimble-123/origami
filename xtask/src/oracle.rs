@@ -19,9 +19,19 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[derive(Deserialize)]
-struct Lexed {
+pub(crate) struct Lexed {
     path: String,
     tokens: Vec<Tok>,
+    /// abaplint's statements in source order (used by `fix-oracle`).
+    pub statements: Vec<Statement>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Statement {
+    /// abaplint's statement class; `Unknown` when it cannot parse it.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub row: u32,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -103,7 +113,7 @@ fn canonical(tokens: &[Tok]) -> Vec<(String, String)> {
     out
 }
 
-fn lex_all(paths: &[String]) -> Result<Vec<Lexed>, String> {
+pub(crate) fn lex_all(paths: &[String]) -> Result<Vec<Lexed>, String> {
     let script = root().join("tools/abaplint-oracle/lex.mjs");
     let mut child = Command::new("node")
         .arg(script)

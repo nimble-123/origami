@@ -130,6 +130,8 @@ jobs:
       - run: npm ci
         working-directory: tools/abaplint-oracle
       - run: cargo xtask oracle
+      - name: Rewrite rules on the corpus (idempotence, abaplint)
+        run: cargo xtask fix-oracle
       - run: cargo bench -p origami_core
       - run: scripts/bench-cli.sh
 

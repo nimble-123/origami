@@ -1,9 +1,12 @@
 // Independent lexer oracle for origami CI (not shipped).
 //
 // Reads file paths from stdin, one per line, and prints NDJSON to stdout, one
-// line per file: {"path", "tokens": [{"type", "text", "row", "col"}]}.
+// line per file: {"path", "tokens": [{"type", "text", "row", "col"}],
+// "statements": [{"type", "row"}]}.
 // abaplint's punctuation and operator token types encode adjacent whitespace
-// (for example `WParenLeft` vs `ParenLeft`); word tokens do not.
+// (for example `WParenLeft` vs `ParenLeft`); word tokens do not. A statement's
+// type is abaplint's statement class (`If`, `Data`, …); `Unknown` is a
+// statement abaplint cannot parse. A chain counts once per element.
 
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -20,6 +23,7 @@ for (const path of paths) {
   reg.addFile(new MemoryFile(name, text));
   reg.parse();
   const tokens = [];
+  const statements = [];
   for (const obj of reg.getObjects()) {
     for (const file of obj.getABAPFiles?.() ?? []) {
       for (const t of file.getTokens()) {
@@ -30,7 +34,10 @@ for (const path of paths) {
           col: t.getCol(),
         });
       }
+      for (const s of file.getStatements()) {
+        statements.push({ type: s.get().constructor.name, row: s.getStart().getRow() });
+      }
     }
   }
-  process.stdout.write(JSON.stringify({ path, tokens }) + "\n");
+  process.stdout.write(JSON.stringify({ path, tokens, statements }) + "\n");
 }
