@@ -130,8 +130,12 @@ fn fix_004_rejects_what_the_specification_does_not_rewrite() {
         ("MOVE-CORRESPONDING a TO b.\n", 0),
         // A pragma in front of `MOVE` makes it not the first token.
         ("##NEEDED MOVE a TO b.\n", 0),
-        // The target is a literal.
+        // The target is a literal, or a number: its head is no name.
         ("MOVE a TO 'b'.\n", 0),
+        ("MOVE a TO 1.\n", 0),
+        ("MOVE a TO -1.\n", 0),
+        // A glued bracket holds only words and literals: no inner bracket.
+        ("MOVE a TO x(a(b)).\n", 0),
         // The `TO` in the plain bracket is at depth 1, so the first is T;
         // what follows it is no data object.
         ("MOVE a TO b + ( c TO d ).\n", 0),
@@ -398,6 +402,14 @@ fn fix_005_rejects_what_the_specification_does_not_rewrite() {
         // A target that is no data object with a word as its head.
         ("ADD 1 TO 'x'.\n", "TO"),
         ("MULTIPLY 'x' BY 2.\n", "BY"),
+        ("MULTIPLY 2 BY x.\n", "BY"),
+        ("ADD 1 TO 2.\n", "TO"),
+        ("SUBTRACT 1 FROM +x.\n", "FROM"),
+        // A glued bracket with an inner bracket or a pragma, in the target
+        // or the source.
+        ("ADD 1 TO x(a(b)).\n", "TO"),
+        ("ADD x(a(b)) TO y.\n", "TO"),
+        ("ADD x(##P) TO y.\n", "TO"),
         ("ADD 1 TO DATA(x).\n", "TO"),
         // Something after the second operand.
         ("ADD 1 TO x PERCENTAGE 5.\n", "TO"),
@@ -845,6 +857,8 @@ fn fix_008_rejects_what_the_specification_does_not_rewrite() {
         "RAISE EXCEPTION NEW cx_x( EXPORTING a = 1 ).\n",
         "x = VALUE #( EXPORTING a = 1 ).\n",
         "x = CONV #( EXPORTING a = 1 ).\n",
+        // The constructor word is H's previous neighbour, pragmas skipped.
+        "x = NEW ##P cl_x( EXPORTING a = 1 ).\n",
         "lo_obj->m(EXPORTING a = 1 ).\n",
         "lo_obj->m( ##PRAGMA EXPORTING a = 1 ).\n",
         "lo_obj->m( EXPORTING ##PRAGMA a = 1 ).\n",

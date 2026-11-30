@@ -175,26 +175,26 @@ pub(super) fn data_object(step: &Step, i: usize) -> Option<usize> {
     {
         k += 2;
     }
-    // At most one glued bracket: `(`, at least one token, its `)`, all glued.
+    // At most one glued bracket: `(`, at least one word or literal, `)`,
+    // all glued.
     if glued_paren(k) {
-        let mut depth = 0;
-        for (j, x) in t.iter().enumerate().skip(k) {
-            if !x.glued || x.kind == PERIOD {
-                break;
-            }
-            match x.kind {
-                LPAREN => depth += 1,
-                RPAREN => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some(if j > k + 1 { j + 1 } else { k });
-                    }
-                }
-                _ => {}
-            }
+        let inner = t[k + 1..]
+            .iter()
+            .take_while(|x| x.glued && matches!(x.kind, WORD | CHAR_LITERAL | STRING_LITERAL))
+            .count();
+        let close = k + 1 + inner;
+        if inner > 0 && t.get(close).is_some_and(|x| x.kind == RPAREN && x.glued) {
+            return Some(close + 1);
         }
     }
     Some(k)
+}
+
+/// Whether the head `i` of a data object is a name: a `WORD` whose text
+/// does not start with a digit or a sign.
+pub(super) fn name(step: &Step, i: usize) -> bool {
+    kind(step, i) == WORD
+        && !text(step, i).starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '-')
 }
 
 /// The kind of item `k` of `edit`'s sequence in the output.

@@ -1,6 +1,6 @@
 //! ABAP-FIX-008: no `EXPORTING` in a call that only passes inputs.
 
-use super::terms::{Statement, fail, free, glued, has_trailing_comment, kind, text};
+use super::terms::{Statement, fail, free, glued, has_trailing_comment, kind, neighbours, text};
 use crate::{Edit, Transition, Violation};
 use origami_abap::kinds::{LPAREN, WORD};
 
@@ -37,13 +37,16 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
             text(step, e)
         )));
     }
-    // Pattern 3: B is the `(` before E, glued to the word H.
+    // Pattern 3: B is the `(` before E, glued to the word H, and the
+    // previous neighbour of H (pragmas skipped) is no constructor word.
     let call = |b: usize| {
         kind(step, b) == LPAREN
             && glued(step, b)
             && b > 0
             && kind(step, b - 1) == WORD
-            && !(b > 1 && free(step, b - 2, CONSTRUCTORS))
+            && !neighbours(step, b - 1)
+                .0
+                .is_some_and(|p| free(step, p, CONSTRUCTORS))
     };
     let b = e
         .checked_sub(1)

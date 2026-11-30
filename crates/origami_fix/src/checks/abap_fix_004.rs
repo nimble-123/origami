@@ -1,7 +1,7 @@
 //! ABAP-FIX-004: assignment instead of `MOVE … TO`.
 
 use super::terms::{
-    Statement, data_object, fail, free, glued, has_trailing_comment, kind, output_kind, text,
+    Statement, data_object, fail, free, glued, has_trailing_comment, kind, name, output_kind, text,
 };
 use crate::{Edit, Item, Transition, Violation};
 use origami_abap::kinds::{COLON, COMMA, PRAGMA, WORD};
@@ -51,10 +51,10 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     // Pattern 5: the destination D is to + 1 .. z.
     let d = to + 1;
     let z = data_object(step, d)
-        .filter(|_| kind(step, d) == WORD)
+        .filter(|_| name(step, d))
         .ok_or_else(|| {
             fail(format!(
-                "Pattern 5: `{}` after `TO` is no data object with a word as its head",
+                "Pattern 5: `{}` after `TO` is no data object with a name as its head",
                 text(step, d)
             ))
         })?;

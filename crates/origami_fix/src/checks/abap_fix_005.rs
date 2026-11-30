@@ -2,7 +2,7 @@
 //! `MULTIPLY`, `DIVIDE`.
 
 use super::terms::{
-    Statement, data_object, fail, free, glued, has_trailing_comment, kind, output_kind, text,
+    Statement, data_object, fail, free, glued, has_trailing_comment, kind, name, output_kind, text,
 };
 use crate::{Edit, Item, Release, Transition, Violation};
 use origami_abap::kinds::{COLON, COMMA, PRAGMA, WORD};
@@ -73,9 +73,9 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     // Pattern 4: the target D and the source S.
     let add = matches!(word, "ADD" | "SUBTRACT");
     let (d, s) = if add { (b..z, a..j) } else { (a..j, b..z) };
-    if kind(step, d.start) != WORD {
+    if !name(step, d.start) {
         return Err(fail(format!(
-            "Pattern 4: the head of the target `{}` is no word",
+            "Pattern 4: the head of the target `{}` is no name",
             text(step, d.start)
         )));
     }
