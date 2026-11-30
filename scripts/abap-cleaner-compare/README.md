@@ -11,15 +11,38 @@ and lists every ABAP Cleaner rule next to origami's rules.
 * `rules.tsv`: every ABAP Cleaner rule, run alone over the test corpus; the
   last column counts files where more than whitespace and letter case
   changed.
-* `build.py`: runs both tools on the examples and writes the page. The table
-  of what origami does for each rule (`MAP`) is written by hand; check it
-  when a STYLE rule changes.
+* `build.py`: runs both tools on the examples and writes the page. The two
+  tables of what origami does for each rule are written by hand: `MAP` for the
+  layout rules (check it when a STYLE rule changes) and `FIX` for the rules
+  that change code (check it when the ADR or REWRITES.md changes).
 * `fix-compare.tsv`, `fix-compare-statements.tsv`: the rewrite rules of
   `origami fix` against the corresponding ABAP Cleaner rules on the ABAP
   files of the corpus, written by `cargo xtask fix-compare` (see
   [REWRITES.md](../../docs/REWRITES.md#verification)): the counts per rule,
   and every statement in which the outputs differ, with the documented
   difference it belongs to or "unexplained".
+
+## Status of each rule
+
+The comparison and its examples are about layout: formatting never changes
+code. For each ABAP Cleaner rule the page shows one status:
+
+| Status | Rules | Meaning |
+| --- | --- | --- |
+| Same, Own layout, No | the layout rules (`MAP`) | origami formats it the same way, with its own layout, or not at all |
+| Implemented | 3 | the rule exists in `origami fix`, the separate opt-in command; the ID links to [REWRITES.md](../../docs/REWRITES.md) |
+| Planned | 35 | planned for `origami fix` |
+| Not planned | 15 | not planned for `origami fix`, with the one-line reason of the ADR |
+
+The last three follow the classification in
+[ADR 0001](../../docs/adr/0001-rewrite-mode.md) exactly (`FIX` and `PLANNED`
+in `build.py`): its 38 planned rules include the 3 implemented ones, and its
+two lists of rules that are not planned make 15. The script stops if an ABAP
+Cleaner rule is in neither `MAP` nor `FIX`. The counts on the page come from
+these tables, so the numbers above change only when the tables do.
+When a rule of `origami fix` ships, move it from planned to implemented in
+`FIX` (status `fixed`, its ABAP-FIX ID, a one-line note); the link to
+REWRITES.md is computed from the rule's heading there.
 
 ## The layout-only profile
 

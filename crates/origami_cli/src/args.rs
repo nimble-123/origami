@@ -1,6 +1,6 @@
 //! Command-line arguments (see `docs/CLI.md`).
 
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -25,11 +25,35 @@ pub enum StyleArg {
     Compact,
 }
 
+/// The paragraph after the options of `origami --help`: `fix` is not a clap
+/// subcommand (see [`Args::from_argv`]), so it is listed here.
+const PLAIN_AFTER_HELP: &str = "\
+Commands:
+  origami fix [OPTIONS] [PATHS]...
+    Rewrite ABAP code with the rules enabled in [fix] of origami.toml, then
+    format it. Opt-in and experimental: see `origami fix --help` and
+    docs/REWRITES.md. Without `fix`, origami never rewrites, it only formats.";
+
+/// The help of `origami fix`.
+const FIX_ABOUT: &str = "origami fix: rewrite ABAP code with the rules enabled in [fix] of origami.toml, then format it (experimental)";
+const FIX_AFTER_HELP: &str = "\
+Every rule is off until its ID is listed in origami.toml:
+
+  [fix]
+  rules = [\"ABAP-FIX-001\", \"ABAP-FIX-002\", \"ABAP-FIX-003\"]
+
+Without a list, `origami fix` only formats. A rewrite that fails its check is
+dropped and reported as W005. The options are those of `origami`, except
+--lines and --changed, which are rejected. The rules and their limits:
+docs/REWRITES.md. `fix` is the command only as the first argument; to format
+a directory named `fix`, write `origami ./fix`.";
+
 /// `Default` is a command line without flags (as the MCP server uses it).
 #[derive(Debug, Default, Parser)]
 #[command(
     name = "origami",
     about = "Layout-only formatter for ABAP and the CDS family (DDLS, DDLX, DCL, BDEF, SRVD)",
+    after_help = PLAIN_AFTER_HELP,
     disable_version_flag = true
 )]
 pub struct Args {
@@ -124,7 +148,7 @@ pub struct Args {
     #[arg(short = 'j', long = "jobs", value_name = "N")]
     pub jobs: Option<usize>,
 
-    /// Run as an MCP server on stdin/stdout (tools `format`, `format_files`).
+    /// Run as an MCP server on stdin/stdout (tools `format`, `format_files`, and the experimental `fix`, `fix_files`).
     #[arg(long)]
     pub mcp: bool,
 
@@ -161,9 +185,24 @@ impl Args {
         if fix {
             argv.remove(1);
         }
-        let mut args = Args::try_parse_from(argv)?;
+        let matches = Args::command_for(fix).try_get_matches_from(argv)?;
+        let mut args = Args::from_arg_matches(&matches)?;
         args.fix = fix;
         Ok(args)
+    }
+
+    /// The command definition: for `origami fix` with its own help, which
+    /// leaves out the two options it rejects.
+    fn command_for(fix: bool) -> clap::Command {
+        let cmd = Args::command();
+        if !fix {
+            return cmd;
+        }
+        cmd.about(FIX_ABOUT)
+            .override_usage("origami fix [OPTIONS] [PATHS]...")
+            .after_help(FIX_AFTER_HELP)
+            .mut_arg("lines", |a| a.hide(true))
+            .mut_arg("changed", |a| a.hide(true))
     }
 
     /// The diagnostics format: as given, else agent output for AI agents,

@@ -2216,11 +2216,48 @@ fn a_directory_named_fix_is_written_with_a_dot_slash() {
 }
 
 #[test]
-fn fix_is_not_listed_in_the_help() {
-    let out = origami().arg("--help").output().unwrap();
-    let help = String::from_utf8_lossy(&out.stdout);
-    assert!(!help.contains("origami fix"), "{help}");
-    assert!(!help.contains("Commands:"), "{help}");
+fn fix_is_listed_in_the_help_as_a_command() {
+    for flag in ["--help", "-h"] {
+        let out = origami().arg(flag).output().unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let help = String::from_utf8_lossy(&out.stdout);
+        // The first line stays the plain command's.
+        assert!(help.starts_with("Layout-only formatter for ABAP"), "{help}");
+        assert!(
+            help.contains("\nCommands:\n  origami fix [OPTIONS] [PATHS]..."),
+            "{help}"
+        );
+        assert!(help.contains("docs/REWRITES.md"), "{help}");
+        assert!(help.contains("--lines"), "{help}");
+    }
+}
+
+#[test]
+fn fix_help_says_that_it_is_the_fix_command() {
+    for flag in ["--help", "-h"] {
+        let out = origami().args(["fix", flag]).output().unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let help = String::from_utf8_lossy(&out.stdout);
+        assert!(help.starts_with("origami fix: rewrite ABAP code"), "{help}");
+        assert!(
+            help.contains("Usage: origami fix [OPTIONS] [PATHS]..."),
+            "{help}"
+        );
+        // The options `fix` rejects are not offered; the others are.
+        assert!(
+            !help.contains("--lines <") && !help.contains("--changed ["),
+            "{help}"
+        );
+        assert!(
+            help.contains("--review") && help.contains("--check"),
+            "{help}"
+        );
+        assert!(!help.contains("Commands:"), "{help}");
+    }
+    let long = origami().args(["fix", "--help"]).output().unwrap();
+    let long = String::from_utf8_lossy(&long.stdout);
+    assert!(long.contains("rules = [\"ABAP-FIX-001\""), "{long}");
+    assert!(long.contains("W005"), "{long}");
 }
 
 #[test]

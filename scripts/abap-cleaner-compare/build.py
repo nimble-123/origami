@@ -26,6 +26,8 @@ ROOT = HERE.parents[1]
 OUT = ROOT / "site" / "abap-cleaner.html"
 ORIGAMI = ROOT / "target" / "release" / "origami"
 STYLE = "https://github.com/nimble-123/origami/blob/main/docs/STYLE.md"
+REWRITES = "https://github.com/nimble-123/origami/blob/main/docs/REWRITES.md"
+ADR = "https://github.com/nimble-123/origami/blob/main/docs/adr/0001-rewrite-mode.md"
 
 # ---- examples -----------------------------------------------------------
 
@@ -88,8 +90,10 @@ EXAMPLES = [
 
 # ---- origami's answer to each ABAP Cleaner rule ----------------------------
 # Status: "yes" (origami does the same), "own" (origami covers it with its
-# own layout), "no" (layout rule without an origami counterpart). Rules not
-# listed change code, comments or names, which origami never does.
+# own layout), "no" (layout rule without an origami counterpart). The other
+# rules change code, comments or names, which formatting never does; FIX
+# below gives each of them one of the three statuses of
+# docs/adr/0001-rewrite-mode.md.
 
 MAP = {
     "EMPTY_LINES_WITHIN_METHODS": ("yes", ["ABAP-BLANK-001", "ABAP-BLANK-002"],
@@ -173,14 +177,67 @@ MAP = {
     "DDL_ANNO_LAYOUT": ("own", ["CDS-ANNO-001"],
         "A value goes on one line when it fits, otherwise one item per line as in JSON; not aligned in columns."),
 }
-NAMES = {"CAMEL_CASE_NAME", "CAMEL_CASE_IN_CDS_TEST", "DDL_CAMEL_CASE_NAME"}
+
+# The rules that change code, comments or names, as classified in
+# docs/adr/0001-rewrite-mode.md ("Classification"): "fixed" (a rule of
+# `origami fix` exists), "planned", "unplanned" (not planned, with the ADR's
+# reason). Written by hand; check it when the ADR or REWRITES.md changes.
+PLANNED = """
+COMPARISON_OPERATOR NOT_IS MOVE_TO ADD_TO_ETC CALCULATION_ASSIGNMENT CREATE_OBJECT
+RAISE_TYPE CALL_METHOD DESCRIBE_TABLE EQUALS_SIGN_CHAIN STRING_TEMPLATE VALUE_STATEMENT
+CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK_AT_METHOD_END
+CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
+NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
+RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT ABAP_DOC_LANG
+ABAP_DOC_PARAMETERS PRAGMA_POSITION ASSERT_PARAMETER_ORDER ASSERT_EQUALS_BOOLEAN
+ASSERT_EQUALS_SUBRC DDL_ANNO_NESTING
+""".split()
+
+FIX = {
+    "COMPARISON_OPERATOR": ("fixed", ["ABAP-FIX-001"],
+        "EQ, NE, LT, GT, LE, GE and the obsolete forms become symbols, in logical expressions only."),
+    "NOT_IS": ("fixed", ["ABAP-FIX-002"],
+        "NOT a IS INITIAL becomes a IS NOT INITIAL; also BOUND, ASSIGNED, SUPPLIED, REQUESTED, NULL and INSTANCE OF."),
+    "CHAIN_OF_ONE": ("fixed", ["ABAP-FIX-003"],
+        "The colon of a chain with one element is removed; longer chains are left."),
+    "CLASS_DEFINITION": ("planned", [],
+        "As a rewrite rule: the fixed order of the additions (FINAL, FOR TESTING, RISK LEVEL, DURATION, …). Its line breaks are a matter for formatting."),
+    "READ_TABLE": ("unplanned", [],
+        "sy-subrc against an exception: the behaviour changes."),
+    "UNUSED_VARIABLES": ("unplanned", [],
+        "Macros, dynamic access, passing to CHANGING parameters of other objects."),
+    "FINAL_VARIABLE": ("unplanned", [],
+        "Macros, dynamic access, passing to CHANGING parameters of other objects."),
+    "LOCAL_DECLARATION_ORDER": ("unplanned", [],
+        "Moving a declaration changes from where a local name hides an attribute."),
+    "SELF_REFERENCE_ME": ("unplanned", [],
+        "Needs every attribute, inherited ones included."),
+    "ASSERT_CLASS": ("unplanned", [],
+        "Replaces ASSERT by a project's own class, with different behaviour."),
+    "CONDENSE": ("unplanned", [],
+        "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
+    "TRANSLATE": ("unplanned", [],
+        "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
+    "UNUSED_PARAMETERS": ("unplanned", [],
+        "A diagnostic without a change, declined for now."),
+    "TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
+    "DDL_TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
+    "DDL_CAMEL_CASE_NAME": ("unplanned", [], "Needs a maintained list of released SAP names."),
+    "CAMEL_CASE_NAME": ("unplanned", [], "Needs a maintained list of released SAP names."),
+    "CAMEL_CASE_IN_CDS_TEST": ("unplanned", [], "Needs a maintained list of released SAP names."),
+    "CDS_TEST_CLASS_LINES": ("unplanned", [], "Concerns generated test classes only."),
+}
+FIX.update({r: ("planned", [], "") for r in PLANNED if r not in FIX})
 
 STATUS = {
     "yes": ("Same", "origami does the same"),
     "own": ("Own layout", "origami covers this with its own layout"),
     "no": ("No", "layout rule origami does not have"),
-    "goal": ("Not a goal", "changes code, comments or names, which origami never does"),
+    "fixed": ("Implemented", "changes code; implemented in <code>origami fix</code>"),
+    "planned": ("Planned", "changes code; planned for <code>origami fix</code>"),
+    "unplanned": ("Not planned", "changes code, comments or names; not planned"),
 }
+CHANGES_CODE = ("fixed", "planned", "unplanned")
 
 GROUPS = {
     "EMPTY_LINES": "Empty lines", "SPACES": "Spaces", "DECLARATIONS": "Declarations",
@@ -261,17 +318,33 @@ def block(label, text, cls=""):
             f'<pre class="sheet code-block" tabindex="0"><code>{code}</code></pre></div>')
 
 
+def rewrite_anchors():
+    """GitHub's anchors of the rule headings in docs/REWRITES.md."""
+    anchors = {}
+    for h in re.findall(r"^### (ABAP-FIX-\d+: .*)$", (ROOT / "docs" / "REWRITES.md").read_text(), re.M):
+        slug = re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-")
+        anchors[h.split(":")[0]] = slug
+    return anchors
+
+
+REWRITE_ANCHORS = rewrite_anchors()
+
+
 def rule_links(ids):
-    return " ".join(f'<a href="{STYLE}#{i.lower()}">{i}</a>' for i in ids)
+    def link(i):
+        if i.startswith("ABAP-FIX-"):
+            return f'<a href="{REWRITES}#{REWRITE_ANCHORS[i]}">{i}</a>'
+        return f'<a href="{STYLE}#{i.lower()}">{i}</a>'
+    return " ".join(link(i) for i in ids)
 
 
 def rules_table(rows):
     counts = {k: 0 for k in STATUS}
     by_group = {}
     for group, rid, name, _layout, text in rows:
-        status, ids, note = MAP.get(rid, ("goal", [], ""))
-        if status == "goal" and rid in NAMES:
-            note = "Changes the case of names."
+        if rid not in MAP and rid not in FIX:
+            sys.exit(f"{rid}: neither in MAP nor in FIX (docs/adr/0001-rewrite-mode.md)")
+        status, ids, note = MAP[rid] if rid in MAP else FIX[rid]
         counts[status] += 1
         by_group.setdefault(group, []).append((rid, name, int(text), status, ids, note))
     parts = []
@@ -293,7 +366,8 @@ def rules_table(rows):
 def page(examples, rows, cleaner, origami, profile_count):
     counts, table = rules_table(rows)
     total = sum(counts.values())
-    layout = total - counts["goal"]
+    code = sum(counts[k] for k in CHANGES_CODE)
+    layout = total - code
     cmp = []
     for (name, title, text), (before, c, o) in zip(EXAMPLES, examples):
         slug = name.split(".")[0][3:]
@@ -353,7 +427,7 @@ def page(examples, rows, cleaner, origami, profile_count):
   <main id="main">
     <section class="page-head" aria-labelledby="title">
       <h1 id="title">origami and ABAP Cleaner</h1>
-      <p class="lede">ABAP Cleaner cleans up code: it replaces obsolete statements, removes unused variables and also lays the code out. origami only lays it out. This page compares only the layout: the same code, formatted by ABAP Cleaner's layout rules and by origami.</p>
+      <p class="lede">ABAP Cleaner cleans up code: it replaces obsolete statements, removes unused variables and also lays the code out. origami formats: it lays the code out and never changes it. A separate, opt-in command, <code>origami fix</code>, rewrites code with a few rules, each checked when it runs. This page compares the layout: the same code, formatted by ABAP Cleaner's layout rules and by origami. The table at the end lists every ABAP Cleaner rule, also those that change code.</p>
       <dl class="setup">
         <dt>ABAP Cleaner</dt>
         <dd>{cleaner}, default profile reduced to its {profile_count} layout rules with their default options (<a href="https://github.com/nimble-123/origami/tree/main/scripts/abap-cleaner-compare">how</a>). Checked on 2026-11-23 on the 1,964 ABAP and 144 CDS files of the test corpus: these rules change no code and delete no comment; the only reordering is a closing bracket moved in front of a comment or pragma.</dd>
@@ -375,7 +449,8 @@ def page(examples, rows, cleaner, origami, profile_count):
     <section id="rules" class="band" aria-labelledby="rules-title">
       <div class="section-head">
         <h2 id="rules-title">Every ABAP Cleaner rule</h2>
-        <p>ABAP Cleaner {cleaner} has {total} rules. {counts["goal"]} of them change code, comments or names; origami never does that, it checks its own output token by token. Of the other {layout}, origami does {counts["yes"]} the same way and covers {counts["own"]} with its own layout; {counts["no"]} have no counterpart.</p>
+        <p>ABAP Cleaner {cleaner} has {total} rules. {code} of them change code, comments or names; formatting never does that, it checks its own output token by token. Of the other {layout}, origami does {counts["yes"]} the same way and covers {counts["own"]} with its own layout; {counts["no"]} have no counterpart.</p>
+        <p>For the {code} that change code there is <a href="{REWRITES}">origami fix</a>, a separate command that is opt-in and experimental. It has {counts["fixed"]} of them, plans {counts["planned"]} more and does not plan {counts["unplanned"]}: those need knowledge origami does not have (types, other objects, word lists) or are out of scope. The decision and the classification: <a href="{ADR}">ADR 0001</a>.</p>
       </div>
       <ul class="legend">{legend}</ul>
       <div class="table-wrap" tabindex="0">

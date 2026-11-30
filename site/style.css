@@ -665,7 +665,9 @@ ul.legend { margin: 0 0 20px; }
 .tag.yes { background: rgba(122, 162, 247, 0.16); color: var(--blue-soft); }
 .tag.own { background: rgba(125, 207, 255, 0.1); color: var(--cyan); }
 .tag.no { background: transparent; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-3); }
-.tag.goal { background: rgba(247, 118, 142, 0.12); color: var(--red); }
+.tag.fixed { background: rgba(158, 206, 106, 0.14); color: var(--green); }
+.tag.planned { background: rgba(224, 175, 104, 0.12); color: var(--yellow); }
+.tag.unplanned { background: rgba(247, 118, 142, 0.12); color: var(--red); }
 .table-wrap { overflow-x: auto; border-radius: 20px; background: var(--tile); box-shadow: inset 0 0 0 1px rgba(192, 202, 245, 0.12), var(--highlight); }
 .rules { border-collapse: collapse; width: 100%; min-width: 46rem; font-size: var(--t-sm); }
 .rules th, .rules td { text-align: left; vertical-align: top; padding: 10px 16px; }
