@@ -139,6 +139,31 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
             .filter(|t| t.kind == TriviaKind::Newline)
             .count()
     };
+    // Where the blanks and line breaks directly in front of `at` start, and
+    // where those directly behind it end.
+    let blank_from = |at: u32| {
+        let mut from = at;
+        for t in trivia[..trivia.partition_point(|t| t.start < at)]
+            .iter()
+            .rev()
+        {
+            if t.end != from || t.is_comment() {
+                break;
+            }
+            from = t.start;
+        }
+        from
+    };
+    let blank_to = |at: u32| {
+        let mut to = at;
+        for t in &trivia[trivia.partition_point(|t| t.start < at)..] {
+            if t.start != to || t.is_comment() {
+                break;
+            }
+            to = t.end;
+        }
+        to
+    };
     let mut out = String::with_capacity(text.len());
     // Where the output stood after each piece.
     let mut ends: Vec<usize> = Vec::with_capacity(pieces.len());
@@ -196,20 +221,86 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
                         }
                     }
                 } else {
+                    // Each comment, and the piece after them, is written
+                    // with the blanks and line breaks that stood in front
+                    // of it in the input, byte for byte, when the output
+                    // puts it behind the same element as the input did (a
+                    // comment that stays in front of the same position).
+                    // The piece stands in the place of its own input token,
+                    // an edit's first piece in that of the range's first
+                    // token. Otherwise (the comment was redirected, or the
+                    // piece follows a redirected comment) an element that
+                    // starts a line gets the most line breaks of: those
+                    // behind the comment written last; before the first
+                    // comment line of the gap, those in front of the
+                    // piece's place; for a comment behind another comment,
+                    // those in front of it. A redirected comment so keeps
+                    // its own blank lines, but never adds one between the
+                    // statement and the one before it, and its indentation
+                    // is that of its own line.
                     let mut s = String::new();
-                    for c in trail {
-                        s.push(' ');
-                        s.push_str(c.text(text));
-                    }
-                    for c in lead {
-                        if prev.is_some() || !s.is_empty() {
-                            s.push('\n');
+                    let place = first_of[j].or(p.input);
+                    // Where the source text written last ends: `Some(0)`
+                    // at the start of the file, `None` behind a new token.
+                    let mut at = match prev {
+                        Some(q) => pieces[q].input.map(|k| tokens[k].end),
+                        None => Some(0),
+                    };
+                    let front = place.map_or(1, |k| {
+                        let from = k.checked_sub(1).map_or(0, |b| tokens[b].end);
+                        let mut own = step.comments(TokenIndex(k as u32), TriviaPosition::Leading);
+                        newlines(from, own.next().map_or(tokens[k].start, |c| c.start))
+                    });
+                    let behind = |c: &Trivia| newlines(c.end, blank_to(c.end));
+                    let (mut last, mut lines) = (None::<&Trivia>, false);
+                    for &c in trail {
+                        let from = blank_from(c.start);
+                        if at == Some(from) {
+                            s.push_str(span(from, c.start));
+                        } else {
+                            s.push(' ');
                         }
-                        s.push_str(indent(text, c.start));
                         s.push_str(c.text(text));
+                        (at, last) = (Some(c.end), Some(c));
                     }
-                    s.push('\n');
-                    s.push_str(indent_for(p.line_of, p));
+                    let breaks = |last: Option<&Trivia>, lines: bool, own: usize| {
+                        let b = last.map_or(0, behind).max(if lines { own } else { front });
+                        if prev.is_none() && last.is_none() {
+                            b
+                        } else {
+                            b.max(1)
+                        }
+                    };
+                    for &c in lead {
+                        let from = blank_from(c.start);
+                        if at == Some(from) {
+                            s.push_str(span(from, c.start));
+                        } else {
+                            s.push_str(&"\n".repeat(breaks(last, lines, newlines(from, c.start))));
+                            s.push_str(indent(text, c.start));
+                        }
+                        s.push_str(c.text(text));
+                        (at, last, lines) = (Some(c.end), Some(c), true);
+                    }
+                    let from = place.map(|k| blank_from(tokens[k].start));
+                    match (place, from) {
+                        (Some(k), Some(from)) if at == Some(from) => {
+                            s.push_str(span(from, tokens[k].start));
+                        }
+                        _ => {
+                            // The first line of an edit that starts a line
+                            // takes the indentation of the statement there.
+                            let line = match first_of[j] {
+                                Some(k) if starts_line(text, tokens[k].start) => tokens[k].start,
+                                _ => p.line_of,
+                            };
+                            s.push_str(&"\n".repeat(breaks(last, lines, 0)));
+                            s.push_str(indent_for(line, p));
+                        }
+                    }
+                    if s.ends_with('\n') && p.text.starts_with('*') {
+                        s.push(' ');
+                    }
                     s
                 }
             }
@@ -221,6 +312,12 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
     // The last token is a period or a verbatim region, which no edit names.
     out.push_str(&text[tokens[n - 1].end as usize..]);
     out
+}
+
+/// Whether only blanks stand in front of `offset` on its line.
+fn starts_line(text: &str, offset: u32) -> bool {
+    let before = text[..offset as usize].trim_end_matches([' ', '\t']);
+    before.is_empty() || before.ends_with('\n')
 }
 
 /// The blanks at the start of the line that holds `offset`.

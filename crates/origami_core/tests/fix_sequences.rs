@@ -302,8 +302,9 @@ fn comments_of_removed_tokens_go_to_the_tokens_that_stay() {
     );
     // Behind `TO`: they trail the kept token before it in the input.
     rewrites(MOVE_TO, "MOVE a TO \" c\n  b\n  .\n", "b = a \" c\n  .\n");
-    // In front of `TO`: they lead the kept token after it.
-    rewrites(MOVE_TO, "MOVE a\n  \" c\n  TO b.\n", "  \" c\n  b = a.\n");
+    // In front of `TO`: they lead the kept token after it. The statement's
+    // first line keeps the indentation of the statement.
+    rewrites(MOVE_TO, "MOVE a\n  \" c\n  TO b.\n", "  \" c\nb = a.\n");
     // A period glued to the last token cannot follow a comment: the rule
     // must leave such a statement, or the checker rejects the edit.
     let r = rewrite("MOVE a TO \" c\n  b.\n", &[MOVE_TO], None);
@@ -670,4 +671,116 @@ fn operands_swap_with_their_comments() {
         r.text.as_deref(),
         Some("m( act = x exp = 1 \" expected\n   ).\n")
     );
+}
+
+// ---- layout around comments ---------------------------------------------------------
+
+#[test]
+fn blank_lines_around_comment_lines_in_front_of_an_edit_stay() {
+    // One comment line, a blank line in front of it.
+    rewrites(
+        MOVE_TO,
+        "x = 1.\n\n  \" c\n  MOVE a TO b.\n",
+        "x = 1.\n\n  \" c\n  b = a.\n",
+    );
+    // Several, with blank lines in front of and between them, and one
+    // between the last and the statement.
+    rewrites(
+        MOVE_TO,
+        "x = 1.\n\n\n  \" c\n\n* d\n\n  \" e\n\n  MOVE a TO b.\n",
+        "x = 1.\n\n\n  \" c\n\n* d\n\n  \" e\n\n  b = a.\n",
+    );
+    // The edit's first item is new.
+    let r = planned_run("x = 1.\n\n  \" c\n\n  MOVE a TO b.\n", |step| {
+        let s = statements(step, "MOVE").next().unwrap();
+        vec![edit(
+            "TEST-PLAN",
+            s.clone(),
+            vec![new("CLEAR"), unglued(s.end - 1)],
+        )]
+    });
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.text.as_deref(), Some("x = 1.\n\n  \" c\n\n  CLEAR b.\n"));
+    // The first rewritten line takes the indentation of the statement, not
+    // that of the line its first item stood on.
+    rewrites(
+        MOVE_TO,
+        "x = 1.\n  \" c\n  MOVE a TO\n      b.\n",
+        "x = 1.\n  \" c\n  b = a.\n",
+    );
+}
+
+#[test]
+fn blank_lines_around_comment_lines_at_the_start_of_the_file_stay() {
+    rewrites(MOVE_TO, "\" c\n\nMOVE a TO b.\n", "\" c\n\nb = a.\n");
+    rewrites(
+        MOVE_TO,
+        "\n\" c\n\n\" d\nMOVE a TO b.\n",
+        "\n\" c\n\n\" d\nb = a.\n",
+    );
+}
+
+#[test]
+fn blank_lines_around_comment_lines_inside_a_statement_stay() {
+    // The range starts at a token in the middle of the statement.
+    let r = planned_run("IF a\n\n  \" c\n\n  \" d\n  EQ b.\nENDIF.\n", |_| {
+        vec![edit("TEST-PLAN", 2..3, vec![new("=")])]
+    });
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(
+        r.text.as_deref(),
+        Some("IF a\n\n  \" c\n\n  \" d\n  = b.\nENDIF.\n")
+    );
+    // Behind the range: comment lines in front of the token after it.
+    rewrites(
+        MOVE_TO,
+        "MOVE a TO b\n\n  \" c\n\n  .\n",
+        "b = a\n\n  \" c\n\n  .\n",
+    );
+    // The blanks in front of an end-of-line comment that stays.
+    rewrites(
+        MOVE_TO,
+        "x = 1.    \" one\n\n  MOVE a TO b.\n",
+        "x = 1.    \" one\n\n  b = a.\n",
+    );
+}
+
+#[test]
+fn redirected_comment_lines_keep_their_own_blank_lines() {
+    // In front of the statement now, the comment takes the line breaks in
+    // front of the statement: a blank line between two statements is not
+    // made, the one between `a` and the comment goes.
+    rewrites(
+        MOVE_TO,
+        "x = 1.\n  MOVE a\n\n  \" c\n  TO b.\n",
+        "x = 1.\n  \" c\n  b = a.\n",
+    );
+    // Behind another comment, it keeps the blank lines in front of it; the
+    // last comment keeps those behind it.
+    rewrites(
+        MOVE_TO,
+        "x = 1.\n\n  \" c\n  MOVE a\n\n  \" d\n\n  TO b.\n",
+        "x = 1.\n\n  \" c\n\n  \" d\n\n  b = a.\n",
+    );
+    // An end-of-line comment that trails another token now keeps the blank
+    // line behind it.
+    rewrites(
+        PARENS,
+        "IF ( \" c\n\n  a = b ).\nENDIF.\n",
+        "IF \" c\n\n  a = b.\nENDIF.\n",
+    );
+}
+
+#[test]
+fn blank_lines_in_front_of_comment_lines_stay_with_crlf_line_ends() {
+    let src = "x = 1.\r\n\r\n\" c\r\nMOVE a TO b.\r\n";
+    let f = fixed(src, &[MOVE_TO], None);
+    assert!(
+        f.result.diagnostics.is_empty(),
+        "{:?}",
+        f.result.diagnostics
+    );
+    let out = String::from_utf8(f.result.output.unwrap()).unwrap();
+    assert_eq!(out, formatted("x = 1.\r\n\r\n\" c\r\nb = a.\r\n"));
+    assert!(out.contains("\r\n\r\n\" c\r\n"), "{out:?}");
 }
