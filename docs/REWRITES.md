@@ -26,7 +26,7 @@ specification both are written from.
 
 ```toml
 [fix]
-rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009"]
 abap_release = "7.54"
 ```
 
@@ -123,6 +123,26 @@ Word texts are compared without regard to letter case.
 * **Depth.** Counted from a given token, over plain brackets only; the
   tokens inside a nested bracket are skipped as a whole, including the
   bracket tokens.
+* **Data object.** A token sequence that names a data object, or is a
+  literal, without a call and without an expression: a head, then any number
+  of selector pairs, then at most one glued bracket.
+  * The head is a `WORD`, a character literal or a string literal. The word
+    `DATA` or `FINAL` followed by a glued `(` is not a head (an inline
+    declaration).
+  * A selector pair is a `SELECTOR` glued to the token before it and a
+    `WORD` glued to the selector (`lo_obj->attr`, `zcl_c=>c_max`,
+    `lr_ref->*`, `lo_obj->if_x~attr`).
+  * A glued bracket is a `(` glued to the token before it, at least one
+    token, and the `)` that closes it, every one of these tokens glued to the
+    token before it: an offset and length (`lv_date+4(2)`,
+    `lv_x+lv_off(lv_len)`, `lv_x(*)`) or a text symbol (`'Total'(001)`).
+
+  Data objects: `lv_count`, `ls_struc-comp`, `<ls_line>-comp`, `sy-subrc`,
+  `1`, `-1`, `'X'`, `zcl_c=>c_max`, `lo_obj->attr-comp`. Not data objects:
+  `get( )` (a blank follows the `(`: a call), `lt_tab[ 1 ]`, `VALUE #( )`,
+  `a + b`, `|text|`, `DATA(lv_x)`. Every part after the head is glued, so a
+  data object is read forward from its head and ends at the first token
+  that does not continue it; it never contains a comment or a pragma.
 
 ### Logical regions
 
@@ -830,6 +850,858 @@ TYPES: END OF ty_s.                  " level 1
   the keyword (`CALL METHOD o->m: …`, `x = : 1`, `x := 1`); a colon glued
   on both sides (`DATA:j`); a chain with an empty element left as written.
 
+### ABAP-FIX-004: Assignment instead of `MOVE … TO`
+
+ABAP Cleaner rule: `MOVE_TO` ("Replace obsolete MOVE ... TO with ="). Its
+one option, `ProcessChains` ("Unchain MOVE: chains", on by default), has no
+counterpart: an edit never splits a statement (section "Edits"), so a chain
+of two or more elements stays as written. A chain of one loses its colon
+through ABAP-FIX-003 first. Minimum release: none; the output does not
+depend on the release.
+
+**Pattern.** An anchor token M (the `MOVE`) is rewritten when all of these
+hold:
+
+1. M is the first token of its statement, the `WORD` `MOVE` in keyword
+   position. A pragma in front of `MOVE` makes it not the first token.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. Exactly one token of the statement is a free `WORD` `TO` or `?TO` at
+   depth 0. Call it T.
+4. The tokens between M and T, the source S, contain at least one token
+   that is not a `PRAGMA`, and the first of them is not the free word
+   `EXACT`.
+5. The tokens after T up to the period are one data object D, whose head is
+   a `WORD`, followed by nothing but `PRAGMA` tokens. Call the token after D
+   Z (a pragma or the period).
+6. M has no trailing comment. If T has a trailing comment, the last token of
+   S has none. If Z is glued, neither the last token of S nor T has a
+   trailing comment.
+
+**After.** The edit names the range from M to the last token of D. Its
+sequence is, in this order:
+
+1. the tokens of D, kept, the first with M's `glued` flag, the others with
+   their own;
+2. a new `WORD` `=`, or `?=` when T is `?TO`, not glued;
+3. the tokens of S, kept, the first not glued, the others with their own
+   flags.
+
+M and T are removed. Z and everything after it stay where they are.
+
+Comments (section "Comments of removed and moved tokens"): the tokens of D
+and of S take their comments along. Comments that led M lead the first
+token of D, the edit's first item; comments that led T lead the first token
+of D too, the next kept token in the order of the input, after those of M
+and in front of D's own; comments that trailed T trail the last token of S,
+the previous kept token. Pragmas in S move with S and keep both neighbours
+they had inside it: `MOVE a ##NEEDED TO b.` becomes `b = a ##NEEDED.` Pragmas
+after D stay: `MOVE a TO b ##NEEDED.` becomes `b = a ##NEEDED.` too.
+
+**Why the conditions.** The keyword documentation, topic `ABAPMOVE_OBS`:
+"Without the addition `EXACT`, this statement works in the same way as
+`destination = source.`", and `MOVE source ?TO destination` "works in the
+same way as `destination ?= source.`" Besides data objects, the source can
+be a functional method call or certain built-in functions, all of which are
+allowed on the right of `=` and `?=`; constructor expressions, table
+expressions and calculation expressions cannot be specified for it, and an
+inline declaration (`DATA(var)`, `FINAL(var)`) or a writable expression
+cannot be specified for the destination. Of the valid destinations,
+condition 5 loses only those reached through a method call
+(`lo_obj->get( )->attr`), which would put a call in front of the source. D
+contains no call, so moving it in front of S changes nothing that is
+evaluated.
+
+Condition 3 is how the source is found: the source is not restricted to a
+form the tokens can delimit, so the one `TO` at depth 0 is its end. A
+variable named `to` makes two of them (`MOVE to TO b.`), and the statement
+stays. Condition 2 keeps chains as written: `MOVE: a TO b, c TO d.` stands
+for two statements. Condition 6 asks for what section "Comments of removed
+and moved tokens" needs: a comment that trailed `MOVE` would have no token
+of the statement before it, a token cannot carry two end-of-line comments,
+and Z keeps its `glued` flag, so it must not end up behind an end-of-line
+comment.
+
+`MOVE EXACT` stays as written (condition 4), by decision for this version.
+The documentation states its equivalent, `destination = EXACT #( source )`,
+and `#` takes the type of the target even when the target is generic
+(topic `ABENCONSTRUCTOR_EXPRESSION_EXACT`: "The operand type can also be
+generic, and the current type is used at runtime"); the corpus has one
+`MOVE EXACT`, in a chain.
+
+**Excluded, and why:**
+
+* Chains (`MOVE: a TO b, c TO d.`, `MOVE a TO: b, c.`): condition 2.
+* `MOVE EXACT a TO b`: condition 4.
+* Obsolete additions after the target (`MOVE a TO b PERCENTAGE 50.`):
+  condition 5.
+* A table expression or a call in the target (`MOVE a TO lt_tab[ 1 ]-comp.`,
+  `MOVE a TO lo_obj->get( )->attr.`), a pragma between `TO` and the target:
+  condition 5. ABAP does not allow the first in `MOVE`.
+* A variable named `to` (`MOVE to TO b.`, `MOVE a TO to.`): condition 3.
+* A comment the edit cannot place: condition 6 (`MOVE " c` / `a TO b.`,
+  `MOVE a " c` / `TO b.`).
+* `MOVE-CORRESPONDING`: a different statement (its first word is
+  `MOVE-CORRESPONDING`).
+* Macro bodies: verbatim (F.5). Macro calls: their first word is not `MOVE`.
+
+**Examples.**
+
+```abap
+before: MOVE 1 TO ev_result.
+after:  ev_result = 1.
+
+before: MOVE lo_source ?TO lo_dest.
+after:  lo_dest ?= lo_source.
+
+before: MOVE get_next_date( iv_year = iv_year ) TO ls_result-date.
+after:  ls_result-date = get_next_date( iv_year = iv_year ).
+
+before: MOVE '12' TO ev_start+4(2).
+after:  ev_start+4(2) = '12'.
+
+before: MOVE 'Payload'(111) TO lo_toolbar->text.
+after:  lo_toolbar->text = 'Payload'(111).
+
+before: MOVE a ##NEEDED TO b.
+after:  b = a ##NEEDED.
+
+before: " status of the view
+        MOVE <vim_total_struc> TO zadf_v_config. " whole line
+after:  " status of the view
+        zadf_v_config = <vim_total_struc>. " whole line
+```
+
+The last pair keeps both comments: the first led `MOVE` and now leads
+`zadf_v_config`, the second trails the period, which no edit names.
+
+Not rewritten:
+
+```abap
+MOVE: a TO b, c TO d.                " a chain
+MOVE EXACT a TO b.                   " condition 4
+MOVE a TO b PERCENTAGE 50.           " condition 5
+MOVE a TO lt_tab[ 1 ]-comp.          " condition 5
+MOVE to TO b.                        " two TO: condition 3
+MOVE a " source
+  TO b.                              " the period is glued: condition 6
+MOVE-CORRESPONDING a TO b.           " another statement
+```
+
+**Interaction.** ABAP-FIX-003 runs first: `MOVE: a TO b.` loses its colon and
+is then rewritten in the same pass. A source with `EXPORTING` in a call is
+rewritten by ABAP-FIX-008 independently.
+
+**Differences from ABAP Cleaner 1.29.2** (default options, rule run alone):
+
+* `chain`: ABAP Cleaner splits a `MOVE` chain of two or more elements into
+  statements and rewrites each; origami leaves it. The corpus has eight such
+  chains: `MOVE: view_action TO maint_mode, corr_number TO corr_nbr.` in seven
+  generated view maintenance modules and one `MOVE EXACT:` chain of four
+  elements (abapGit, `zcl_abapgit_repo_requirements`). A chain counts here
+  whatever else it contains.
+* `exact`: ABAP Cleaner turns `MOVE EXACT a TO b` into `b = EXACT #( a )`;
+  origami leaves it. Expected on the corpus: 0 (its one `MOVE EXACT` is a
+  chain).
+* `comment`: ABAP Cleaner also rewrites the statements condition 6 leaves
+  and moves the comment (`MOVE a " c` / `TO b.` becomes `b = a " c` / `.`).
+  Expected: 0.
+* `offset-target`: ABAP Cleaner leaves a target whose length is not a
+  number (`MOVE a TO lv_x+lv_off(lv_len).`, `MOVE a TO lv_x(*).`); origami
+  rewrites it. Expected: 0.
+* `to-name`: ABAP Cleaner rewrites `MOVE to TO b.` and `MOVE a TO to.`;
+  origami leaves them. Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies (`MOVE &1 TO &2.`
+  becomes `&2 = &1.`); origami never changes a verbatim region (F.5).
+  Expected: 0.
+* Same in both, as observed: sources that are literals, text symbols
+  (`'Response'(111)`), field symbols, components, method calls over several
+  lines, `lines( … )`, table expressions and string templates; targets with
+  components, `->`, `=>`, `->*`, field symbols and a numeric offset and
+  length; `?TO`; targets named like keywords (`MOVE a TO group.`); a statement
+  split over lines (`MOVE a TO` / `b .`); a pragma in the source or after the
+  target, a comment after the period. Left by both: `MOVE-CORRESPONDING`,
+  `MOVE … PERCENTAGE`, `MOVE a TO DATA(b)`, calls and table expressions in
+  the target.
+
+### ABAP-FIX-005: Calculation assignment instead of `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`
+
+ABAP Cleaner rule: `ADD_TO_ETC` ("Replace obsolete ADD ... TO etc. with +=
+etc."). Options: `AddToReplacementStyle` ("If cleanup is restricted to
+NetWeaver < 7.54 syntax", default "replace with 'a = a + ...' etc.") and
+`ProcessChains` (on). origami does what the defaults do: from release 7.54
+it writes the calculation assignment, `x += 1`, below it the assignment of
+an arithmetic expression, `x = x + 1`. `ProcessChains` has no counterpart,
+as in ABAP-FIX-004.
+
+Minimum release: none; the rule always runs. Its output depends on the
+release: with `abap_release` set to 7.54 or later the calculation
+assignment, with `abap_release` below 7.54 or not set the long form, since
+without the setting origami does not know that `+=` exists.
+
+**Pattern.** An anchor token K is rewritten when all of these hold:
+
+1. K is the first token of its statement, a `WORD` in keyword position whose
+   text is `ADD`, `SUBTRACT`, `MULTIPLY` or `DIVIDE`.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. The tokens after K are, in this order: a data object A; a free `WORD` J,
+   which is `TO` after `ADD`, `FROM` after `SUBTRACT` and `BY` after
+   `MULTIPLY` and `DIVIDE`; a data object B; nothing but `PRAGMA` tokens;
+   the period. Call the token after B Z.
+4. The target D is B after `ADD` and `SUBTRACT`, and A after `MULTIPLY` and
+   `DIVIDE`; the other data object is the source S. The head of D is a
+   `WORD`.
+5. K has no trailing comment. If J has a trailing comment, the last token of
+   A has none. After `ADD` and `SUBTRACT`, if Z is glued, neither the last
+   token of A nor J has a trailing comment.
+
+**After.** The edit names the range from K to the last token of B. Its
+sequence depends on `abap_release`:
+
+* 7.54 or later: the tokens of D, kept; a new `WORD`, `+=` for `ADD`, `-=` for
+  `SUBTRACT`, `*=` for `MULTIPLY`, `/=` for `DIVIDE`; the tokens of S, kept.
+* Below 7.54 or not set: the tokens of D, kept; a new `WORD` `=`; new tokens
+  that copy the tokens of D, each with the kind, the text byte for byte and
+  the `glued` flag of its original; a new `WORD`, `+`, `-`, `*` or `/`; the
+  tokens of S, kept.
+
+The first token of D takes K's `glued` flag. The operator tokens, the first
+copied token and the first token of S are not glued; every other token keeps
+its flag. K and J are removed. Z and everything after it stay where they
+are.
+
+```abap
+                    7.54 or later      below 7.54, or not set
+ADD S TO D.         D += S.            D = D + S.
+SUBTRACT S FROM D.  D -= S.            D = D - S.
+MULTIPLY D BY S.    D *= S.            D = D * S.
+DIVIDE D BY S.      D /= S.            D = D / S.
+```
+
+Comments: D and S take theirs along; the copies of D are new and have none.
+Comments that led K lead the first token of D; comments that led J lead the
+next kept token in the order of the input (the first token of D after `ADD`
+and `SUBTRACT`, the first token of S after `MULTIPLY` and `DIVIDE`); comments
+that trailed J trail the last token of A.
+
+**Why the conditions.** The keyword documentation, topic `ABAPADD`: `ADD
+dobj1 TO dobj2.` "has the same effect as the statement `dobj2 += dobj1.`
+that is the same as `dobj2 = dobj2 + dobj1.`"; "The data objects `dobj1`
+and `dobj2` must be numeric. Only data objects can be specified, no calls
+or other expressions. The calculation type is determined as for an
+arithmetic expression." Topic `ABAPSUBTRACT_MULTIPLY_DIVIDE` says the same
+of `SUBTRACT dobj1 FROM dobj2`, `MULTIPLY dobj2 BY dobj1` and `DIVIDE dobj2
+BY dobj1` with `-=`, `*=`, `/=` and `dobj2 = dobj2 - dobj1` etc., and that
+division by 0 raises the same exception. Both topics state that the
+statements "have been fully replaced by" the calculation assignments. So
+the equivalence of both forms with the statement is documented for the
+statement itself, with its own operand restriction, which is the same as
+that of the calculation assignment (`ABENCALCULATION_ASSIGNMENTS`: numeric
+variables on the left, numeric data objects on the right). This is what
+ABAP-FIX-006 lacks for `a = a + b`.
+
+Condition 3 asks for data objects, as the documentation does; a data
+object contains no call, so reading D twice in the long form has no side
+effect. Integer division is `/` in all forms, which rounds, not `DIV`. The
+calculation assignments exist from release 7.54 (ABAP Cleaner's
+`ABAP.REQUIRED_RELEASE_754` for this rule). Condition 5 asks for what
+section "Comments of removed and moved tokens" needs, as in ABAP-FIX-004;
+after `MULTIPLY` and `DIVIDE` the last item of the sequence is S, which ends
+where B ended, so Z cannot end up behind a moved comment.
+
+**Excluded, and why:**
+
+* Chains (`ADD: 1 TO a, 2 TO b.`, `ADD 10 TO: a, b.`): condition 2.
+* The other forms of `ADD` (`ADD n1 THEN n2 UNTIL nz GIVING m.`, `… TO m.`,
+  `… ACCORDING TO sel GIVING m.`): condition 3, `THEN` follows the first
+  operand. `ADD-CORRESPONDING` and its siblings: their first word differs.
+* Operands that are not data objects (`ADD a + b TO c.`, `ADD get( ) TO c.`,
+  `DIVIDE a BY get( ).`, `ADD a TO lt_tab[ 1 ]-x.`): condition 3. ABAP does
+  not allow them in these statements.
+* A pragma between the keyword and the end of the second operand
+  (`ADD 1 ##NEEDED TO x.`): condition 3.
+* A comment the edit cannot place: condition 5.
+* Macro bodies: verbatim (F.5). Macro calls: their first word is not one of
+  the four.
+
+**Examples** (`abap_release = "7.54"` or later):
+
+```abap
+before: ADD 1 TO ls_struc-component.
+after:  ls_struc-component += 1.
+
+before: SUBTRACT lo_typedesc->length FROM lv_length.
+after:  lv_length -= lo_typedesc->length.
+
+before: MULTIPLY iv_value BY 2.
+after:  iv_value *= 2.
+
+before: DIVIDE lv_value BY zcl_c=>factor.
+after:  lv_value /= zcl_c=>factor.
+
+before: ADD 1 TO lv_date+4(2).
+after:  lv_date+4(2) += 1.
+
+before: SUBTRACT 255 FROM bytes_remain. " Solix has length 255
+after:  bytes_remain -= 255. " Solix has length 255
+```
+
+Below 7.54, or without `abap_release`:
+
+```abap
+before: ADD 1 TO lv_date+4(2).
+after:  lv_date+4(2) = lv_date+4(2) + 1.
+
+before: MULTIPLY iv_value BY 2.
+after:  iv_value = iv_value * 2.
+```
+
+Not rewritten:
+
+```abap
+ADD: retcode TO rc, 1 TO count.      " a chain
+ADD n1 THEN n2 UNTIL nz GIVING m.    " another form of ADD
+ADD a + b TO c.                      " not a data object
+ADD 1 " one more
+  TO x.                              " the period is glued: condition 5
+ADD-CORRESPONDING a TO b.            " another statement
+```
+
+**Interaction.** ABAP-FIX-003 runs first, so `ADD: 1 TO x.` is rewritten in
+the same pass. ABAP-FIX-006, which would turn the long form into `x += 1`,
+is pending (below).
+
+**Differences from ABAP Cleaner 1.29.2** (default options, no release
+restriction, rule run alone; origami with `abap_release = "7.58"`):
+
+* `chain`: ABAP Cleaner splits `ADD`, `SUBTRACT`, `MULTIPLY` and `DIVIDE`
+  chains and rewrites each statement; origami leaves them. The corpus has
+  seven (`ADD: retcode TO rc, 1 TO count.`, all in one generated table
+  maintenance include).
+* `expression-operand`: ABAP Cleaner also rewrites operands that are
+  expressions, calls or table expressions, which ABAP does not allow there
+  (`ADD a + b TO c.` becomes `c += a + b.`); below 7.54 it changes their
+  meaning (`MULTIPLY a BY b + c.` becomes `a = a * b + c.`). origami leaves
+  them. Expected: 0.
+* `comment`: ABAP Cleaner also rewrites the statements condition 5 leaves and
+  moves the comment (`ADD 1 " c` / `TO x.` becomes `x += 1 " c` / `.`).
+  Expected: 0.
+* `pragma`: ABAP Cleaner rewrites `ADD 1 ##NEEDED TO x.` into `x += 1
+  ##NEEDED.`; origami leaves it. Expected: 0.
+* `offset-target`: ABAP Cleaner leaves a target whose length is not a
+  number (`ADD 1 TO x+off(len).`); origami rewrites it. Expected: 0.
+* `release-unset`: without `abap_release` origami writes the long form where
+  ABAP Cleaner without a release restriction writes `+=`. The comparison
+  sets the release, so expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies (`ADD &1 TO &2.`
+  becomes `&2 += &1.`); origami never changes a verbatim region (F.5).
+  Expected: 0.
+* Same in both, as observed: `ADD` and `SUBTRACT` on the corpus (it has no
+  `MULTIPLY` or `DIVIDE`), with literals (`'0.1'`, `-1`), `sy-subrc`, field
+  symbols, components, `->`, `=>` and a numeric offset and length; targets
+  named like keywords (`ADD 1 TO index.`, `MULTIPLY by BY 2.`); a comment or
+  pragma after the last operand; several statements on one line; with the
+  release restricted below 7.54, the long form.
+
+### ABAP-FIX-006: Calculation assignment instead of `a = a + b` (pending)
+
+ABAP Cleaner rule: `CALCULATION_ASSIGNMENT` ("Prefer calculation assignment
+operators (+=, -= etc.)"). The ID is reserved. This document does not
+specify the rule yet, so `ABAP-FIX-006` in `rules` is a configuration error
+(E020), like every ID it does not specify.
+
+**Why not yet.** The keyword documentation, topic
+`ABENCALCULATION_ASSIGNMENTS`: as long as `rhs` is not a constructor
+expression with `#` for type inference, `lhs += rhs` and its siblings "have
+the same effect as" `lhs = lhs + ( rhs )` etc.; but `lhs` can only be a
+numeric variable or a numeric writable expression, and `rhs` is a numeric
+expression position, where character-like and bit expressions cannot be
+specified. The assignment `a = a + b` has no such restriction: date, time
+and character-like operands are converted for the calculation. The tokens
+do not show the type of `a`. ABAP Cleaner rewrites at least two corpus
+statements whose target is a date: `date_to = date_to - date_to+6(2).`
+(abap2xlsx-demos, `zdemo_calendar.prog.abap`, line 342, `date_to TYPE
+datum`) and `lastchanged_date = lastchanged_date +
+go_ran_travel_change_date->get_next( ).` (abap-platform-refscen-flight,
+`#dmo#cl_flight_data_generator`, local implementations, line 2190). Whether
+the compiler accepts such a target in `+=` is being tested on an ABAP
+system; the rule waits for the result. ABAP-FIX-005 does not have this
+problem: there the documentation states the equivalence for the statement
+itself.
+
+**Already analysed**, independently of the type question:
+
+* Operators: `+`, `-`, `*`, `/`. There is no `DIV=`, `MOD=` or `**=`; `&&=`
+  exists, but ABAP Cleaner does not write it.
+* Precedence and associativity: `a = a op R` may become `a op= R` only if
+  `a op R` already is `a op ( R )`, that is, if every operator of R at depth
+  0 binds more strongly than `op`: after `+` and `-` only `*`, `/`, `DIV`,
+  `MOD`, `**`; after `*` and `/` only `**`. `a = a + b * c` qualifies; `a = a
+  * b + c` does not (ABAP Cleaner agrees). ABAP Cleaner also rewrites `a = a
+  + b - c` into `a += b - c`, which re-associates `( a + b ) - c` into `a + (
+  b - c )`, with other intermediate results (integer overflow, rounding of
+  `f` and `p`); the corpus has `li_commentary_rows = li_commentary_rows +
+  i_top - 1.`
+* R must not be a constructor expression with `#` (the documentation's
+  exception).
+* The same operand: the left side a data object (Terms), since `get( )->x =
+  get( )->x + 1` calls `get( )` twice and `get( )->x += 1` once; the operand
+  on the right a token sequence equal to it (same kinds, word texts equal
+  ignoring letter case, literals byte for byte, same `glued` flags, no
+  comments).
+* Release: 7.54.
+
+ABAP Cleaner changes 593 statements in 158 of the 1,920 corpus files with
+this rule.
+
+### ABAP-FIX-007: No brackets around a whole logical expression
+
+ABAP Cleaner rule: `NEEDLESS_PARENTHESES` ("Remove needless parentheses").
+Options: `RemoveAroundAll` (around the entire logical expression, on),
+`RemoveAroundRelExpr`, `RemoveOrParenthesisAnd` and `RemoveAroundSameOp`
+(all off). origami does what the defaults do: it removes only a pair of
+brackets around a whole logical expression. Minimum release: none; the
+output does not depend on the release.
+
+**Pattern.** An anchor token L (the `(`) is rewritten when all of these hold:
+
+1. L is a plain `(` and the first token of a logical region R (section
+   "Logical regions").
+2. The opener of R is not a free `WHERE` whose innermost enclosing bracket
+   is nested (`FOR … WHERE ( … )`, `FILTER #( … WHERE … )`, subqueries).
+3. M, the `)` that closes L, is the last token of R, or is followed in R by
+   nothing but `PRAGMA` tokens.
+4. The content C, the tokens between L and M, is not one data object, and
+   is not enclosed as a whole by one pair of plain brackets (its first token
+   a plain `(` that its last token closes).
+5. The token after L and M itself are not glued. The token after M is not
+   glued, or is a period or a comma.
+6. If L has a trailing comment, the token before L has none. If M has a
+   trailing comment, the last token of C has none. If the token after M is
+   glued, M has no leading comment and the last token of C no trailing
+   comment.
+
+**After.** Two edits, each with a range of one token and an empty sequence:
+one names L (anchor L), one names M (anchor M; its check finds the L that M
+closes and checks the pattern there). No other token changes, `glued` flags
+included. Comments: those that led L lead the first token of C, those that
+trailed L trail the token before L; those that led M lead the token after
+M, those that trailed M trail the last token of C.
+
+Two edits, not one: an edit naming the range from L to M, with C kept,
+would overlap the edits of a candidate inside C (`IF ( a = xsdbool( ( b < c
+) ) ).`), and the ranges of one step may not overlap. The two edits of a
+pair never touch, since C is not empty, and the edits of different pairs
+never touch either: L follows its region's opener (a word, or the `(` of
+`xsdbool( … )`) and M is followed by the token that ends its region, and no
+edit of this rule names either. Removing both brackets of a pair keeps the
+brackets of the statement balanced (section "Edits"); a failure discards
+the statement, and with it both edits.
+
+**Why the conditions.** The keyword documentation, topic
+`ABENLOGEXP_BRACKET`: "A complete logical expression `log_exp` can be
+placed in parentheses in order to define the priority of processing", and
+"A logical expression in parentheses is itself a logical expression".
+Brackets around the whole expression of a region therefore set no
+priority: without them the expression has the same operands, operators and
+binding, in ABAP and in ABAP SQL (topic `ABENABAP_STATEMENTS` gives `DELETE
+itab WHERE ( col1 = op1 AND ( col2 > op2 OR col3 < op3 ) )` as an example of
+such brackets). A region is a whole logical expression only up to its end
+(section "Logical regions"); a reserved word used as a name can end it
+early, and then M is not its last token and nothing happens.
+
+Condition 2: topic `ABENFOR_COND`: in `FOR … IN itab`, "a statically
+specified logical expression `log_exp` in the `WHERE` condition must always
+be placed in parentheses"; ABAP Cleaner leaves the other nested `WHERE`s
+too. Condition 4: a dynamic condition is a data object in brackets (topic
+`ABENWHERE_LOGEXP_DYNAMIC`: "a parenthesized data object `cond_syntax`";
+`LOOP AT … WHERE (cond_syntax)`); without them it would be read as a static
+one. No logical expression is a single data object: "The smallest unit of a
+logical expression that can be placed in parentheses is a relational
+expression" (`ABENLOGEXP_BRACKET`), and a single functional method call
+counts as one (`ABAPCALL_METHOD_FUNCTIONAL`: it "can be used as a predicative
+method call and as a relational expression"), so `IF ( lo->is_valid( ) ).`
+is rewritten. `( ( a = b ) )` stays as ABAP Cleaner leaves it, which also
+keeps the rule idempotent with one pair per pass. Condition 5: logical
+brackets are written with blanks inside, and a token glued to M would be
+glued to C after the edit. Condition 6 asks for what section "Comments of
+removed and moved tokens" needs: the token after M keeps its `glued` flag
+and must not end up behind a comment.
+
+**Excluded, and why:**
+
+* Brackets that do not enclose the whole region (`IF ( a = b ) AND ( c = d ).`,
+  `IF a = b AND ( c = d OR e = f ).`, `IF ( a + b ) = c.`): condition 3. Inner
+  brackets are ABAP Cleaner's other options, all off.
+* `NOT ( … )`: the region starts with `NOT`, condition 1.
+* `FOR … WHERE ( … )` and other `WHERE`s in nested brackets: condition 2.
+* Dynamic conditions (`WHERE (lv_cond)`, `WHERE ( lv_cond )`): condition 4.
+* Double brackets (`IF ( ( a = b ) ).`): condition 4.
+* A comment the edits cannot place (`IF ( a = b " c` / `).`): condition 6.
+* Chains: the region of `CHECK: ( a = b ).` starts with the colon, condition
+  1; ABAP-FIX-003 removes the colon first.
+* Statements out of scope, macro calls among them, and macro bodies
+  (section "Logical regions"; F.5).
+
+**Examples.**
+
+```abap
+before: IF ( sy-subrc <> 0 ).
+after:  IF sy-subrc <> 0.
+
+before: ELSEIF ( a = b AND c = d ).
+after:  ELSEIF a = b AND c = d.
+
+before: IF ( response IS NOT INITIAL AND ( status = 200 OR status = 201 ) ).
+after:  IF response IS NOT INITIAL AND ( status = 200 OR status = 201 ).
+
+before: IF ( lo_obj->is_valid( ) ).
+after:  IF lo_obj->is_valid( ).
+
+before: DELETE result WHERE ( status GE 200 AND status LT 300 ).
+after:  DELETE result WHERE status GE 200 AND status LT 300.
+
+before: LOOP AT itab INTO wa WHERE ( a = 1 ) GROUP BY wa-b INTO DATA(group).
+after:  LOOP AT itab INTO wa WHERE a = 1 GROUP BY wa-b INTO DATA(group).
+
+before: SELECT id FROM t WHERE ( id >= 1 AND id <= 4 ) INTO TABLE @it.
+after:  SELECT id FROM t WHERE id >= 1 AND id <= 4 INTO TABLE @it.
+
+before: x = COND #( WHEN ( a = b ) THEN 1 ELSE 2 ).
+after:  x = COND #( WHEN a = b THEN 1 ELSE 2 ).
+
+before: x = xsdbool( ( a < b ) ).
+after:  x = xsdbool( a < b ).
+
+before: IF ( a = xsdbool( ( b < c ) ) ).
+after:  IF a = xsdbool( b < c ).
+
+before: IF ( " still needed?
+             a = b ).
+after:  IF " still needed?
+           a = b.
+```
+
+The second last pair is four edits in one step.
+
+Not rewritten:
+
+```abap
+IF ( a = b ) AND ( c = d ).          " not the whole region
+IF NOT ( a = b ).                    " the region starts with NOT
+IF ( ( a = b ) ).                    " double brackets
+LOOP AT itab INTO wa WHERE (lv_cond).
+                                     " dynamic condition
+x = VALUE #( FOR w IN itab WHERE ( a = 1 ) ( w ) ).
+                                     " required brackets
+IF ( a = b " still needed?
+   ).                                " the period is glued: condition 6
+```
+
+**Interaction.** ABAP-FIX-001 and ABAP-FIX-002 run first and work inside the
+brackets as well: `IF ( NOT a IS INITIAL ).` becomes `IF ( a IS NOT INITIAL
+).` and then `IF a IS NOT INITIAL.` in one pass. ABAP-FIX-003 removes the
+colon of `CHECK: ( a = b ).` before this rule runs.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `bool-eq`: ABAP Cleaner keeps the brackets in `xsdbool( ( a = b ) )` and
+  `boolc( ( a = b ) )` when the content has a comparison with `=` (it removes
+  them around `a < b` or `a EQ b`); origami removes them, since `=` in these
+  brackets is a comparison (see ABAP-FIX-001, `bool-eq`). Expected: 0.
+* `not-logical`: ABAP Cleaner leaves brackets around a whole region it does
+  not read as a logical expression: an operand of `SWITCH … WHEN ( b + c )`,
+  `WHILE ( a = b ) VARY …` (obsolete), `IF ( EXISTS ( … ) )`, which is not
+  ABAP. origami removes them. Expected: 0.
+* `nested`: outside ABAP SQL, ABAP Cleaner does not look for a logical
+  expression inside one it has read: `IF ( a = xsdbool( ( b < c ) ) ).`
+  becomes `IF a = xsdbool( ( b < c ) ).` there, and `IF a = xsdbool( ( b <
+  c ) ).` stays. origami removes the inner pair as well. Expected: 0 (a
+  search of the corpus finds no such statement).
+* `comment`: ABAP Cleaner also rewrites the statements condition 6 leaves
+  (`IF ( a = b " c` / `).` becomes `IF a = b " c` / `.`). Expected: 0.
+* `realign`: ABAP Cleaner re-aligns the expression; that is layout, which
+  `format` does afterwards.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both, as observed: `IF`, `ELSEIF`, `WHILE`, `CHECK`, `ASSERT`,
+  `ASSERT … CONDITION`, `WAIT UNTIL … UP TO`, `LOOP … WHERE` (also before
+  `GROUP BY`), `DELETE` and `MODIFY … WHERE`, ABAP SQL `WHERE`, `ON`,
+  `HAVING`, `CASE WHEN`, `UPDATE … WHERE`, `DELETE FROM … WHERE`, `COND …
+  WHEN` (also after `LET`), `FOR … UNTIL` and `FOR … WHILE`; content with
+  `NOT`, `IN`, `BETWEEN`, `CP`, inner brackets and predicative method calls;
+  a pragma after the brackets; a comment after the `(`. Left by both: inner
+  brackets, `NOT ( … )`, `FOR … WHERE ( … )`, subqueries, dynamic
+  conditions, double brackets, chains, `SWITCH … WHEN ( 1 )`.
+
+### ABAP-FIX-008: No `EXPORTING` in a call that only passes inputs
+
+ABAP Cleaner rule: `EXPORTING_KEYWORD` ("Omit optional EXPORTING"). No
+option. Minimum release: none; the output does not depend on the release.
+
+**Pattern.** An anchor token E is rewritten when all of these hold:
+
+1. The statement is in scope: its first token is in name position, or in
+   keyword position with one of the words of section "Logical regions" or
+   `CASE`, `MESSAGE`, `WRITE`.
+2. E is a free `WORD` `EXPORTING`, not glued.
+3. The token before E is a `(`, call it B, glued to a `WORD` H, and the
+   token before H is not a free `WORD` `NEW`, `VALUE`, `CONV`,
+   `CORRESPONDING`, `CAST`, `REF`, `EXACT`, `REDUCE`, `FILTER`, `COND` or
+   `SWITCH`.
+4. The token after E is a `WORD` that is not glued, and the token after
+   that is the free `WORD` `=`.
+5. The tokens between B and the `)` that closes it, the tokens inside
+   nested brackets skipped, contain no free `WORD` `IMPORTING`, `CHANGING`,
+   `RECEIVING` or `EXCEPTIONS` and no other free `EXPORTING`.
+6. If E has a trailing comment, B has none.
+
+**After.** The edit names E alone; its sequence is empty. No other token
+changes; the token after E stays not glued. Comments: those that led E lead
+the token after it, those that trailed E trail B. Two edits of this rule in
+one statement never touch: a parameter name and `=` stand after each `E`.
+
+**Why the conditions.** The keyword documentation, topic
+`ABAPCALL_METHOD_STATIC_SHORT`: `meth( p1 = a1 p2 = a2 ... )` "is the short
+form of `meth( EXPORTING p1 = a1 p2 = a2 ... )`", the form "for methods
+where only the input parameters are supplied with actual parameters".
+Topic `ABAPCALL_METHOD_FUNCTIONAL`: in functional calls "the semantics of
+the syntax used in parameter passing are the same as in standalone method
+calls". Topic `ABAPCALL_METHOD_PARAMETERS`: "The addition `EXPORTING` can
+also be omitted in the short form of the static method call", and "The
+order of the additions is fixed": without `EXPORTING` the parameters are
+input parameters only when no other addition follows (condition 5). Topic
+`ABAPCALL_METHOD_STATIC`: `CALL METHOD meth( … )` prefixes the standalone
+call with `CALL METHOD` and has the same parameter list in brackets.
+
+Condition 3 identifies a call bracket: glued to the method name, with a
+blank after it (condition 2), unlike an offset `x+2(3)`. After a
+constructor operator the bracket is no method call: topic
+`ABENNEW_CONSTRUCTOR_PARAMS_CLASS` gives `NEW class|#( [let_exp] p1 = a1 p2
+= a2 ... )` without `EXPORTING`, abaplint does not parse `NEW cl_x(
+EXPORTING a = 1 )`, and ABAP Cleaner leaves it. A call that starts with
+`NEW` (`NEW cl_x( )->m( EXPORTING … )`) is rewritten: there H is `m`. Condition
+4 proves E is the keyword: in `m( exporting = 1 )` the word is a
+parameter, followed by `=`. A parameter named `importing` makes condition 5
+fail; such a call stays. Condition 1 leaves macro calls, whose arguments are
+text for the macro body: removing a word would shift the placeholders `&1`,
+`&2`, ….
+
+Nested calls are separate: each bracket is checked on its own level, so in
+`a( EXPORTING p = b( IMPORTING q = r ) )` the outer `EXPORTING` goes and the
+inner call stays as it is.
+
+**Excluded, and why:**
+
+* `EXPORTING` next to another addition (`m( EXPORTING a = 1 IMPORTING b = c
+  )`, also `CHANGING`, `RECEIVING`, `EXCEPTIONS`): condition 5.
+* `EXPORTING` without brackets, where it is required: `CALL METHOD o->m
+  EXPORTING …`, `CALL FUNCTION`, `CREATE OBJECT`, `RAISE EXCEPTION TYPE …
+  EXPORTING`, `RAISE EVENT`, `CALL BADI`: condition 3.
+* Constructor expressions (`NEW cl_x( EXPORTING … )`, `RAISE EXCEPTION NEW
+  cx_x( EXPORTING … )`): condition 3.
+* `EXPORTING` glued to the bracket (`m(EXPORTING a = 1 )`): condition 2.
+* A pragma directly before or after `EXPORTING`: conditions 3 and 4.
+* A trailing comment on `EXPORTING` when the bracket has one too:
+  condition 6.
+* Macro calls and keyword statements not in the list: condition 1. Macro
+  bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: lo_obj->m( EXPORTING a = 1 ).
+after:  lo_obj->m( a = 1 ).
+
+before: x = get( EXPORTING a = get( EXPORTING b = 1 ) ).
+after:  x = get( a = get( b = 1 ) ).
+
+before: CALL METHOD lo_obj->m( EXPORTING a = 1 ).
+after:  CALL METHOD lo_obj->m( a = 1 ).
+
+before: lo_obj->m( EXPORTING a = n( IMPORTING b = c ) ).
+after:  lo_obj->m( a = n( IMPORTING b = c ) ).
+
+before: lo_obj->m( EXPORTING exporting = 1 ).
+after:  lo_obj->m( exporting = 1 ).
+
+before: lo_obj->m(
+          EXPORTING
+            iv_a = 1
+            iv_b = 2 ).
+after:  lo_obj->m(
+            iv_a = 1
+            iv_b = 2 ).
+```
+
+The line breaks of the last pair are for `format` to settle.
+
+Not rewritten:
+
+```abap
+lo_obj->m( EXPORTING a = 1 IMPORTING b = c ).
+CALL METHOD lo_obj->m EXPORTING a = 1.
+lo_obj = NEW cl_x( EXPORTING a = 1 ).
+lo_obj->m( ##PRAGMA EXPORTING a = 1 ).
+lo_obj->m( EXPORTING importing = 1 ).
+my_macro lo_obj->m( EXPORTING a = 1 ).
+```
+
+**Interaction.** None with the other rules: no other rule adds, removes or
+moves `EXPORTING`, a bracket of a call or a parameter name.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `pragma`: ABAP Cleaner removes `EXPORTING` next to a pragma (`m( ##PRAGMA
+  EXPORTING a = 1 )`, `m( EXPORTING ##PRAGMA a = 1 )`); origami leaves it.
+  Expected: 0.
+* `out-of-scope`: ABAP Cleaner rewrites every statement it parses; origami
+  only the statements of condition 1. Expected: 0; the 75 statements ABAP
+  Cleaner rewrites on the corpus are method calls, `CALL METHOD` and one
+  inline declaration.
+* `realign`: ABAP Cleaner moves the parameters to the left; that is layout.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0 (the corpus's macro bodies
+  have `EXPORTING` only next to `IMPORTING` or `CHANGING`).
+* Same in both, as observed: functional and standalone calls, static (`=>`)
+  and instance (`->`) calls, chained calls (`m( )->n( … )`), nested calls,
+  `CALL METHOD` with brackets, calls in `IF`, `CASE`, `MESSAGE`, `WRITE` and
+  assignments, a parameter named `exporting`, a comment after `EXPORTING` or
+  before it, chains. Left by both: other additions in the same bracket,
+  `EXPORTING` without brackets, `NEW`, `EXPORTING` glued to the bracket,
+  macro calls, a parameter named `importing`.
+
+### ABAP-FIX-009: No `!` before parameter names that cannot be ABAP words
+
+ABAP Cleaner rule: `ESCAPE_CHAR_FOR_PARAMS` ("Standardize escaping of
+!parameters"). Option `UseEscapeCharForParams`: "always", "keep as is",
+"only if parameter name is an ABAP word" (default), "only to avoid syntax
+errors". The default removes `!` from parameter names that are not ABAP
+words and adds it to names that are. origami does the removal, for names
+that contain an underscore, and adds nothing (see "Why the conditions").
+Minimum release: none; the output does not depend on the release.
+
+**Pattern.** A token W is a candidate when all of these hold:
+
+1. The lead word of the statement (section ABAP-FIX-003, "Structure
+   level") is `METHODS` or `CLASS-METHODS`.
+2. W is a `WORD` whose text starts with `!`. The rest of the text, N,
+   contains an underscore `_` and is not `TABLE_LINE` or `CLASS_CONSTRUCTOR`
+   (in any letter case).
+3. Either W's next neighbour is a free `WORD` `TYPE` or `LIKE`, or W stands
+   in the parameter list of an event handler: in W's chain element (the
+   tokens after the last `COLON` or `COMMA` in front of W, or from the start
+   of the statement) stand the free words `FOR` and `EVENT`, one after the
+   other, and later a free `IMPORTING`, and between that `IMPORTING` and W
+   stand only `WORD` and `PRAGMA` tokens.
+
+Candidates that follow each other directly (`IMPORTING !e_row !e_column`)
+form a run; a candidate alone is a run of one. A run is rewritten, with its
+first candidate as the anchor, when, if it has two or more candidates, no
+comment is attached to its candidates except comments that lead the first
+and comments that trail the last.
+
+**After.** The edit names the run. Its sequence has one new `WORD` per
+candidate, in the same order, each with the text N of its candidate and the
+candidate's `glued` flag. Comments that led the first candidate lead the
+first new token, comments that trailed the last trail the last new token
+(section "Comments of removed and moved tokens"); with a run of one, the
+token keeps its comments as with ABAP-FIX-001.
+
+A run is one edit because the ranges of one step may not touch (section
+"Edits"). The comments of a candidate inside a run would end on another
+token, so such a run stays as written.
+
+**Why the conditions.** The keyword documentation, topic
+`ABENNAMES_ESCAPING`: "The character `!` can be written directly before a
+name `operand` of a single operand in order to distinguish it from an ABAP
+word with the same notation in a statement", and "The escape character
+itself is not part of a name and is ignored when the statement is
+executed." A name that is no ABAP word needs no escape: without the `!` it
+is read as the same name. Topic `ABENABAP_STATEMENTS`: "ABAP words are taken
+from the English language"; "In addition to letters, ABAP words can also
+contain hyphens (`-`) to form multiword expressions." A name with an
+underscore is therefore no ABAP word. ABAP Cleaner 1.29.2 agrees: none of
+the 1,072 keywords it reads from the ABAP grammar it ships (release 7.58)
+contains an underscore (47 contain a digit, such as `DECFLOAT16` and `PF01`,
+which the documentation's description does not mention). Of the 36 built-in
+names it treats as ABAP words as well (`sy`, `me`, `string`, …), only
+`TABLE_LINE` and `CLASS_CONSTRUCTOR` have one; condition 2 leaves those two,
+as ABAP Cleaner does. So the removal is correct wherever W stands; condition
+3 limits it to the places where ABAP Cleaner changes the escape: in front of
+`TYPE` or `LIKE` (pragmas between them do not matter) and in the parameter
+list of `FOR EVENT … IMPORTING`.
+
+The other half of ABAP Cleaner's default, adding `!` to names that are ABAP
+words (`text`, `value`, `out`), and the removal from names without an
+underscore (`!textid`, `!sender`) both need the list of all ABAP words,
+which grows with the releases ("ABAP words are not reserved names", topic
+`ABENABAP_STATEMENTS`, and new language elements bring new ones). ADR 0001
+keeps origami free of such lists. Adding is also harder to place: an
+unescaped parameter name can itself be a word such as `type`, so finding
+the names needs a parser of the signature.
+
+**Excluded, and why:**
+
+* Names without an underscore (`!textid`, `!sender`, `!text`): condition 2.
+* `!` inside `VALUE( … )` and `REFERENCE( … )`, before a method name, a type
+  name, an exception class, or a parameter of a RAP handler method
+  (`IMPORTING !keys FOR …`): condition 3; ABAP Cleaner leaves them too.
+* Other statements: `EVENTS`, `CLASS-EVENTS`, `FORM`, `DATA` (condition 1).
+  The interface of a function module is not in its source as tokens.
+* A run with a comment between its candidates.
+* Adding `!`: see above.
+
+**Examples.**
+
+```abap
+before: METHODS m IMPORTING !iv_a TYPE i !iv_b LIKE iv_a OPTIONAL !text TYPE string.
+after:  METHODS m IMPORTING iv_a TYPE i iv_b LIKE iv_a OPTIONAL !text TYPE string.
+
+before: METHODS on_changed FOR EVENT changed OF lcl_x IMPORTING !e_row !e_column !sender.
+after:  METHODS on_changed FOR EVENT changed OF lcl_x IMPORTING e_row e_column !sender.
+
+before: METHODS: a IMPORTING !iv_a TYPE i, b IMPORTING !iv_b TYPE i.
+after:  METHODS: a IMPORTING iv_a TYPE i, b IMPORTING iv_b TYPE i.
+
+before: CLASS-METHODS m IMPORTING !iv_a ##NEEDED TYPE i.
+after:  CLASS-METHODS m IMPORTING iv_a ##NEEDED TYPE i.
+```
+
+In the second pair `!e_row !e_column` is one edit with a run of two.
+
+Not rewritten:
+
+```abap
+METHODS m EXPORTING VALUE(!ev_c) TYPE i.            " inside VALUE( … )
+METHODS m IMPORTING !table_line TYPE i.             " condition 2
+METHODS !m_x IMPORTING iv_a TYPE i.                 " a method name
+EVENTS e EXPORTING VALUE(!ev_p) TYPE i.             " not METHODS
+METHODS m FOR MODIFY IMPORTING !it_entities FOR CREATE travel.
+                                                    " no TYPE: condition 3
+```
+
+**Interaction.** None: no other rule changes a `!` or a `METHODS` statement
+except ABAP-FIX-003, whose colon does not matter here.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `add-escape`: ABAP Cleaner adds `!` to parameter names that are ABAP words;
+  origami does not. On the corpus 571 statements (1,779 names; most often
+  `out` 510, `text` 509, `value` 131, `name` 98). A statement where ABAP
+  Cleaner also removes a `!` that origami leaves counts here.
+* `plain-name`: ABAP Cleaner removes `!` from names without an underscore that
+  are not in its word list (`!textid`, `!travel`, `!sender`); origami leaves
+  them. On the corpus 49 statements.
+* `comment`: ABAP Cleaner also rewrites a run with a comment between its
+  candidates. Expected: 0.
+* `realign`: ABAP Cleaner re-aligns the signature; that is layout.
+* Same in both: 2,059 of the 2,679 statements ABAP Cleaner changes on the
+  corpus; `!` in front of `TYPE`, `LIKE` (also with a pragma between) and in
+  `FOR EVENT … IMPORTING` lists, in `METHODS` and `CLASS-METHODS`, in class
+  and interface definitions and in chains. Left by both: `VALUE(!…)`,
+  `REFERENCE(!…)`, method and type names, `EVENTS`, RAP handler parameters,
+  `!table_line`, `!class_constructor`.
+
 ## Verification
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
@@ -902,3 +1774,54 @@ Not verified: the ABAP documentation's rule for the positions of pragmas,
 which is the reason for condition 3 of ABAP-FIX-003, and whether a pseudo
 comment that ABAP Cleaner moves to a line of its own still applies to the
 statement.
+
+### ABAP-FIX-004 to ABAP-FIX-009: ABAP Cleaner side
+
+These rules are specified, not yet implemented; the origami side of the
+three layers comes with the implementation. What was run on 2026-11-30, for
+the specification:
+
+* ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through its Java
+  API), each rule alone with its default options and no release
+  restriction, on the 1,964 `.abap` files of the corpus, and `ADD_TO_ETC`
+  once more with the release restricted to 7.53, which gives the long form
+  on the same 154 statements. The statements it changes were counted with a
+  simple splitter of that experiment (comments dropped, split at periods),
+  not with origami's structural pass; `fix-compare` will count again.
+* The cases the six sections attribute to ABAP Cleaner, as snippets through
+  ABAP Cleaner, and the examples before and after through abaplint
+  (2.120.112, as installed in `tools/abaplint-oracle` on that machine),
+  which reads each as the statement type expected (`Move`, `Add`, `If`,
+  `Call`, `MethodDef`, …) and does not parse `NEW cl_x( EXPORTING a = 1 )`.
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/commands/MoveToRule.java`, `AddToEtcRule.java`,
+  `rules/syntax/CalculationAssignmentRule.java`,
+  `NeedlessParenthesesRule.java`, `ExportingKeywordRule.java`,
+  `rules/declarations/EscapeCharForParametersRule.java`) and its word list
+  (`base/ABAP.java`), for the options and their defaults.
+* The statements the conditions rest on, in the ABAP keyword documentation
+  of the latest release (through the project's documentation server, see
+  `.mcp.json`): `ABAPMOVE_OBS`, `ABENCONSTRUCTOR_EXPRESSION_EXACT`,
+  `ABAPADD`, `ABAPSUBTRACT_MULTIPLY_DIVIDE`, `ABENCALCULATION_ASSIGNMENTS`,
+  `ABENLOGEXP_BRACKET`, `ABENFOR_COND`, `ABENWHERE_LOGEXP_DYNAMIC`,
+  `ABENABAP_STATEMENTS`, `ABAPCALL_METHOD_STATIC_SHORT`,
+  `ABAPCALL_METHOD_FUNCTIONAL`, `ABAPCALL_METHOD_PARAMETERS`,
+  `ABAPCALL_METHOD_STATIC`, `ABENNEW_CONSTRUCTOR_PARAMS_CLASS`,
+  `ABENNAMES_ESCAPING`.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Statements it changes (1,920) | Expected differences |
+|---|---|---:|---:|---|
+| ABAP-FIX-004 | `MOVE_TO` | 17 / 17 | 85 | `chain` 8 |
+| ABAP-FIX-005 | `ADD_TO_ETC` | 24 / 24 | 154 | `chain` 7 |
+| ABAP-FIX-006 | `CALCULATION_ASSIGNMENT` | 159 / 158 | 593 | pending |
+| ABAP-FIX-007 | `NEEDLESS_PARENTHESES` | 7 / 6 | 12 | none |
+| ABAP-FIX-008 | `EXPORTING_KEYWORD` | 25 / 25 | 75 | none |
+| ABAP-FIX-009 | `ESCAPE_CHAR_FOR_PARAMS` | 659 / 656 | 2,679 | `add-escape` 571, `plain-name` 49 |
+
+The keys not listed are expected at 0, with origami run with
+`abap_release = "7.58"`. None of the statements ABAP Cleaner changes with
+these rules stands in a macro body, except one of `CALCULATION_ASSIGNMENT`.
+
+Not verified: whether the compiler accepts date, time and character-like
+targets in calculation assignments (`+=`), which decides ABAP-FIX-006; that
+needs an ABAP system and is being tested.
