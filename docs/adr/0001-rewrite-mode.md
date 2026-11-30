@@ -48,13 +48,16 @@ for now. They would make origami a linter and need the same knowledge.
    independently of the rule, confirms that the tokens outside these places
    are identical and that every place matches the rule's before/after
    pattern. If the check fails, the statement stays as written and origami
-   reports a warning code of its own.
+   reports a warning code of its own, W005.
 2. In CI. abaplint parses every rewritten statement in the corpus without
    errors.
-3. In CI. The output of each rule on the corpus equals ABAP Cleaner's output
-   for the corresponding rule, or each difference is documented.
+3. Locally. The output of each rule on the corpus equals ABAP Cleaner's
+   output for the corresponding rule, or each difference is documented. CI
+   has no ABAP Cleaner, so an `xtask` runs this comparison on a developer's
+   machine and its result is committed, as
+   `scripts/abap-cleaner-compare/rules.tsv` is today.
 
-A rule ships only when all three hold. The documentation states that
+A rule ships only when all three hold, the third in the committed result. The documentation states that
 equivalence is shown against ABAP Cleaner and abaplint, not against the ABAP
 compiler.
 
