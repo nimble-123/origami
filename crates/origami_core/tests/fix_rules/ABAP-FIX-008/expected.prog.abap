@@ -61,7 +61,6 @@ CLASS lcl_demo IMPLEMENTATION.
     lcl_demo=>create( iv_name = 'demo' ).
     lo_obj = lcl_demo=>create( iv_name = 'demo' ).
     CALL METHOD lo_obj->put( iv_a = 1 ).
-    lo_obj->exporting_param( exporting = 1 ).
     lo_obj->put( iv_a = lo_obj->get( IMPORTING ev_c = lv_c ) ).
     lo_obj->chain( )->put( iv_a = 1 ).
     lo_obj->put( iv_a = 1
@@ -95,6 +94,9 @@ CLASS lcl_demo IMPLEMENTATION.
     lo_obj->get( EXPORTING iv_a      = 1
                  RECEIVING rv_result = lv_result ).
     lo_obj->put( exporting importing = 1 ).
+    lo_obj->exporting_param( exporting exporting = 1 ).
+    lo_obj = NEW ##NEEDED lcl_demo( EXPORTING iv_name = 'demo' ).
+    NEW lcl_demo( )->put( EXPORTING iv_a = 1 ).
     CALL METHOD lo_obj->put
       EXPORTING iv_a = 1.
     CALL FUNCTION 'Z_FUNC'

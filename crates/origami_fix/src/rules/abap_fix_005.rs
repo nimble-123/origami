@@ -57,7 +57,7 @@ fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
     } else {
         (b_start..b_end, a_start..a_end)
     };
-    if terms.kind(d.start) != WORD {
+    if !terms.is_name(d.start) {
         return None;
     }
     // 5
@@ -258,6 +258,11 @@ mod tests {
         none("MULTIPLY a BY b + c.\n");
         none("ADD |text| TO c.\n");
         none("ADD 1 TO DATA(x).\n");
+        // the target is a name: no number, no sign
+        none("ADD 1 TO 2.\n");
+        none("ADD 1 TO -1.\n");
+        none("MULTIPLY 2 BY x.\n");
+        none("DIVIDE -1 BY x.\n");
         // a character literal as the target
         none("ADD x TO 'a'.\n");
         none("MULTIPLY 'a' BY x.\n");
@@ -346,7 +351,7 @@ mod tests {
         // comments of the keyword and of the joining word lead the operand
         case(
             "\" k\nADD 1\n  \" j\n  TO x.\n",
-            "\" k\n  \" j\n  x += 1.\n",
+            "\" k\n  \" j\nx += 1.\n",
             &["ADD 1 TO x → x ++= 1"],
         );
         // after MULTIPLY and DIVIDE the first token of the source

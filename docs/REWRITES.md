@@ -3221,15 +3221,21 @@ with all rules together. It fails on W005, X001 or X002, and when a second
 run over the output still rewrites or changes anything (F.8). Every file
 with a rewrite then goes to abaplint 2.120.121 (`tools/abaplint-oracle`)
 before and after: each statement abaplint parses in the input must have the
-same statement type in the output, comment lines left out. `cargo xtask
+same statement type in the output, comment lines left out; the one change
+allowed is ABAP-FIX-005's, `Add`, `Subtract`, `Multiply` or `Divide` to
+`Move`, which is how abaplint reads `x += 1` and `x = x + 1`. `cargo xtask
 stress` also runs `fix` with all rules on each mutated ABAP input: no X001
 or X002, and a second run is stable.
 
 On the 1,920 ABAP files: 863 rewrites by ABAP-FIX-001, 208 by ABAP-FIX-002,
-2,960 by ABAP-FIX-003 (4,031 with all three together); abaplint compared 703
-files with 1,550 rewritten outputs and skipped one, a Web Dynpro view it
-does not read. No problem. The stress test (20,000 inputs, seed 1)
-rewrote 3,909 mutated inputs without a failure or W005.
+2,960 by ABAP-FIX-003, 77 by ABAP-FIX-004, 147 by ABAP-FIX-005, 24 edits (12
+pairs of brackets) by ABAP-FIX-007, 75 by ABAP-FIX-008 and 4,528 by
+ABAP-FIX-009 (8,882 with all eight together, `abap_release` 7.58); abaplint
+compared 877 files with 2,232 rewritten outputs and skipped one, a Web
+Dynpro view it does not read. No problem; the 147 statements of ABAP-FIX-005
+are the allowed change (133 `Add`, 14 `Subtract` read as `Move`). The stress
+test (20,000 inputs, seed 1) rewrote 4,935 mutated inputs without a failure
+or W005.
 
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
@@ -3248,6 +3254,11 @@ input and both outputs).
 | ABAP-FIX-001 | 92 | 92 | 1,887 | 5 | `bool-eq` 3, `macro-body` 2 | 0 |
 | ABAP-FIX-002 | 84 | 84 | 1,889 | 2 | `reserved-name` 1, `macro-body` 1 | 0 |
 | ABAP-FIX-003 | 672 | 672 | 1,881 | 13 | `colon-comment` 12, `macro-body` 1 | 0 |
+| ABAP-FIX-004 | 17 | 16 | 1,883 | 8 | `chain` 8 | 0 |
+| ABAP-FIX-005 | 24 | 23 | 1,890 | 7 | `chain` 7 | 0 |
+| ABAP-FIX-007 | 6 | 6 | 1,891 | 0 | none | 0 |
+| ABAP-FIX-008 | 25 | 25 | 1,891 | 0 | none | 0 |
+| ABAP-FIX-009 | 656 | 438 | 1,651 | 620 | `add-escape` 571, `plain-name` 49 | 0 |
 
 The other keys count 0; `not-case` and `realign` are letter case and
 layout, which the comparison does not see. A key is assigned only when its
@@ -3257,6 +3268,23 @@ reserved word stands as an operand in front of the first `NOT` that only
 ABAP Cleaner moved, `structure-statement` when ABAP Cleaner kept a colon
 that origami removed and a macro body in front of the statement holds a
 `BEGIN OF` or `END OF` outside comments (none on the corpus).
+
+For ABAP-FIX-004 to 009 the comparison reads ABAP Cleaner's split of a chain
+as the statements of that chain (`chain`: origami left a chain of two or
+more elements, ABAP Cleaner made one statement per element), and each key
+tests its own condition on the statement as written and on both outputs
+(`xtask/src/fix_classify.rs`, with unit tests): for example `exact` when
+ABAP Cleaner wrote `D = EXACT #( S )` for a `MOVE EXACT`, `offset-target`
+when it left a target whose length is not a number, `comment` when the
+specification's comment condition fails in the input and ABAP Cleaner
+rewrote the statement, `bool-eq` when a bracket kept by ABAP Cleaner stands
+directly in `xsdbool( )` or `boolc( )` around a comparison with `=`,
+`pragma` when `EXPORTING` stands next to a pragma, `add-escape` when ABAP
+Cleaner wrote a `!` before a name that origami left as written. On the
+1,920 files origami rewrites the 12 statements of ABAP-FIX-007 that ABAP
+Cleaner rewrites, and no other: the 15 statements of the 1,964 files include
+three in `open-abap/test/shma/zcl_shma_area.clas.abap`, which the manifest
+(`src/**` for that repository) does not take.
 
 ABAP Cleaner cannot parse 29 of the files; they are counted, not compared.
 The files are those of `corpus/manifest.toml`; `rules.tsv` counts every
@@ -3284,9 +3312,9 @@ statement.
 
 ### ABAP-FIX-004 to ABAP-FIX-009: ABAP Cleaner side
 
-These rules are specified, not yet implemented; the origami side of the
-three layers comes with the implementation. What was run on 2026-11-30, for
-the specification:
+ABAP-FIX-004, 005, 007, 008 and 009 are implemented; their origami side is
+in the sections above. ABAP-FIX-006 is specified, not yet implemented. What
+was run on 2026-11-30, for the specification:
 
 * ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through its Java
   API), each rule alone with its default options and no release
@@ -3294,7 +3322,7 @@ the specification:
   once more with the release restricted to 7.53, which gives the long form
   on the same 154 statements. The statements it changes were counted with a
   simple splitter of that experiment (comments dropped, split at periods),
-  not with origami's structural pass; `fix-compare` will count again.
+  not with origami's structural pass; `fix-compare` counts again (above).
 * The cases the six sections attribute to ABAP Cleaner, as snippets through
   ABAP Cleaner, and the examples before and after through abaplint
   (2.120.112, as installed in `tools/abaplint-oracle` on that machine),

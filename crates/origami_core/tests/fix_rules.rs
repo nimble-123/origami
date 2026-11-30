@@ -29,11 +29,8 @@ const IDS: [&str; 8] = [
 ];
 
 fn rule(id: &str) -> FixRule {
-    let mut r = origami_fix::rule(id).unwrap_or_else(|| panic!("{id} is not registered"));
-    // TEMPORARY (phase A of ABAP-FIX-004 to 009): their checks are not merged
-    // yet, so the rules run with an accepting one. Replaced by the assertion
-    // `r.check.is_some()` as soon as they are.
-    r.check.get_or_insert(|_, _| Ok(()));
+    let r = origami_fix::rule(id).unwrap_or_else(|| panic!("{id} is not registered"));
+    assert!(r.check.is_some(), "{id} has no check");
     r
 }
 

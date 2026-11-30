@@ -298,6 +298,15 @@ impl<'a> Terms<'a> {
         None
     }
 
+    /// Whether token `i` is a name ("Terms", "Data object"): a `WORD` whose
+    /// text does not start with a digit or a sign.
+    pub fn is_name(&self, i: usize) -> bool {
+        self.kind(i) == WORD
+            && !self
+                .text(i)
+                .starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '-')
+    }
+
     /// The index after the data object ("Terms") that starts at token `i`,
     /// read forward: the head, selector pairs, at most one glued bracket.
     pub fn data_object(&self, i: usize) -> Option<usize> {

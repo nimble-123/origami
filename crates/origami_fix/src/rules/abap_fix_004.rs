@@ -46,7 +46,7 @@ fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
     }
     // 5
     let d_start = t + 1;
-    if terms.kind(d_start) != WORD {
+    if !terms.is_name(d_start) {
         return None;
     }
     let d_end = terms.data_object(d_start)?;
@@ -178,6 +178,10 @@ mod tests {
         // a target that is not a data object, nothing behind the target but pragmas
         none("MOVE a TO b + c.\n");
         none("MOVE a TO 'lit'.\n");
+        // the target is a name: no number, no sign
+        none("MOVE a TO 1.\n");
+        none("MOVE a TO -1.\n");
+        none("MOVE a TO +1.\n");
         none("MOVE a TO |text|.\n");
         none("MOVE a TO.\n");
         none("MOVE TO b.\n");
@@ -288,7 +292,7 @@ mod tests {
         // the leading comments of MOVE, TO and the target lead the target
         case(
             "\" m\nMOVE a\n  \" t\n  TO\n  \" d\n  b.\n",
-            "\" m\n  \" t\n  \" d\n  b = a.\n",
+            "\" m\n  \" t\n  \" d\nb = a.\n",
             &["MOVE a TO b → b += a"],
         );
     }

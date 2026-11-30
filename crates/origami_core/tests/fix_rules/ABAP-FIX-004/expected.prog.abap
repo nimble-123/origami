@@ -61,6 +61,7 @@ CLASS lcl_demo IMPLEMENTATION.
     lv_name(*) = lv_code.
     MOVE: lv_count TO lv_offset.
     lv_length = lv_count.
+
     " pragmas and comments near the anchors
     lv_offset = lv_count ##NEEDED.
     lv_length = lv_count ##NEEDED.
@@ -78,6 +79,8 @@ CLASS lcl_demo IMPLEMENTATION.
     MOVE lv_name TO lo_dest->get_peer( )->text.
     MOVE lv_name TO ##NEEDED lv_code.
     MOVE lv_count TO DATA(lv_new).
+    MOVE lv_count TO 1.
+    MOVE lv_count TO -1.
     MOVE to TO lv_count.
     MOVE lv_count TO to.
     MOVE lv_name " the comment of the source

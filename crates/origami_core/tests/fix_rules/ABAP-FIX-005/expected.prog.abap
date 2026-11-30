@@ -34,6 +34,7 @@ CLASS lcl_calc IMPLEMENTATION.
     DATA bytes_remain TYPE i.
     FIELD-SYMBOLS <ls_row> TYPE ty_struc.
     FIELD-SYMBOLS <lv_sum> TYPE i.
+
     " the included forms
     lv_count += 1.
     ls_struc-component += 1.
@@ -57,6 +58,7 @@ CLASS lcl_calc IMPLEMENTATION.
     lv_value /= lcl_calc=>c_factor.
     ls_struc-component /= lv_count.
     ADD: 1 TO lv_count.
+
     " pragmas and comments near the anchors
     lv_count += 1 ##NEEDED.
     " the comment in front of the statement stays
@@ -77,6 +79,8 @@ CLASS lcl_calc IMPLEMENTATION.
     ADD get_count( ) TO lv_length.
     DIVIDE lv_count BY get_count( ).
     ADD lv_count TO ls_struc-component[ 1 ].
+    ADD 1 TO 2.
+    MULTIPLY 2 BY lv_count.
     ADD 1 ##NEEDED TO lv_count.
     ADD 1 " one more
       TO lv_count.

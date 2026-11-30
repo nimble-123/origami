@@ -101,6 +101,16 @@ fn check(name: &str, path: &PathBuf, runs: &[(&'static str, Vec<FixRule>)]) -> C
     c
 }
 
+/// ABAP-FIX-005 writes the statement `ADD`, `SUBTRACT`, `MULTIPLY` or
+/// `DIVIDE` as an assignment, which abaplint types `Move` (the calculation
+/// assignment `x += 1` and the assignment `x = x + 1` both): the one change
+/// of statement type the proof allows, and only in a run with that rule.
+fn becomes_assignment(run: &str, from: &str, to: &str) -> bool {
+    matches!(run, "ABAP-FIX-005" | "all")
+        && to == "Move"
+        && matches!(from, "Add" | "Subtract" | "Multiply" | "Divide")
+}
+
 /// abaplint's statements without comment lines and empty statements, which
 /// the formatter may move (a period in front of comments, ABAP-SPACE-001).
 fn code_statements(l: &Lexed) -> Vec<&Statement> {
@@ -199,7 +209,10 @@ pub fn run() -> Result<(), String> {
                 continue;
             }
             for (x, y) in x.iter().zip(&y) {
-                if x.kind != y.kind && x.kind != "Unknown" {
+                if x.kind != y.kind
+                    && x.kind != "Unknown"
+                    && !becomes_assignment(run, &x.kind, &y.kind)
+                {
                     problems.push(format!(
                         "{name} [{run}]: abaplint reads the statement at input line {} as {}, at output line {} as {}",
                         x.row, x.kind, y.row, y.kind

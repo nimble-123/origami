@@ -61,11 +61,7 @@ pub fn case_at(
     );
     assert_eq!(rewritten.text.is_some(), !expected.is_empty());
     // the registered check agrees with every edit
-    // TEMPORARY (phase A of ABAP-FIX-004 to 009): the checks of those rules
-    // are not merged yet; the rules above ran with an accepting check.
-    if crate::rule(id).is_some_and(|r| r.check.is_some()) {
-        registered_at(id, release, before, after);
-    }
+    registered_at(id, release, before, after);
     // F.8: a second run changes nothing.
     let mut again = Step::new(after.to_string()).expect("the rewritten source is valid");
     again.release = release;
@@ -100,15 +96,14 @@ pub fn none(id: &'static str, edits: RuleFn, before: &str) {
 }
 
 /// The registry's rules `ids` together, each with its check, rewrite
-/// `before` to `after` without a W005. TEMPORARY (phase A of ABAP-FIX-004 to
-/// 009): a rule whose check is not merged yet runs with an accepting one.
+/// `before` to `after` without a W005.
 #[track_caller]
 pub fn together(ids: &[&str], release: Option<Release>, before: &str, after: &str) {
     let rules: Vec<Rule> = ids
         .iter()
         .map(|id| {
-            let mut rule = crate::rule(id).expect("the rule is registered");
-            rule.check.get_or_insert(|_, _| Ok(()));
+            let rule = crate::rule(id).expect("the rule is registered");
+            assert!(rule.check.is_some(), "{id} has no check");
             rule
         })
         .collect();

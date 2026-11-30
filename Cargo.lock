@@ -1491,8 +1491,10 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "xtask"
 version = "0.5.0"
 dependencies = [
+ "origami_abap",
  "origami_core",
  "origami_fix",
+ "origami_syntax",
  "serde",
  "serde_json",
  "toml",

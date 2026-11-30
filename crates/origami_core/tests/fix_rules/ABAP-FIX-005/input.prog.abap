@@ -76,6 +76,8 @@ CLASS lcl_calc IMPLEMENTATION.
     ADD get_count( ) TO lv_length.
     DIVIDE lv_count BY get_count( ).
     ADD lv_count TO ls_struc-component[ 1 ].
+    ADD 1 TO 2.
+    MULTIPLY 2 BY lv_count.
     ADD 1 ##NEEDED TO lv_count.
     ADD 1 " one more
       TO lv_count.

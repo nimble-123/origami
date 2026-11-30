@@ -59,6 +59,7 @@ CLASS lcl_demo IMPLEMENTATION.
     DATA " comment on declaration
     lv_late TYPE i.
     DATA lv_pragma TYPE i ##NEEDED.
+
     " the rules ABAP-FIX-004 to 009
     lv_other = lv_count.
     lv_count = lv_other.

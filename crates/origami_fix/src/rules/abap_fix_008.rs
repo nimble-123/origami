@@ -63,7 +63,10 @@ fn call_of_inputs(terms: &Terms, e: usize) -> bool {
         return false;
     }
     let h = b - 1;
-    if h > 0 && CONSTRUCTORS.iter().any(|w| terms.free_is(h - 1, w)) {
+    if terms
+        .prev(h)
+        .is_some_and(|p| CONSTRUCTORS.iter().any(|w| terms.free_is(p, w)))
+    {
         return false;
     }
     // 4
@@ -83,10 +86,8 @@ fn call_of_inputs(terms: &Terms, e: usize) -> bool {
         if OTHER_ADDITIONS.iter().any(|w| terms.free_is(j, w)) {
             return false;
         }
-        // A parameter named `exporting` is followed by `=` (condition 4);
-        // the specification's example `m( EXPORTING exporting = 1 )` is
-        // rewritten, so only a second keyword counts.
-        if j != e && terms.free_is(j, "EXPORTING") && !terms.free_is(j + 1, "=") {
+        // any other free EXPORTING, a parameter named `exporting` included
+        if j != e && terms.free_is(j, "EXPORTING") {
             return false;
         }
         j += 1;
@@ -133,11 +134,6 @@ mod tests {
             ONE,
         );
         case(
-            "lo_obj->m( EXPORTING exporting = 1 ).\n",
-            "lo_obj->m( exporting = 1 ).\n",
-            ONE,
-        );
-        case(
             "lo_obj->m(\n  EXPORTING\n    iv_a = 1\n    iv_b = 2 ).\n",
             "lo_obj->m(\n\n    iv_a = 1\n    iv_b = 2 ).\n",
             ONE,
@@ -151,6 +147,7 @@ mod tests {
         none("lo_obj = NEW cl_x( EXPORTING a = 1 ).\n");
         none("lo_obj->m( ##PRAGMA EXPORTING a = 1 ).\n");
         none("lo_obj->m( EXPORTING importing = 1 ).\n");
+        none("lo_obj->m( EXPORTING exporting = 1 ).\n");
         none("my_macro lo_obj->m( EXPORTING a = 1 ).\n");
     }
 
@@ -160,8 +157,10 @@ mod tests {
         none("lo->m( EXPORTING a = 1 RECEIVING r = c ).\n");
         none("lo->m( EXPORTING a = 1 EXCEPTIONS error = 1 ).\n");
         none("lo->m( EXPORTING a = 1 exporting = 2 IMPORTING b = c ).\n");
-        // only a keyword makes a second EXPORTING
+        // any other EXPORTING, a parameter named exporting included
         none("lo->m( EXPORTING a = 1 EXPORTING b = 2 ).\n");
+        none("lo->m( EXPORTING exporting = 1 ).\n");
+        none("lo->m( EXPORTING a = 1 exporting = 2 ).\n");
         // the other addition belongs to a nested call
         case(
             "lo->m( EXPORTING a = n( EXPORTING b = 1 IMPORTING c = d ) ).\n",
@@ -195,6 +194,12 @@ mod tests {
     fn constructor_expressions() {
         none("lo = NEW cl_x( EXPORTING a = 1 ).\n");
         none("lo = NEW #( EXPORTING a = 1 ).\n");
+        // the constructor word is the previous neighbour of H, pragmas skipped
+        none("lo = NEW ##P cl_x( EXPORTING a = 1 ).\n");
+        none("lo = VALUE ##P #( EXPORTING a = 1 ).\n");
+        // a statement that starts with NEW or with a pragma is out of scope
+        none("NEW cl_x( )->m( EXPORTING a = 1 ).\n");
+        none("##P lo->m( EXPORTING a = 1 ).\n");
         none("RAISE EXCEPTION NEW cx_x( EXPORTING a = 1 ).\n");
         none("x = VALUE #( EXPORTING a = 1 ).\n");
         none("x = CONV cl_x( EXPORTING a = 1 ).\n");
