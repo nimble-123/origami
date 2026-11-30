@@ -17,10 +17,15 @@
 use crate::corpus::{files, manifest};
 use crate::oracle::{Lexed, Statement, lex_all};
 use crate::{parallel, root, threads};
-use origami_core::{Code, FixRule, Fixed, LanguageHint, Options, fix};
+use origami_core::{AbapRelease, Code, FixRule, Fixed, LanguageHint, Options, fix};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
+
+/// The `abap_release` the corpus runs use: the newest release ABAP
+/// Cleaner's release list names, so that every rule runs, as with ABAP
+/// Cleaner's default "Latest".
+pub(crate) const RELEASE: Option<AbapRelease> = Some(AbapRelease::new(7, 58));
 
 /// Every registered rule, in the order of their IDs.
 pub(crate) fn all_rules() -> Vec<FixRule> {
@@ -65,7 +70,7 @@ fn check(name: &str, path: &PathBuf, runs: &[(&'static str, Vec<FixRule>)]) -> C
     let hint = LanguageHint::Path(path.to_string_lossy().into_owned());
     let opts = Options::default();
     for (run, rules) in runs {
-        let f = fix(&bytes, &hint, &opts, rules);
+        let f = fix(&bytes, &hint, &opts, rules, RELEASE);
         if let Some(p) = reported(&f) {
             c.problems.push(format!("{name} [{run}]: {p}"));
             continue;
@@ -73,7 +78,7 @@ fn check(name: &str, path: &PathBuf, runs: &[(&'static str, Vec<FixRule>)]) -> C
         let Some(out) = f.result.output else {
             continue;
         };
-        let again = fix(&out, &hint, &opts, rules);
+        let again = fix(&out, &hint, &opts, rules, RELEASE);
         if let Some(p) = reported(&again) {
             c.problems.push(format!("{name} [{run}]: second run: {p}"));
         } else if let Some(w) = again.rewrites.first() {

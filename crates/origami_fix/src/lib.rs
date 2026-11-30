@@ -1,12 +1,14 @@
 //! The rewrite engine of `origami fix` (docs/REWRITES.md, ADR 0001).
 //!
 //! A rule reads the tokens of one ABAP source ([`Step`]) and reports
-//! [`Edit`]s. The engine applies them by editing the source text, lexes the
-//! result again, and checks it against the step's input twice: the generic
-//! checker (F.1, F.2, F.4 to F.6), which knows the three kinds of change but
-//! no rule, and the rule's own check (F.3), which knows the rule's pattern
-//! but is written apart from the rule. A statement that fails either keeps
-//! its input (W005). The core formats the rewritten source afterwards.
+//! [`Edit`]s: each replaces a token range of one statement by a sequence of
+//! kept and new tokens. The engine applies them by editing the source text,
+//! lexes the result again, and checks it against the step's input twice:
+//! the generic checker (F.1, F.2, F.4 to F.6), which knows the edit model
+//! but no rule, and the rule's own check (F.3), which knows the rule's
+//! pattern but is written apart from the rule. A statement that fails
+//! either keeps its input (W005). The core formats the rewritten source
+//! afterwards.
 //!
 //! Adding a rule takes a file in `src/rules/` and a line in
 //! [`rules::RULES`]; adding its check takes a file in `src/checks/` and a
@@ -17,22 +19,26 @@ mod apply;
 mod check;
 pub mod checks;
 mod pipeline;
+mod release;
 pub mod rules;
 mod step;
 
 pub use check::Transition;
 pub use pipeline::{Applied, Rewritten, rewrite};
+pub use release::Release;
 pub use step::Step;
 
 use origami_syntax::TokenIndex;
+use std::ops::Range;
 
 /// A rewrite rule: finds the places to rewrite in one step's input.
 pub type RuleFn = fn(&Step) -> Vec<Edit>;
 
 /// The F.3 check of one rule: whether `edit` satisfies the rule's
-/// preconditions in `t.before` and the tokens it names are exactly the
-/// rule's "after" in `t.after`. It is called only after the generic checks
-/// of the edit's statement passed.
+/// preconditions in `t.before`, and its range and sequence are exactly the
+/// rule's "after" for its anchor. It is called only after the generic
+/// checks of the edit's statement passed, so `t.after` holds exactly the
+/// declared sequence in the place of the range.
 pub type CheckFn = fn(t: &Transition, edit: &Edit) -> Result<(), Violation>;
 
 /// A rule as the pipeline runs it.
@@ -43,50 +49,87 @@ pub struct Rule {
     pub edits: RuleFn,
     /// `None` when no check is registered: every edit of the rule fails F.3.
     pub check: Option<CheckFn>,
+    /// The lowest `abap_release` the rule runs at; `None` when it runs
+    /// without the setting.
+    pub min_release: Option<Release>,
+}
+
+impl Rule {
+    /// Whether the rule runs at `release`: it has no minimum release, or
+    /// the release is set and at least the minimum.
+    pub fn runs_at(&self, release: Option<Release>) -> bool {
+        self.min_release
+            .is_none_or(|min| release.is_some_and(|r| r >= min))
+    }
 }
 
 /// The rule with this ID and its check, if the ID is registered.
 pub fn rule(id: &str) -> Option<Rule> {
-    let &(id, edits) = rules::RULES.iter().find(|(r, _)| *r == id)?;
+    let &(id, edits, min_release) = rules::RULES.iter().find(|(r, ..)| *r == id)?;
     let check = checks::CHECKS
         .iter()
         .find(|(c, _)| *c == id)
         .map(|&(_, f)| f);
-    Some(Rule { id, edits, check })
+    Some(Rule {
+        id,
+        edits,
+        check,
+        min_release,
+    })
 }
 
 /// The IDs of all registered rules, in order.
 pub fn rule_ids() -> impl Iterator<Item = &'static str> {
-    rules::RULES.iter().map(|(id, _)| *id)
+    rules::RULES.iter().map(|(id, ..)| *id)
 }
 
-/// One change a rule makes, reported at its anchor token (F.1).
+/// One change a rule makes (F.1): the tokens of `range`, all of one
+/// statement, are replaced by `with`. A token of the range that `with` does
+/// not keep is removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
     /// The ID of the rule that reports the edit.
     pub rule: &'static str,
-    /// The token the rule's pattern starts from; the change applies to it.
+    /// The token the rule's pattern starts from; it lies in `range`.
     pub anchor: TokenIndex,
-    pub change: Change,
-    /// The tokens the edit changes (F.2): all tokens other than these keep
-    /// their kind, text, `glued` flag and place. The generic checker does
-    /// not derive them from `change`; the rule's check confirms them (F.3).
-    pub names: Vec<TokenIndex>,
+    /// The input tokens the edit replaces, as token indices; not empty.
+    pub range: Range<usize>,
+    /// What stands in their place in the output, in order.
+    pub with: Vec<Item>,
 }
 
-/// The three kinds of change of docs/REWRITES.md, all applied to the anchor.
+/// One token of an edit's output sequence.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Change {
-    /// The anchor gets this text; kind, `glued` flag, place and comments
-    /// stay (ABAP-FIX-001).
-    Replace(String),
-    /// The anchor moves to directly after this token of its statement,
-    /// behind that token's trailing comments and in front of the next
-    /// token's leading comments (ABAP-FIX-002).
-    MoveAfter(TokenIndex),
-    /// The anchor is removed, and the token after it is no longer glued
-    /// (ABAP-FIX-003).
-    Remove,
+pub enum Item {
+    /// A token of the edit's range, with its kind, text and comments; each
+    /// at most once.
+    Kept { token: TokenIndex, glued: bool },
+    /// A token that is not in the input, with this text.
+    New { text: String, glued: bool },
+}
+
+impl Item {
+    /// Input token `i` of `step`, kept with its `glued` flag.
+    pub fn keep(step: &Step, i: usize) -> Item {
+        Item::Kept {
+            token: TokenIndex(i as u32),
+            glued: step.tokens()[i].glued,
+        }
+    }
+
+    pub fn glued(&self) -> bool {
+        match self {
+            Item::Kept { glued, .. } | Item::New { glued, .. } => *glued,
+        }
+    }
+
+    /// The input token, for a kept one.
+    pub fn kept(&self) -> Option<usize> {
+        match self {
+            Item::Kept { token, .. } => Some(token.0 as usize),
+            Item::New { .. } => None,
+        }
+    }
 }
 
 /// A failed check: the invariant (`"F.2"` etc.) and what was found.

@@ -3,7 +3,7 @@
 //! terms on their own, so that a misreading on one side shows up as a
 //! rejected edit instead of agreeing with itself.
 
-use crate::{Edit, Step, Violation};
+use crate::{Step, Violation};
 use origami_abap::kinds::*;
 use origami_abap::structure::keyword_position;
 use origami_syntax::{TokenIndex, TriviaPosition};
@@ -137,15 +137,6 @@ pub(super) fn has_trailing_comment(step: &Step, i: usize) -> bool {
     step.comments(TokenIndex(i as u32), TriviaPosition::Trailing)
         .next()
         .is_some()
-}
-
-/// Whether the edit names exactly the tokens `expected`, each once.
-pub(super) fn names_exactly(edit: &Edit, expected: &[usize]) -> bool {
-    let mut found: Vec<usize> = edit.names.iter().map(|t| t.0 as usize).collect();
-    let mut expected = expected.to_vec();
-    found.sort_unstable();
-    expected.sort_unstable();
-    found == expected
 }
 
 /// A logical region: its first token and the tokens that belong to it, in
@@ -363,13 +354,13 @@ impl<'a> Statement<'a> {
 #[cfg(test)]
 pub(super) fn check_directly(
     src: &str,
-    edits: impl Fn(&Step) -> Vec<Edit>,
+    edits: impl Fn(&Step) -> Vec<crate::Edit>,
     check: crate::CheckFn,
 ) -> Result<(), Violation> {
     let before = Step::new(src.to_string()).unwrap();
     let edits = edits(&before);
     let after = Step::new(crate::apply::apply(&before, &edits)).unwrap();
-    let (_, map) = crate::check::compare(&before, &after, &edits);
-    let t = crate::Transition::new(&before, &after, &map);
+    let (_, mapping) = crate::check::compare(&before, &after, &edits);
+    let t = crate::Transition::new(&before, &after, &mapping);
     edits.iter().try_for_each(|e| check(&t, e))
 }

@@ -1,7 +1,7 @@
 //! ABAP-FIX-002: `IS NOT` instead of `NOT … IS` (docs/REWRITES.md).
 
 use super::terms::{Region, Terms};
-use crate::{Change, Edit, Step};
+use crate::{Edit, Item, Step};
 use origami_abap::kinds::{COLON, COMMA, LPAREN, PERIOD, PRAGMA, RPAREN};
 use origami_syntax::TokenIndex;
 use std::collections::BTreeMap;
@@ -26,7 +26,13 @@ pub fn edits(step: &Step) -> Vec<Edit> {
             }
         }
     }
-    found.into_values().collect()
+    // Ranges of one step must not overlap: a `NOT` whose operand holds
+    // another rewritten `NOT` (in `xsdbool( … )`) is left to the next pass.
+    let starts: Vec<usize> = found.keys().copied().collect();
+    found
+        .into_values()
+        .filter(|e| !starts.iter().any(|&s| s > e.range.start && s < e.range.end))
+        .collect()
 }
 
 /// The edit for the `NOT` at `level[k]` (token `n`), if all conditions hold.
@@ -99,12 +105,22 @@ fn anchor(terms: &Terms, region: &Region, level: &[usize], k: usize, n: usize) -
     if terms.has_trailing_comment(n) && terms.has_trailing_comment(before) {
         return None;
     }
-    let at = |i: usize| TokenIndex(i as u32);
+    // N goes without its comments, so it is removed and written anew.
+    let mut with: Vec<Item> = (n + 1..=is)
+        .map(|j| Item::Kept {
+            token: TokenIndex(j as u32),
+            glued: terms.glued(j),
+        })
+        .collect();
+    with.push(Item::New {
+        text: terms.text(n).to_string(),
+        glued: false,
+    });
     Some(Edit {
         rule: ID,
-        anchor: at(n),
-        change: Change::MoveAfter(at(is)),
-        names: vec![at(n), at(is), at(p)],
+        anchor: TokenIndex(n as u32),
+        range: n..is + 1,
+        with,
     })
 }
 
@@ -126,37 +142,37 @@ mod tests {
         case(
             "IF NOT lo_object IS BOUND.\nENDIF.\n",
             "IF lo_object IS NOT BOUND.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS BOUND]"],
+            &["NOT lo_object IS → lo_object IS +NOT"],
         );
         case(
             "IF lv_a = 1 AND NOT lt_items[ 1 ]-id IS INITIAL OR lv_b = 2.\nENDIF.\n",
             "IF lv_a = 1 AND lt_items[ 1 ]-id IS NOT INITIAL OR lv_b = 2.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT lt_items [ 1 ] -id IS → lt_items [ 1 ] -id IS +NOT"],
         );
         case(
             "ASSERT NOT <ls_data> IS ASSIGNED.\n",
             "ASSERT <ls_data> IS NOT ASSIGNED.\n",
-            &["move(NOT after IS) [NOT IS ASSIGNED]"],
+            &["NOT <ls_data> IS → <ls_data> IS +NOT"],
         );
         case(
             "LOOP AT lt_results ASSIGNING <ls_result> WHERE NOT obj_type IS INITIAL.\nENDLOOP.\n",
             "LOOP AT lt_results ASSIGNING <ls_result> WHERE obj_type IS NOT INITIAL.\nENDLOOP.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT obj_type IS → obj_type IS +NOT"],
         );
         case(
             "rv_bool = boolc( NOT lo_x IS INSTANCE OF cl_any ).\n",
             "rv_bool = boolc( lo_x IS NOT INSTANCE OF cl_any ).\n",
-            &["move(NOT after IS) [NOT IS INSTANCE]"],
+            &["NOT lo_x IS → lo_x IS +NOT"],
         );
         case(
             "SELECT * FROM t WHERE NOT f IS NULL INTO TABLE @lt_rows.\n",
             "SELECT * FROM t WHERE f IS NOT NULL INTO TABLE @lt_rows.\n",
-            &["move(NOT after IS) [NOT IS NULL]"],
+            &["NOT f IS → f IS +NOT"],
         );
         case(
             "IF NOT \" still needed?\n   a IS INITIAL.\nENDIF.\n",
             "IF \" still needed?\n   a IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
     }
 
@@ -215,7 +231,7 @@ mod tests {
         case(
             "IF NOT NOT a IS INITIAL.\nENDIF.\n",
             "IF NOT a IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
     }
 
@@ -225,18 +241,15 @@ mod tests {
             "if not a is initial and not b is bound or not c is assigned.\nendif.\n",
             "if a is not initial and b is not bound or c is not assigned.\nendif.\n",
             &[
-                "move(not after is) [not is initial]",
-                "move(not after is) [not is bound]",
-                "move(not after is) [not is assigned]",
+                "not a is → a is +not",
+                "not b is → b is +not",
+                "not c is → c is +not",
             ],
         );
         case(
             "IF NOT p IS SUPPLIED AND NOT p IS REQUESTED.\nENDIF.\n",
             "IF p IS NOT SUPPLIED AND p IS NOT REQUESTED.\nENDIF.\n",
-            &[
-                "move(NOT after IS) [NOT IS SUPPLIED]",
-                "move(NOT after IS) [NOT IS REQUESTED]",
-            ],
+            &["NOT p IS → p IS +NOT", "NOT p IS → p IS +NOT"],
         );
         none("IF NOT a IS INITIAL_.\nENDIF.\n");
         none("IF NOT a IS INSTANCE.\nENDIF.\n");
@@ -248,72 +261,66 @@ mod tests {
         case(
             "IF a = b.\nELSEIF NOT c IS INITIAL.\nENDIF.\n",
             "IF a = b.\nELSEIF c IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT c IS → c IS +NOT"],
         );
         case(
             "WHILE NOT a IS INITIAL.\nENDWHILE.\n",
             "WHILE a IS NOT INITIAL.\nENDWHILE.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
         case(
             "CHECK NOT a IS INITIAL.\n",
             "CHECK a IS NOT INITIAL.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
         // the region of `CHECK:` starts at the colon; a `NOT` right behind
         // that colon is logical, one behind a comma or a later colon is not
         case(
             "CHECK: NOT a IS INITIAL.\n",
             "CHECK: a IS NOT INITIAL.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
         none("CHECK: a = b, NOT c IS INITIAL.\n");
         none("CHECK a AND: NOT b IS INITIAL.\n");
         case(
             "CHECK: a = b AND NOT c IS INITIAL, d = e OR NOT f IS INITIAL.\n",
             "CHECK: a = b AND c IS NOT INITIAL, d = e OR f IS NOT INITIAL.\n",
-            &[
-                "move(NOT after IS) [NOT IS INITIAL]",
-                "move(NOT after IS) [NOT IS INITIAL]",
-            ],
+            &["NOT c IS → c IS +NOT", "NOT f IS → f IS +NOT"],
         );
         case(
             "ASSERT ID z CONDITION NOT a IS INITIAL.\n",
             "ASSERT ID z CONDITION a IS NOT INITIAL.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
         case(
             "WAIT UNTIL NOT a IS INITIAL UP TO 5 SECONDS.\n",
             "WAIT UNTIL a IS NOT INITIAL UP TO 5 SECONDS.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
         case(
             "lv_x = COND #( WHEN NOT a IS INITIAL THEN 1 ELSE 2 ).\n",
             "lv_x = COND #( WHEN a IS NOT INITIAL THEN 1 ELSE 2 ).\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
         case(
             "rv = xsdbool( NOT a IS INITIAL OR NOT b IS INITIAL ).\n",
             "rv = xsdbool( a IS NOT INITIAL OR b IS NOT INITIAL ).\n",
-            &[
-                "move(NOT after IS) [NOT IS INITIAL]",
-                "move(NOT after IS) [NOT IS INITIAL]",
-            ],
+            &["NOT a IS → a IS +NOT", "NOT b IS → b IS +NOT"],
         );
         case(
             "DELETE lt WHERE NOT a IS INITIAL.\n",
             "DELETE lt WHERE a IS NOT INITIAL.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
         case(
             "IF a = 1 AND ( NOT b IS INITIAL OR c = 2 ).\nENDIF.\n",
             "IF a = 1 AND ( b IS NOT INITIAL OR c = 2 ).\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT b IS → b IS +NOT"],
         );
         case(
             "IF a = 1 EQUIV NOT b IS INITIAL.\nENDIF.\n",
             "IF a = 1 EQUIV b IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT b IS → b IS +NOT"],
         );
     }
 
@@ -322,27 +329,27 @@ mod tests {
         case(
             "IF NOT lo->get( 1 )-f IS INITIAL.\nENDIF.\n",
             "IF lo->get( 1 )-f IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT lo -> get ( 1 ) -f IS → lo -> get ( 1 ) -f IS +NOT"],
         );
         case(
             "IF NOT ls_x-y+30(*) IS INITIAL.\nENDIF.\n",
             "IF ls_x-y+30(*) IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT ls_x-y+30 ( * ) IS → ls_x-y+30 ( * ) IS +NOT"],
         );
         case(
             "IF NOT a + b IS INITIAL.\nENDIF.\n",
             "IF a + b IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a + b IS → a + b IS +NOT"],
         );
         case(
             "IF NOT a && b IS INITIAL.\nENDIF.\n",
             "IF a && b IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a && b IS → a && b IS +NOT"],
         );
         case(
             "IF NOT a * ( b + c ) IS INITIAL.\nENDIF.\n",
             "IF a * ( b + c ) IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a * ( b + c ) IS → a * ( b + c ) IS +NOT"],
         );
     }
 
@@ -399,13 +406,13 @@ mod tests {
         case(
             "IF a = 1 AND \" lead\n   NOT b IS INITIAL.\nENDIF.\n",
             "IF a = 1 AND \" lead\n   b IS NOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT b IS → b IS +NOT"],
         );
         // the comments of IS and P stay with them
         case(
             "IF NOT a IS \" is\n   INITIAL.\nENDIF.\n",
             "IF a IS \" is\nNOT INITIAL.\nENDIF.\n",
-            &["move(NOT after IS) [NOT IS INITIAL]"],
+            &["NOT a IS → a IS +NOT"],
         );
         // condition 7: two end-of-line comments cannot meet
         none("IF a = 1 AND \" one\n   NOT \" two\n   b IS INITIAL.\nENDIF.\n");
@@ -417,10 +424,7 @@ mod tests {
         case(
             "IF NOT a IS INITIAL AND NOT b IS NOT INITIAL AND NOT ( c IS INITIAL ) AND NOT d IS BOUND.\nENDIF.\n",
             "IF a IS NOT INITIAL AND NOT b IS NOT INITIAL AND NOT ( c IS INITIAL ) AND d IS NOT BOUND.\nENDIF.\n",
-            &[
-                "move(NOT after IS) [NOT IS INITIAL]",
-                "move(NOT after IS) [NOT IS BOUND]",
-            ],
+            &["NOT a IS → a IS +NOT", "NOT d IS → d IS +NOT"],
         );
     }
 }

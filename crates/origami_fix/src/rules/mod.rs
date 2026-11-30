@@ -2,9 +2,11 @@
 //!
 //! To add a rule: a file `abap_fix_NNN.rs` with
 //! `pub fn edits(step: &Step) -> Vec<Edit>`, its `mod` line below and its
-//! entry in [`RULES`], in ID order. Its check goes into `src/checks/`.
+//! entry in [`RULES`], in ID order, with its minimum release (for example
+//! `Some(Release::new(7, 54))`) or `None`. Its check goes into
+//! `src/checks/`.
 
-use crate::RuleFn;
+use crate::{Release, RuleFn};
 
 mod abap_fix_001;
 mod abap_fix_002;
@@ -15,9 +17,9 @@ mod terms;
 #[cfg(test)]
 mod testing;
 
-/// Every rule by ID, in ID order.
-pub static RULES: &[(&str, RuleFn)] = &[
-    ("ABAP-FIX-001", abap_fix_001::edits),
-    ("ABAP-FIX-002", abap_fix_002::edits),
-    ("ABAP-FIX-003", abap_fix_003::edits),
+/// Every rule by ID, in ID order, with its minimum `abap_release`.
+pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
+    ("ABAP-FIX-001", abap_fix_001::edits, None),
+    ("ABAP-FIX-002", abap_fix_002::edits, None),
+    ("ABAP-FIX-003", abap_fix_003::edits, None),
 ];

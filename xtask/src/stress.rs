@@ -185,7 +185,7 @@ fn check(mutated: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule])
     // The same input through `fix` with every rule: no X001 or X002, and a
     // second run over the output is stable (F.8).
     if o.problem.is_none() && r.language == Some(Language::Abap) {
-        let f = fix(mutated, hint, opts, rules);
+        let f = fix(mutated, hint, opts, rules, crate::fix_oracle::RELEASE);
         if let Some(d) = f
             .result
             .diagnostics
@@ -196,7 +196,7 @@ fn check(mutated: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule])
         } else if let Some(out) = &f.result.output {
             o.fixed = !f.rewrites.is_empty();
             o.discarded = f.result.has(Code::W005);
-            let again = fix(out, hint, opts, rules);
+            let again = fix(out, hint, opts, rules, crate::fix_oracle::RELEASE);
             if again.result.output.as_deref() != Some(&out[..]) || !again.rewrites.is_empty() {
                 o.problem = Some("fix: not idempotent".into());
             }

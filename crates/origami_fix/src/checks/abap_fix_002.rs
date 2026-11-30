@@ -2,9 +2,9 @@
 
 use super::terms::{
     ASSIGNMENT, COMPARISON, ENDERS, LOGICAL, OPENERS, Statement, fail, free, glued,
-    has_trailing_comment, kind, names_exactly, text,
+    has_trailing_comment, kind, text,
 };
-use crate::{Change, Edit, Transition, Violation};
+use crate::{Edit, Item, Transition, Violation};
 use origami_abap::kinds::{COLON, COMMA, LPAREN, PERIOD, PRAGMA};
 use origami_syntax::TokenIndex;
 
@@ -108,46 +108,26 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
         ));
     }
 
-    // The report: move N behind IS, name N, IS and P.
-    if edit.change != Change::MoveAfter(TokenIndex(is as u32)) {
+    // The report: `NOT X IS` becomes `X IS NOT`. X and `IS` are kept with
+    // their `glued` flags (the first token of X and `IS` are unglued, by
+    // conditions 1 and 3); N goes without its comments, so it is written
+    // anew, unglued and with its text. P is outside the range and does not
+    // change.
+    let mut after: Vec<Item> = (n + 1..=is)
+        .map(|j| Item::Kept {
+            token: TokenIndex(j as u32),
+            glued: glued(step, j),
+        })
+        .collect();
+    after.push(Item::New {
+        text: text(step, n).to_string(),
+        glued: false,
+    });
+    if edit.range != (n..is + 1) || edit.with != after {
         return Err(fail(format!(
-            "`NOT` must move behind `IS`, the edit reports {:?}",
-            edit.change
+            "`NOT X IS` must become `X IS NOT`, the edit replaces {:?} by {:?}",
+            edit.range, edit.with
         )));
-    }
-    if !names_exactly(edit, &[n, is, pred]) {
-        return Err(fail(
-            "the edit must name `NOT`, `IS` and the predicate, and no other token",
-        ));
-    }
-
-    // The output: `IS NOT P`, each with its text and kind, unglued, and the
-    // operand's first token unglued.
-    let at = |i: usize| {
-        t.after_index(TokenIndex(i as u32))
-            .ok_or_else(|| fail(format!("`{}` is missing from the output", text(step, i))))
-    };
-    let (out_is, out_not, out_pred, out_x) = (at(is)?, at(n)?, at(pred)?, at(n + 1)?);
-    if out_not.0 != out_is.0 + 1 || out_pred.0 != out_not.0 + 1 {
-        return Err(fail("the output does not read `IS NOT P`"));
-    }
-    for (i, o) in [(n, out_not), (is, out_is), (pred, out_pred)] {
-        let (a, b) = (&step.tokens()[i], t.after.token(o));
-        if a.kind != b.kind || text(step, i) != t.after.token_text(o) {
-            return Err(fail(format!(
-                "`{}` became `{}`",
-                text(step, i),
-                t.after.token_text(o)
-            )));
-        }
-    }
-    if [out_not, out_is, out_pred, out_x]
-        .iter()
-        .any(|&o| t.after.token(o).glued)
-    {
-        return Err(fail(
-            "`NOT`, the operand's first token, `IS` or the predicate is glued in the output",
-        ));
     }
     Ok(())
 }
@@ -155,26 +135,30 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
 #[cfg(test)]
 mod tests {
     use super::super::terms::check_directly;
-    use crate::{Change, Edit};
+    use crate::{Edit, Item};
     use origami_syntax::TokenIndex;
 
-    /// Moves the first `NOT` behind the first `IS`. The generic checks
-    /// reject both inputs first (F.2, F.4), so the pipeline never asks the
-    /// check; asked directly, it must reject them too.
+    /// Moves the first `NOT` behind the first `IS`. For the second input
+    /// the generic checks reject the edit first (F.4), so the pipeline
+    /// never asks the check; asked directly, it must reject it too.
     fn not_is(src: &str) -> String {
         let edits = |step: &crate::Step| {
             let find = |w: &str| {
-                (0..step.tokens().len() as u32)
-                    .map(TokenIndex)
-                    .find(|&i| step.token_text(i) == w)
+                (0..step.tokens().len())
+                    .find(|&i| step.token_text(TokenIndex(i as u32)) == w)
                     .unwrap()
             };
             let (n, is) = (find("NOT"), find("IS"));
+            let mut with: Vec<Item> = (n + 1..=is).map(|j| Item::keep(step, j)).collect();
+            with.push(Item::New {
+                text: "NOT".into(),
+                glued: false,
+            });
             vec![Edit {
                 rule: "ABAP-FIX-002",
-                anchor: n,
-                change: Change::MoveAfter(is),
-                names: vec![n, is, TokenIndex(is.0 + 1)],
+                anchor: TokenIndex(n as u32),
+                range: n..is + 1,
+                with,
             }]
         };
         check_directly(src, edits, super::check)

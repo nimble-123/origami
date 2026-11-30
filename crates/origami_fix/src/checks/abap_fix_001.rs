@@ -1,9 +1,9 @@
 //! ABAP-FIX-001: comparison operators as symbols.
 
 use super::terms::{
-    Statement, fail, free, glued, kind, names_exactly, neighbours, operand_end, operand_start, text,
+    Statement, fail, free, glued, kind, neighbours, operand_end, operand_start, text,
 };
-use crate::{Change, Edit, Transition, Violation};
+use crate::{Edit, Item, Transition, Violation};
 
 /// The table of "After": each operator word and its symbol.
 const AFTER: &[(&str, &str)] = &[
@@ -66,27 +66,24 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
         )));
     }
 
-    // The report: replace the anchor with the table's symbol, name it only.
-    if edit.change != Change::Replace(symbol.to_string()) {
+    // The report: the anchor alone, replaced by a new token with the table's
+    // symbol and the anchor's `glued` flag.
+    let after = [Item::New {
+        text: symbol.to_string(),
+        glued: glued(step, a),
+    }];
+    if edit.range != (a..a + 1) || edit.with != after {
         return Err(fail(format!(
-            "`{word}` must be replaced by `{symbol}`, the edit reports {:?}",
-            edit.change
+            "`{word}` alone must be replaced by `{symbol}`, the edit replaces {:?} by {:?}",
+            edit.range, edit.with
         )));
     }
-    if !names_exactly(edit, &[a]) {
-        return Err(fail(format!("the edit must name `{word}` only")));
-    }
-
-    // The output: one word with the symbol, glued as before.
-    let b = t
-        .after_index(edit.anchor)
-        .ok_or_else(|| fail(format!("`{word}` is missing from the output")))?;
-    let out = t.after.token(b);
-    if out.kind != kind(step, a) || out.glued != glued(step, a) || t.after.token_text(b) != symbol {
-        return Err(fail(format!(
-            "`{word}` became `{}`, not the word `{symbol}` with its `glued` flag",
-            t.after.token_text(b)
-        )));
+    // The output (the generic checks put the symbol there): a word.
+    let out = t
+        .output(edit)
+        .ok_or_else(|| fail("the edit is missing from the output"))?;
+    if t.after.tokens()[out.start].kind != kind(step, a) {
+        return Err(fail(format!("`{symbol}` is no word in the output")));
     }
     Ok(())
 }

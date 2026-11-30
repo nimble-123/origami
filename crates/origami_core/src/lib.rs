@@ -13,7 +13,7 @@ pub use explain::{Explained, RULE_PHRASES};
 #[cfg(feature = "fault-injection")]
 pub use options::Fault;
 pub use options::Options;
-pub use origami_fix::Rule as FixRule;
+pub use origami_fix::{Release as AbapRelease, Rule as FixRule};
 pub use origami_syntax::{
     BreakCause, Case, Code, Edition, Language, Note, Position, RuleId, Scope, Severity, Stats,
     Style,
@@ -54,14 +54,21 @@ pub fn format_lines(
         .unwrap_or_else(|d| error_result(None, &d, ""))
 }
 
-/// Rewrites one source with `rules` (docs/REWRITES.md) and formats the
-/// result with [`format`]. Only ABAP is rewritten; for every other language,
-/// and for input `format` does not get to format (an error, more than
-/// [`MAX_INPUT_LEN`] bytes), the result is `format`'s, and so it is when no
-/// rule changes anything, in particular with no rules. Never panics: a
-/// panic inside becomes X002.
-pub fn fix(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Fixed {
-    guarded(|| fix_inner(input, hint, opts, rules, false).0).unwrap_or_else(fix_failed)
+/// Rewrites one source with `rules` (docs/REWRITES.md) at `release`, the
+/// configured `abap_release`, and formats the result with [`format`]. A
+/// rule whose minimum release `release` does not reach does not run. Only
+/// ABAP is rewritten; for every other language, and for input `format` does
+/// not get to format (an error, more than [`MAX_INPUT_LEN`] bytes), the
+/// result is `format`'s, and so it is when no rule changes anything, in
+/// particular with no rules. Never panics: a panic inside becomes X002.
+pub fn fix(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: &[FixRule],
+    release: Option<AbapRelease>,
+) -> Fixed {
+    guarded(|| fix_inner(input, hint, opts, (rules, release), false).0).unwrap_or_else(fix_failed)
 }
 
 /// Like [`fix`], and explains the line breaks the formatter introduced, as
@@ -77,8 +84,9 @@ pub fn fix_explained(
     hint: &LanguageHint,
     opts: &Options,
     rules: &[FixRule],
+    release: Option<AbapRelease>,
 ) -> (Fixed, Vec<Note>) {
-    guarded(|| fix_inner(input, hint, opts, rules, true))
+    guarded(|| fix_inner(input, hint, opts, (rules, release), true))
         .unwrap_or_else(|d| (fix_failed(d), Vec::new()))
 }
 
@@ -108,7 +116,7 @@ fn fix_inner(
     input: &[u8],
     hint: &LanguageHint,
     opts: &Options,
-    rules: &[FixRule],
+    (rules, release): (&[FixRule], Option<AbapRelease>),
     explain: bool,
 ) -> (Fixed, Vec<Note>) {
     let formatted = |(result, notes)| {
@@ -125,7 +133,7 @@ fn fix_inner(
         Ok(src) if detect::detect(&src, hint) == Ok(Language::Abap) => src,
         _ => return formatted(format_noted(input, hint, opts, explain)),
     };
-    let rewritten = origami_fix::rewrite(src.text(), rules);
+    let rewritten = origami_fix::rewrite(src.text(), rules, release);
     let index = LineIndex::new(src.text());
     let warnings = rewritten
         .diagnostics
