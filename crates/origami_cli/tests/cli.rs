@@ -1693,3 +1693,320 @@ fn mcp_changed_rejects_a_revision_that_looks_like_an_option() {
     assert_eq!(replies[0]["result"]["isError"], true, "{}", replies[0]);
     assert!(!victim.exists(), "git wrote {}", victim.display());
 }
+
+// ---- origami fix ------------------------------------------------------------
+
+const UNFORMATTED: &str = "lv_a = 1. lv_b   =   2.\n";
+
+/// Runs `origami [fix] --stdin-filepath z.prog.abap …` and returns exit code,
+/// stdout and stderr.
+fn stdin_run(fix: bool, extra: &[&str], stdin: &str) -> (Option<i32>, String, String) {
+    let mut c = origami();
+    if fix {
+        c.arg("fix");
+    }
+    let out = c
+        .args(["--stdin-filepath", "z.prog.abap"])
+        .args(extra)
+        .write_stdin(stdin)
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+/// `origami fix --diagnostics json` on a formatted file with this config:
+/// the exit code and the document.
+fn fix_diagnostics(d: &Path, config: &str, args: &[&str]) -> (Option<i32>, serde_json::Value) {
+    write(d, "origami.toml", config);
+    write(d, "z.prog.abap", "lv_a = 1.\n");
+    let out = origami()
+        .current_dir(d)
+        .arg("fix")
+        .args(["--diagnostics", "json"])
+        .args(args)
+        .output()
+        .unwrap();
+    let doc = json_of(&out.stderr);
+    validate(&doc);
+    (out.status.code(), doc)
+}
+
+#[test]
+fn fix_is_the_subcommand_only_as_the_first_argument() {
+    let d = dir();
+    // `origami fix --lines` is rejected; in `origami --lines 1:1 fix`, `fix`
+    // is a path, which is no file.
+    let out = origami()
+        .current_dir(d.path())
+        .args(["fix", "--lines", "1:1", "--no-config", "--stdin"])
+        .write_stdin("x.\n")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("does not support --lines"), "{err}");
+    let out = origami()
+        .current_dir(d.path())
+        .args(["--lines", "1:1", "fix"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("exactly one file"), "{err}");
+}
+
+#[test]
+fn a_directory_named_fix_is_written_with_a_dot_slash() {
+    let d = dir();
+    write(d.path(), "fix/z.prog.abap", UNFORMATTED);
+    // As a path, `fix` is a directory, as it always was: after the options
+    // or after `--`, and written `./fix` anywhere.
+    for args in [
+        &["--check", "./fix"][..],
+        &["./fix", "--check"],
+        &["--check", "fix"],
+        &["--check", "--", "fix"],
+    ] {
+        let out = origami()
+            .current_dir(d.path())
+            .args(["--no-config", "--diagnostics", "json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let doc = json_of(&out.stderr);
+        assert_eq!(doc["files"][0]["path"], "fix/z.prog.abap", "{args:?}");
+    }
+    // As the first argument it is the subcommand, which walks the working
+    // directory when it has no path.
+    let out = origami()
+        .current_dir(d.path())
+        .args(["fix", "--no-config", "--check", "--diagnostics", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(json_of(&out.stderr)["files"][0]["path"], "fix/z.prog.abap");
+    let out = origami()
+        .current_dir(d.path())
+        .args(["fix", "./fix", "--no-config", "--check"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+}
+
+#[test]
+fn fix_is_not_listed_in_the_help() {
+    let out = origami().arg("--help").output().unwrap();
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(!help.contains("origami fix"), "{help}");
+    assert!(!help.contains("Commands:"), "{help}");
+}
+
+#[test]
+fn fix_rejects_lines_and_changed() {
+    let d = dir();
+    write(d.path(), "z.prog.abap", UNFORMATTED);
+    for flag in [&["--lines", "1:1"][..], &["--changed"][..]] {
+        let out = origami()
+            .current_dir(d.path())
+            .arg("fix")
+            .args(["--no-config", "--diagnostics", "json", "z.prog.abap"])
+            .args(flag)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3), "{flag:?}");
+        let doc = json_of(&out.stderr);
+        validate(&doc);
+        let d0 = &doc["files"][0]["diagnostics"][0];
+        assert_eq!(d0["code"], "E021", "{flag:?}");
+        let msg = d0["message"].as_str().unwrap();
+        assert!(msg.contains(flag[0]), "{flag:?}: {msg}");
+    }
+    // The same in stdin mode; the plain command still takes `--lines`.
+    let (code, _, _) = stdin_run(true, &["--changed"], UNFORMATTED);
+    assert_eq!(code, Some(3));
+    let (code, _, _) = stdin_run(false, &["--lines", "1:1"], UNFORMATTED);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        UNFORMATTED
+    );
+}
+
+#[test]
+fn fix_without_rules_formats_like_the_plain_command() {
+    // No config, and a config with an empty list.
+    for config in [None, Some("[fix]\nrules = []\n")] {
+        let d = dir();
+        if let Some(c) = config {
+            write(d.path(), "origami.toml", c);
+        }
+        write(d.path(), "a/z.prog.abap", UNFORMATTED);
+        let run = |fix: bool, args: &[&str], stdin: Option<&str>| {
+            let mut c = origami();
+            c.current_dir(d.path());
+            if fix {
+                c.arg("fix");
+            }
+            c.args(args);
+            if let Some(s) = stdin {
+                c.write_stdin(s);
+            }
+            let out = c.output().unwrap();
+            // The only difference: a hint names the command to run.
+            let err = String::from_utf8(out.stderr)
+                .unwrap()
+                .replace("`origami fix", "`origami");
+            (out.status.code(), out.stdout, err)
+        };
+        for extra in [&[][..], &["--check"], &["--review"], &["--strict"]] {
+            let args: Vec<&str> = ["--stdin-filepath", "z.prog.abap"]
+                .into_iter()
+                .chain(extra.iter().copied())
+                .collect();
+            let (fixed, plain) = (
+                run(true, &args, Some(UNFORMATTED)),
+                run(false, &args, Some(UNFORMATTED)),
+            );
+            assert_eq!(fixed, plain, "{config:?} {extra:?}");
+        }
+        // Path mode, `--check --diff` and `--review`.
+        for extra in [&["--check", "--diff", "a"][..], &["--review", "a"]] {
+            let (fixed, plain) = (run(true, extra, None), run(false, extra, None));
+            assert_eq!(fixed.0, Some(1), "{config:?} {extra:?}");
+            assert_eq!(fixed, plain, "{config:?} {extra:?}");
+        }
+        run(true, &["a"], None);
+        assert_eq!(
+            fs::read_to_string(d.path().join("a/z.prog.abap")).unwrap(),
+            "lv_a = 1.\nlv_b = 2.\n"
+        );
+    }
+}
+
+#[test]
+fn fix_with_an_unknown_rule_is_e020() {
+    let d = dir();
+    let (code, doc) = fix_diagnostics(
+        d.path(),
+        "[fix]\nrules = [\"ABAP-FIX-999\"]\n",
+        &["z.prog.abap"],
+    );
+    assert_eq!(code, Some(3));
+    let f = &doc["files"][0];
+    assert!(f["path"].as_str().unwrap().ends_with("origami.toml"), "{f}");
+    assert_eq!(f["diagnostics"][0]["code"], "E020");
+    let msg = f["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(msg.contains("`ABAP-FIX-999`"), "{msg}");
+    assert!(msg.contains("fix.rules"), "{msg}");
+    // Also in stdin mode, where nothing is written.
+    let out = origami()
+        .current_dir(d.path())
+        .args(["fix", "--stdin-filepath", "z.prog.abap"])
+        .write_stdin("lv_a = 1.\n")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn fix_rules_of_the_wrong_type_are_e020() {
+    for (config, what) in [
+        ("[fix]\nrules = \"ABAP-FIX-001\"\n", "fix.rules"),
+        ("[fix]\nrules = [1]\n", "fix.rules"),
+        ("[fix]\nrules = [\"ABAP-FIX-001\", 2]\n", "fix.rules"),
+        ("fix = 3\n", "fix"),
+    ] {
+        let d = dir();
+        let (code, doc) = fix_diagnostics(d.path(), config, &["z.prog.abap"]);
+        assert_eq!(code, Some(3), "{config}");
+        let d0 = &doc["files"][0]["diagnostics"][0];
+        assert_eq!(d0["code"], "E020", "{config}");
+        let msg = d0["message"].as_str().unwrap();
+        assert!(msg.contains(what), "{config}: {msg}");
+        assert!(
+            msg.contains("list of strings") || msg.contains("a table"),
+            "{msg}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_key_in_the_fix_section_is_w101_for_fix_only() {
+    let d = dir();
+    let (code, doc) = fix_diagnostics(
+        d.path(),
+        "[fix]\nrules = []\ncolour = \"blue\"\n",
+        &["z.prog.abap"],
+    );
+    assert_eq!(code, Some(0));
+    let ds = &doc["files"][0]["diagnostics"];
+    assert_eq!(ds[0]["code"], "W101");
+    assert!(
+        ds[0]["message"].as_str().unwrap().contains("`fix.colour`"),
+        "{ds}"
+    );
+    origami()
+        .current_dir(d.path())
+        .args(["fix", "--strict", "z.prog.abap"])
+        .assert()
+        .code(5);
+    // The plain command does not read the section.
+    origami()
+        .current_dir(d.path())
+        .args(["--strict", "z.prog.abap"])
+        .assert()
+        .code(0)
+        .stderr("");
+}
+
+#[test]
+fn the_plain_command_ignores_the_fix_section() {
+    for config in [
+        "[fix]\nrules = []\n",
+        "[fix]\nrules = [\"ABAP-FIX-001\", \"ABAP-FIX-001\"]\n",
+        "[fix]\nrules = [\"NOT-A-RULE\"]\ncolour = 1\n",
+        "fix = 3\n",
+    ] {
+        let d = dir();
+        write(d.path(), "origami.toml", config);
+        write(d.path(), "z.prog.abap", "lv_a = 1.\n");
+        origami()
+            .current_dir(d.path())
+            .args(["--strict", "z.prog.abap"])
+            .assert()
+            .code(0)
+            .stderr("");
+        let out = origami()
+            .current_dir(d.path())
+            .args(["--strict", "--stdin-filepath", "z.prog.abap"])
+            .write_stdin("lv_a = 1.\n")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{config}");
+        assert!(out.stderr.is_empty(), "{config}");
+    }
+}
+
+// TODO(fix rules): once the first rules are on main, add:
+// - `--review` with a rewriting rule: one note per rewrite, text from the
+//   table (`ABAP-FIX-001: comparison operator replaced`), anchored below the
+//   rewritten output line; a rule missing from the table shows its bare ID;
+//   several rewrites in one line and in several lines; the header counts
+//   them; the break notes of a file with rewrites (the core cannot explain a
+//   rewritten source yet, see `fix_with_view`).
+// - W005 in the human, agent, json and sarif formats, with `--strict` (exit
+//   5), the agent hint, and the rest of the file keeping its rewrites.
+// - `--check`, `--diff` and `--write` with a rewriting rule: exit codes, the
+//   diff, the written file, stdin mode; `--check` of a file that the rules
+//   change but the formatter does not.
+// - the agent NEXT line and the human hint name `origami fix`.
+// - `fix.rules` with a duplicated ID runs the rule once; the order of the
+//   list does not matter; an ID from the registry is accepted; the message
+//   of an unknown ID lists the known ones.
+// - idempotence: a second `origami fix --check` exits 0.

@@ -13,16 +13,35 @@
 //!  43 44 │   ENDMETHOD.
 //! ```
 //!
+//! `origami fix` adds a note below the line of each rewrite, `ABAP-FIX-001:
+//! comparison operator replaced`.
+//!
 //! Without colors, changed characters are marked `[-…-]` (removed) and
 //! `{+…+}` (added). Control characters from the source are escaped.
 
 use super::escape_controls;
-use origami_core::Explained;
+use origami_core::{Explained, Rewrite};
 use similar::{ChangeTag, DiffTag, TextDiff};
 use std::collections::BTreeMap;
 
 /// Lines of context around each change.
 const CONTEXT: usize = 2;
+
+/// What each rewrite rule says in a note; a rule that is not here is shown by
+/// its ID alone.
+const REWRITE_NOTES: &[(&str, &str)] = &[
+    ("ABAP-FIX-001", "comparison operator replaced"),
+    ("ABAP-FIX-002", "NOT moved behind IS"),
+    ("ABAP-FIX-003", "colon of a chain of one removed"),
+];
+
+/// The note of one rewrite.
+fn rewrite_note(rule: &str) -> String {
+    match REWRITE_NOTES.iter().find(|(id, _)| *id == rule) {
+        Some((id, text)) => format!("{id}: {text}"),
+        None => rule.to_string(),
+    }
+}
 
 struct Paint {
     on: bool,
@@ -42,8 +61,15 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// The view for one file, or an empty string if nothing changes.
-pub fn render(path: &str, input: &[u8], e: &Explained, color: bool) -> String {
+/// The view for one file, or an empty string if nothing changes. `rewrites`
+/// are those of `origami fix`; their positions are lines of the output.
+pub fn render(
+    path: &str,
+    input: &[u8],
+    e: &Explained,
+    rewrites: &[Rewrite],
+    color: bool,
+) -> String {
     if !e.result.changed || e.output_text == e.input_text {
         return String::new();
     }
@@ -62,16 +88,27 @@ pub fn render(path: &str, input: &[u8], e: &Explained, color: bool) -> String {
         .collect();
     let mut anchored: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
     let mut loose = Vec::new();
-    for n in &e.notes {
-        let (start, end) = (*n.lines.start() as usize, *n.lines.end() as usize);
+    let rewrite_texts: Vec<String> = rewrites.iter().map(|r| rewrite_note(r.rule)).collect();
+    let notes = e.notes.iter().map(|n| {
+        (
+            *n.lines.start() as usize,
+            *n.lines.end() as usize,
+            n.text.as_str(),
+        )
+    });
+    let rewrite_notes = rewrites.iter().zip(&rewrite_texts).map(|(r, text)| {
+        let line = r.at.line as usize;
+        (line, line, text.as_str())
+    });
+    for (start, end, text) in notes.chain(rewrite_notes) {
         // `added` is ascending: binary search, not a scan per note.
         let anchor = added[..added.partition_point(|&l| l <= end)]
             .last()
             .filter(|&&l| l >= start)
             .or_else(|| added.get(added.partition_point(|&l| l < start)));
         match anchor {
-            Some(&l) => anchored.entry(l).or_default().push(&n.text),
-            None => loose.push(n.text.as_str()),
+            Some(&l) => anchored.entry(l).or_default().push(text),
+            None => loose.push(text),
         }
     }
 
@@ -100,7 +137,7 @@ pub fn render(path: &str, input: &[u8], e: &Explained, color: bool) -> String {
     }
     let mut header = vec![
         plural(groups.len(), "change", "changes"),
-        plural(e.notes.len(), "note", "notes"),
+        plural(e.notes.len() + rewrites.len(), "note", "notes"),
     ];
     header.extend(flags);
     let mut out = format!(
@@ -171,4 +208,64 @@ pub fn render(path: &str, input: &[u8], e: &Explained, color: bool) -> String {
     }
     out.push('\n');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use origami_core::{FormatResult, Position, Stats, Status};
+
+    #[test]
+    fn a_rewrite_note_has_the_text_of_its_rule_or_the_bare_id() {
+        assert_eq!(
+            rewrite_note("ABAP-FIX-001"),
+            "ABAP-FIX-001: comparison operator replaced"
+        );
+        assert_eq!(rewrite_note("ABAP-FIX-999"), "ABAP-FIX-999");
+    }
+
+    #[test]
+    fn rewrites_get_a_note_below_their_output_line() {
+        let (before, after) = ("IF a EQ b.\n", "IF a = b.\n");
+        let e = Explained {
+            result: FormatResult {
+                output: Some(after.as_bytes().to_vec()),
+                changed: true,
+                language: None,
+                status: Status::Formatted,
+                diagnostics: Vec::new(),
+                stats: Stats::default(),
+            },
+            notes: Vec::new(),
+            input_text: before.into(),
+            output_text: after.into(),
+        };
+        let at = Position {
+            line: 1,
+            column: 6,
+            offset: 5,
+        };
+        let rewrites = [
+            Rewrite {
+                rule: "ABAP-FIX-001",
+                at,
+            },
+            Rewrite {
+                rule: "ABAP-FIX-999",
+                at,
+            },
+        ];
+        let view = render("z.prog.abap", before.as_bytes(), &e, &rewrites, false);
+        assert!(
+            view.starts_with("z.prog.abap  (1 change, 2 notes)\n"),
+            "{view}"
+        );
+        let notes: Vec<&str> = view.lines().filter(|l| l.contains('↳')).collect();
+        assert_eq!(notes.len(), 2, "{view}");
+        assert!(notes[0].ends_with("↳ ABAP-FIX-001: comparison operator replaced"));
+        assert!(notes[1].ends_with("↳ ABAP-FIX-999"));
+        let added = view.lines().position(|l| l.contains("│+")).unwrap();
+        let first = view.lines().position(|l| l.contains('↳')).unwrap();
+        assert_eq!(first, added + 1, "{view}");
+    }
 }

@@ -11,12 +11,12 @@ mod run;
 mod walk;
 
 use args::DiagFormat;
+use clap::ValueEnum;
 use clap::error::ErrorKind;
-use clap::{Parser, ValueEnum};
 
 fn main() {
     panic::install_hook();
-    let args = match args::Args::try_parse() {
+    let args = match args::Args::try_parse_cli() {
         Ok(a) => a,
         Err(e) => {
             if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {

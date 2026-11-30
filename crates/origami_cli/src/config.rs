@@ -1,8 +1,8 @@
 //! Config discovery and merging: defaults, then `origami.toml`, then flags.
 
 use crate::args::{Args, CaseArg, StyleArg};
-use origami_core::{Case, Code, Edition, Options, Position, Style};
-use std::collections::HashMap;
+use origami_core::{Case, Code, Edition, FixRule, Options, Position, Style};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -17,6 +17,9 @@ pub struct FileConfig {
     pub preview: Option<bool>,
     pub style: Option<String>,
     pub keyword_case: Option<String>,
+    /// `fix.rules`: rule IDs, each once, in ID order. Read only for
+    /// `origami fix`.
+    pub fix_rules: Vec<String>,
     pub unknown_keys: Vec<String>,
 }
 
@@ -32,7 +35,11 @@ pub struct ConfigIssue {
     pub source: Option<String>,
 }
 
-pub fn parse(text: &str, path: &Path) -> Result<FileConfig, ConfigIssue> {
+/// Reads a config file. The `[fix]` section is read, checked and its unknown
+/// keys reported only when `fix` is set (`origami fix`); the plain command
+/// skips it whole, so a section it does not use is neither an error nor a
+/// warning.
+pub fn parse(text: &str, path: &Path, fix: bool) -> Result<FileConfig, ConfigIssue> {
     let issue = |m: String| ConfigIssue {
         code: Code::E020,
         path: path.to_path_buf(),
@@ -78,10 +85,60 @@ pub fn parse(text: &str, path: &Path) -> Result<FileConfig, ConfigIssue> {
                     }
                 }
             }
+            "fix" if !fix => {}
+            "fix" => {
+                let t = v.as_table().ok_or_else(|| wrong("a table"))?;
+                for (fk, fv) in t {
+                    if fk == "rules" {
+                        c.fix_rules = fix_rules(fv).map_err(issue)?;
+                    } else {
+                        c.unknown_keys.push(format!("fix.{fk}"));
+                    }
+                }
+            }
             _ => c.unknown_keys.push(k.clone()),
         }
     }
     Ok(c)
+}
+
+/// The IDs of `fix.rules`, each once and in ID order, which is the order
+/// the rules run in.
+fn fix_rules(v: &toml::Value) -> Result<Vec<String>, String> {
+    let ids = v
+        .as_array()
+        .and_then(|a| {
+            a.iter()
+                .map(toml::Value::as_str)
+                .collect::<Option<Vec<_>>>()
+        })
+        .ok_or("`fix.rules` must be a list of strings")?;
+    let mut set = BTreeSet::new();
+    for id in ids {
+        if origami_fix::rule(id).is_none() {
+            let known: Vec<&str> = origami_fix::rule_ids().collect();
+            return Err(if known.is_empty() {
+                format!("Unknown rule `{id}` in `fix.rules`; this version has no rules")
+            } else {
+                format!(
+                    "Unknown rule `{id}` in `fix.rules`; known rules: {}",
+                    known.join(", ")
+                )
+            });
+        }
+        set.insert(id.to_string());
+    }
+    Ok(set.into_iter().collect())
+}
+
+impl FileConfig {
+    /// The rules of `fix.rules`, in ID order.
+    pub fn rules(&self) -> Vec<FixRule> {
+        self.fix_rules
+            .iter()
+            .filter_map(|id| origami_fix::rule(id))
+            .collect()
+    }
 }
 
 /// Checks `required_version` against this binary.
