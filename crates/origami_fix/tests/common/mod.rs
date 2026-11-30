@@ -80,6 +80,15 @@ pub fn rejected(r: &Rewritten, id: &str) {
     rejected_by(r, id, "F.3");
 }
 
+/// Rejected by F.3 for the reason `what` (`"Pattern 7"`): for the
+/// conditions that read other statements, where a wrong reason would
+/// hide a wrong check.
+pub fn rejected_for(r: &Rewritten, id: &str, what: &str) {
+    rejected(r, id);
+    let message = &r.diagnostics[0].message;
+    assert!(message.contains(what), "not for {what}: {message}");
+}
+
 /// The `nth` token (from 0) whose text is `text`, letter case included.
 pub fn find(step: &Step, text: &str, nth: usize) -> usize {
     (0..step.tokens().len())

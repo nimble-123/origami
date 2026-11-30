@@ -101,7 +101,7 @@ pub(super) fn free(step: &Step, i: usize, set: &[&str]) -> bool {
     word_in(step, i, set) && !name_word(step, i)
 }
 
-fn reserved(step: &Step, i: usize) -> bool {
+pub(super) fn reserved(step: &Step, i: usize) -> bool {
     [COMPARISON, ASSIGNMENT, ARITHMETIC, LOGICAL, OPENERS, ENDERS]
         .iter()
         .any(|set| free(step, i, set))
@@ -188,6 +188,25 @@ pub(super) fn data_object(step: &Step, i: usize) -> Option<usize> {
         }
     }
     Some(k)
+}
+
+/// An inline declaration at `i`: the `WORD` `DATA` or `FINAL`, a glued
+/// `(`, a glued `WORD` and a glued `)`.
+pub(super) fn inline_declaration(step: &Step, i: usize) -> bool {
+    let t = step.tokens();
+    let at = |k: usize, want: u16| t.get(i + k).is_some_and(|x| x.kind == want && x.glued);
+    word_in(step, i, &["DATA", "FINAL"]) && at(1, LPAREN) && at(2, WORD) && at(3, RPAREN)
+}
+
+/// The first token of the tail of the statement whose period is
+/// `period`: the pragmas directly in front of the period (the period
+/// itself when there are none).
+pub(super) fn tail(step: &Step, period: usize) -> usize {
+    let mut k = period;
+    while k > 0 && kind(step, k - 1) == PRAGMA {
+        k -= 1;
+    }
+    k
 }
 
 /// Whether the head `i` of a data object is a name: a `WORD` whose text
@@ -445,7 +464,19 @@ pub(super) fn check_directly(
     edits: impl Fn(&Step) -> Vec<crate::Edit>,
     check: crate::CheckFn,
 ) -> Result<(), Violation> {
-    let before = Step::new(src.to_string()).unwrap();
+    check_directly_at(src, None, edits, check)
+}
+
+/// As [`check_directly`], with `abap_release` set to `release`.
+#[cfg(test)]
+pub(super) fn check_directly_at(
+    src: &str,
+    release: Option<crate::Release>,
+    edits: impl Fn(&Step) -> Vec<crate::Edit>,
+    check: crate::CheckFn,
+) -> Result<(), Violation> {
+    let mut before = Step::new(src.to_string()).unwrap();
+    before.release = release;
     let edits = edits(&before);
     let after = Step::new(crate::apply::apply(&before, &edits)).unwrap();
     let (_, mapping) = crate::check::compare(&before, &after, &edits);
