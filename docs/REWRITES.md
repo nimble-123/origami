@@ -2131,8 +2131,8 @@ hold:
 5. None of C, `OBJECT`, K and E has a trailing comment.
 6. The statement lies in a procedure, and O is a local variable for it
    (section "Terms").
-7. The statement lies in no loop and in no block opened by `TRY` that lies
-   inside that procedure.
+7. The statement lies in no loop and in no block opened by `TRY`: no
+   block that encloses it is one of these, at any nesting depth.
 8. No `WORD` of the statement after O, and no `WORD` of the statements
    between the procedure's opener and the statement except the first token
    of the chain element that declares O, has O's variable name. No
@@ -2682,8 +2682,8 @@ these hold:
 6. If X is a name: no `WORD` in B in front of R has X's variable name,
    except a `WORD` directly followed by a free `WORD` `=` (a formal
    parameter).
-7. The statement lies in a procedure and in no `TRY` block that lies in
-   that procedure. X is an inline declaration or a local variable (section
+7. The statement lies in a procedure and in no block opened by `TRY`, at
+   any nesting depth. X is an inline declaration or a local variable (section
    "Terms").
 8. No `PRAGMA` stands from R to the end of X, and no comment is attached to
    R, r, the `=` after r or a token of X.
@@ -3027,21 +3027,28 @@ the file.
    `BEGIN OF` or `END OF`.
 2. After the `PRAGMA` tokens it may start with, its first token is a name
    N (section "Terms", "Data object"). N is either followed by a glued `(`,
-   a glued `WORD` L, the length, and a glued `)`, or by the period or a
-   token that is not glued.
+   a glued `WORD` L, the length, and a glued `)`, or by the period, a
+   `COMMA` or a token that is not glued.
 3. At depth 0 the element contains no free `WORD` `LIKE` or `OCCURS`.
 4. L, if there is one, has no leading zero: its text is not two or more
    characters long with `0` as the first (`03` and `005` have one, `0` and
    `30` have none).
 5. Its tokens after N and the length (the rest) begin with one of the forms
    of the table below. t is a free `WORD` `c`, `n`, `x` or `p` (any letter
-   case) whose next token is the period or not glued; "TYPE t" means the
+   case) whose next token is the period, a `COMMA` or not glued; "TYPE t" means the
    free `WORD` `TYPE` followed by t. "Followed by LENGTH" and "followed by
    DECIMALS" mean that the next token is that free `WORD`; it and the token
    after it are len and dec. An element whose rest starts with `TYPE` and
    does not match a row, or that has the length L and a free `LENGTH`, is
-   not rewritten; so is an element without `TYPE` that contains a free
-   `DECIMALS` at depth 0.
+   not rewritten; so is an element whose rest does not start with `TYPE`
+   and that contains a free `DECIMALS` at depth 0. The rows read only the
+   start of the rest: an element that already contains, at depth 0 and
+   outside the row's range, a free `WORD` `TYPE`, `LENGTH` or `DECIMALS`
+   that the row's sequence would add (`DATA lv ##P LENGTH 5.`, where the
+   pragma hides `LENGTH` from the first row) is not rewritten. In condition
+   1 and here, the `PRAGMA` tokens an element starts with are skipped. len
+   and dec are the token after `LENGTH` and after `DECIMALS`, which must
+   exist inside the element.
 6. No `PRAGMA` stands in the range of the row, and no comment is attached
    to its tokens except comments that lead its first token and comments
    that trail its last.
