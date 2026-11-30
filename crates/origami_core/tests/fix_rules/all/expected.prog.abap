@@ -72,7 +72,7 @@ CLASS lcl_demo IMPLEMENTATION.
     lv_count -= lv_other. " one less
     lv_count *= p_max.
     lv_count /= 2.
-    ADD lv_count then lv_other until p_max giving lv_late.
+    ADD lv_count THEN lv_other UNTIL p_max GIVING lv_late.
     IF lv_count = 1 AND lv_other IS NOT INITIAL.
       lv_count = 8.
     ENDIF.

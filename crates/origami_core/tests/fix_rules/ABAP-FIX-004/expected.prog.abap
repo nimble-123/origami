@@ -74,7 +74,7 @@ CLASS lcl_demo IMPLEMENTATION.
     " forms that stay as written
     MOVE: lv_count TO lv_offset, lv_length TO lv_count.
     MOVE EXACT lv_name TO lv_code.
-    MOVE lv_name TO lv_code percentage 50.
+    MOVE lv_name TO lv_code PERCENTAGE 50.
     MOVE lv_name TO lt_tab[ 1 ]-text.
     MOVE lv_name TO lo_dest->get_peer( )->text.
     MOVE lv_name TO ##NEEDED lv_code.

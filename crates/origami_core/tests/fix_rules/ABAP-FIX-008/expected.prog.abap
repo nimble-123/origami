@@ -93,8 +93,8 @@ CLASS lcl_demo IMPLEMENTATION.
                  IMPORTING ev_c = lv_c ).
     lo_obj->get( EXPORTING iv_a      = 1
                  RECEIVING rv_result = lv_result ).
-    lo_obj->put( exporting importing = 1 ).
-    lo_obj->exporting_param( exporting exporting = 1 ).
+    lo_obj->put( EXPORTING importing = 1 ).
+    lo_obj->exporting_param( EXPORTING exporting = 1 ).
     lo_obj = NEW ##NEEDED lcl_demo( EXPORTING iv_name = 'demo' ).
     NEW lcl_demo( )->put( EXPORTING iv_a = 1 ).
     CALL METHOD lo_obj->put
@@ -106,8 +106,8 @@ CLASS lcl_demo IMPLEMENTATION.
     lo_obj = NEW #( EXPORTING iv_name = 'demo' ).
     RAISE EXCEPTION NEW cx_sy_itab_error( EXPORTING previous = sy ).
     lo_obj->put(EXPORTING iv_a = 1 ).
-    lo_obj->put( ##NEEDED exporting iv_a = 1 ).
-    lo_obj->put( exporting ##NEEDED iv_a = 1 ).
+    lo_obj->put( ##NEEDED EXPORTING iv_a = 1 ).
+    lo_obj->put( EXPORTING ##NEEDED iv_a = 1 ).
     lo_obj->put( " a comment on the bracket
     EXPORTING " and one on EXPORTING
     iv_a = 1 ).

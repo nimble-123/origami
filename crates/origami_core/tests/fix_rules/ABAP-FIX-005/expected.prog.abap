@@ -73,8 +73,8 @@ CLASS lcl_calc IMPLEMENTATION.
     " forms that stay as written
     ADD: 1 TO lv_count, 2 TO lv_length.
     ADD 10 TO: lv_count, lv_length.
-    ADD lv_count then lv_length until lv_value giving lv_off.
-    ADD lv_count then lv_length until lv_value TO lv_off.
+    ADD lv_count THEN lv_length UNTIL lv_value GIVING lv_off.
+    ADD lv_count THEN lv_length UNTIL lv_value TO lv_off.
     ADD lv_count + 1 TO lv_length.
     ADD get_count( ) TO lv_length.
     DIVIDE lv_count BY get_count( ).
