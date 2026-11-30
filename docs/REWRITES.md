@@ -128,13 +128,16 @@ Word texts are compared without regard to letter case.
   of selector pairs, then at most one glued bracket.
   * The head is a `WORD`, a character literal or a string literal. The word
     `DATA` or `FINAL` followed by a glued `(` is not a head (an inline
-    declaration).
+    declaration). A head is a **name** when it is a `WORD` whose text does
+    not start with a digit or a sign (the lexer reads numbers as words: `1`
+    and `-1` are data objects, but not names).
   * A selector pair is a `SELECTOR` glued to the token before it and a
     `WORD` glued to the selector (`lo_obj->attr`, `zcl_c=>c_max`,
     `lr_ref->*`, `lo_obj->if_x~attr`).
   * A glued bracket is a `(` glued to the token before it, at least one
-    token, and the `)` that closes it, every one of these tokens glued to the
-    token before it: an offset and length (`lv_date+4(2)`,
+    token, and a `)`, every one of these tokens glued to the token before
+    it, and every token between the two brackets a `WORD` or a literal (no
+    bracket, no pragma): an offset and length (`lv_date+4(2)`,
     `lv_x+lv_off(lv_len)`, `lv_x(*)`) or a text symbol (`'Total'(001)`).
 
   Data objects: `lv_count`, `ls_struc-comp`, `<ls_line>-comp`, `sy-subrc`,
@@ -868,10 +871,10 @@ hold:
 3. Exactly one token of the statement is a free `WORD` `TO` or `?TO` at
    depth 0. Call it T.
 4. The tokens between M and T, the source S, contain at least one token
-   that is not a `PRAGMA`, and the first of them is not the free word
-   `EXACT`.
+   that is not a `PRAGMA`, and the first token of S that is not a `PRAGMA`
+   is not the free word `EXACT`.
 5. The tokens after T up to the period are one data object D, whose head is
-   a `WORD`, followed by nothing but `PRAGMA` tokens. Call the token after D
+   a name, followed by nothing but `PRAGMA` tokens. Call the token after D
    Z (a pragma or the period).
 6. M has no trailing comment. If T has a trailing comment, the last token of
    S has none. If Z is glued, neither the last token of S nor T has a
@@ -1049,7 +1052,7 @@ without the setting origami does not know that `+=` exists.
    the period. Call the token after B Z.
 4. The target D is B after `ADD` and `SUBTRACT`, and A after `MULTIPLY` and
    `DIVIDE`; the other data object is the source S. The head of D is a
-   `WORD`.
+   name.
 5. K has no trailing comment. If J has a trailing comment, the last token of
    A has none. After `ADD` and `SUBTRACT`, if Z is glued, neither the last
    token of A nor J has a trailing comment.
@@ -1445,14 +1448,17 @@ option. Minimum release: none; the output does not depend on the release.
    `CASE`, `MESSAGE`, `WRITE`.
 2. E is a free `WORD` `EXPORTING`, not glued.
 3. The token before E is a `(`, call it B, glued to a `WORD` H, and the
-   token before H is not a free `WORD` `NEW`, `VALUE`, `CONV`,
+   previous neighbour of H (pragmas skipped) is not a free `WORD` `NEW`,
+   `VALUE`, `CONV`,
    `CORRESPONDING`, `CAST`, `REF`, `EXACT`, `REDUCE`, `FILTER`, `COND` or
    `SWITCH`.
 4. The token after E is a `WORD` that is not glued, and the token after
    that is the free `WORD` `=`.
 5. The tokens between B and the `)` that closes it, the tokens inside
    nested brackets skipped, contain no free `WORD` `IMPORTING`, `CHANGING`,
-   `RECEIVING` or `EXCEPTIONS` and no other free `EXPORTING`.
+   `RECEIVING` or `EXCEPTIONS` and no other free `EXPORTING`, whatever
+   follows it: a parameter named `exporting` (`m( EXPORTING exporting = 1 )`)
+   makes the condition fail too.
 6. If E has a trailing comment, B has none.
 
 **After.** The edit names E alone; its sequence is empty. No other token
@@ -1478,11 +1484,13 @@ blank after it (condition 2), unlike an offset `x+2(3)`. After a
 constructor operator the bracket is no method call: topic
 `ABENNEW_CONSTRUCTOR_PARAMS_CLASS` gives `NEW class|#( [let_exp] p1 = a1 p2
 = a2 ... )` without `EXPORTING`, abaplint does not parse `NEW cl_x(
-EXPORTING a = 1 )`, and ABAP Cleaner leaves it. A call that starts with
-`NEW` (`NEW cl_x( )->m( EXPORTING … )`) is rewritten: there H is `m`. Condition
+EXPORTING a = 1 )`, and ABAP Cleaner leaves it. A call on a new instance (`x = NEW cl_x( )->m( EXPORTING … ).`) is
+rewritten: there H is `m`. As a statement of its own, `NEW cl_x( )->m(
+EXPORTING … ).` starts with `NEW` in keyword position and is out of scope
+(condition 1), as is a statement that starts with a pragma. Condition
 4 proves E is the keyword: in `m( exporting = 1 )` the word is a
-parameter, followed by `=`. A parameter named `importing` makes condition 5
-fail; such a call stays. Condition 1 leaves macro calls, whose arguments are
+parameter, followed by `=`. A parameter named `importing` or `exporting`
+makes condition 5 fail; such a call stays. Condition 1 leaves macro calls, whose arguments are
 text for the macro body: removing a word would shift the placeholders `&1`,
 `&2`, ….
 
@@ -1521,9 +1529,6 @@ after:  CALL METHOD lo_obj->m( a = 1 ).
 before: lo_obj->m( EXPORTING a = n( IMPORTING b = c ) ).
 after:  lo_obj->m( a = n( IMPORTING b = c ) ).
 
-before: lo_obj->m( EXPORTING exporting = 1 ).
-after:  lo_obj->m( exporting = 1 ).
-
 before: lo_obj->m(
           EXPORTING
             iv_a = 1
@@ -1543,6 +1548,7 @@ CALL METHOD lo_obj->m EXPORTING a = 1.
 lo_obj = NEW cl_x( EXPORTING a = 1 ).
 lo_obj->m( ##PRAGMA EXPORTING a = 1 ).
 lo_obj->m( EXPORTING importing = 1 ).
+lo_obj->m( EXPORTING exporting = 1 ).
 my_macro lo_obj->m( EXPORTING a = 1 ).
 ```
 
@@ -1590,9 +1596,10 @@ Minimum release: none; the output does not depend on the release.
 3. Either W's next neighbour is a free `WORD` `TYPE` or `LIKE`, or W stands
    in the parameter list of an event handler: in W's chain element (the
    tokens after the last `COLON` or `COMMA` in front of W, or from the start
-   of the statement) stand the free words `FOR` and `EVENT`, one after the
-   other, and later a free `IMPORTING`, and between that `IMPORTING` and W
-   stand only `WORD` and `PRAGMA` tokens.
+   of the statement) stand the free words `FOR` and `EVENT` as adjacent tokens
+   (no pragma between them), and later a free `IMPORTING`, and between the
+   last free `IMPORTING` in front of W and W stand only `WORD` and `PRAGMA`
+   tokens.
 
 Candidates that follow each other directly (`IMPORTING !e_row !e_column`)
 form a run; a candidate alone is a run of one. A run is rewritten, with its
