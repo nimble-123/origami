@@ -740,7 +740,7 @@ fn mcp_server_formats_source() {
     // The notification gets no reply.
     assert_eq!(replies.len(), 4);
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
-    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 4);
     assert_eq!(replies[2]["result"]["content"][0]["text"], "x = 1.\n");
     assert_eq!(replies[2]["result"]["isError"], false);
     assert_eq!(replies[3]["result"]["isError"], true);
@@ -1311,6 +1311,403 @@ fn mcp_rejects_wrongly_typed_arguments() {
     }
     assert_eq!(
         fs::read_to_string(d.path().join("a.prog.abap")).unwrap(),
+        "lv_a   =   1.\n"
+    );
+}
+
+#[test]
+fn mcp_lists_the_fix_tools_with_their_annotations() {
+    let d = dir();
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.to_string()],
+    );
+    let tools = replies[0]["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["format", "format_files", "fix", "fix_files"]);
+    let tool = |name: &str| tools.iter().find(|t| t["name"] == name).unwrap();
+    // The annotations match those of the format tools.
+    for (fix, format) in [("fix", "format"), ("fix_files", "format_files")] {
+        assert_eq!(tool(fix)["annotations"], tool(format)["annotations"]);
+        assert_eq!(tool(fix)["inputSchema"]["type"], "object");
+        let rules = &tool(fix)["inputSchema"]["properties"]["rules"];
+        assert_eq!(rules["type"], "array");
+        assert_eq!(rules["items"]["type"], "string");
+    }
+    assert_eq!(tool("fix")["annotations"]["readOnlyHint"], true);
+    assert_eq!(tool("fix_files")["annotations"]["readOnlyHint"], false);
+    assert_eq!(tool("fix_files")["annotations"]["destructiveHint"], true);
+    assert_eq!(tool("fix")["inputSchema"]["required"][0], "source");
+    for name in ["fix", "fix_files"] {
+        let text = tool(name)["description"].as_str().unwrap();
+        for phrase in [
+            "Experimental",
+            "changes code, not only layout",
+            "verified against the rule's specification",
+            "Rules are opt-in",
+        ] {
+            assert!(text.contains(phrase), "{name}: {phrase}");
+        }
+    }
+    // The format tools take no rules.
+    for name in ["format", "format_files"] {
+        assert!(
+            tool(name)["inputSchema"]["properties"]
+                .get("rules")
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn mcp_fix_without_rules_formats_like_format() {
+    let d = dir();
+    let source = "lv_a   =   1.\nIF a  = b.\n  lv_c = 2.\nENDIF.\n";
+    let args = |s: &str| serde_json::json!({"source": s, "filename": "z.prog.abap"});
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            tool_call(1, "format", args(source)),
+            tool_call(2, "fix", args(source)),
+            tool_call(
+                3,
+                "fix",
+                serde_json::json!({"source": source, "filename": "z.prog.abap", "rules": []}),
+            ),
+            tool_call(4, "fix", args("x = 1\n")),
+            tool_call(5, "format", args("x = 1\n")),
+        ],
+    );
+    let format = &replies[0]["result"]["structuredContent"];
+    for r in &replies[1..3] {
+        let s = &r["result"]["structuredContent"];
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        for key in ["source", "changed", "status", "diagnostics"] {
+            assert_eq!(s[key], format[key], "{key}: {r}");
+        }
+        // The text is the source, then the summary.
+        assert_eq!(r["result"]["content"][0]["text"], format["source"]);
+        assert_eq!(s["rules"], serde_json::json!([]));
+        assert_eq!(s["rewrites"], serde_json::json!([]));
+        let summary = s["summary"].as_str().unwrap();
+        assert!(summary.starts_with("No rule was enabled"), "{summary}");
+        assert_eq!(r["result"]["content"][1]["text"], summary);
+    }
+    // The format tool has no fix fields.
+    for key in ["rules", "rewrites", "summary"] {
+        assert!(format.get(key).is_none(), "{key}");
+    }
+    assert_eq!(replies[0]["result"]["content"].as_array().unwrap().len(), 1);
+    // A structural error is the error of `format`.
+    let (fix, format) = (&replies[3]["result"], &replies[4]["result"]);
+    assert_eq!(fix["isError"], true);
+    assert_eq!(fix["structuredContent"], format["structuredContent"]);
+    assert_eq!(
+        fix["content"][0]["text"],
+        format["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .replace("format", "fix")
+    );
+}
+
+#[test]
+fn mcp_fix_rejects_unknown_rules_and_wrongly_typed_arguments() {
+    let d = dir();
+    write(d.path(), "a.prog.abap", "lv_a   =   1.\n");
+    let bad = [
+        (
+            "fix",
+            serde_json::json!({"source": "x = 1.", "rules": ["ABAP-FIX-999"]}),
+        ),
+        (
+            "fix_files",
+            serde_json::json!({"rules": ["ABAP-FIX-999"], "write": true}),
+        ),
+        (
+            "fix",
+            serde_json::json!({"source": "x = 1.", "rules": "ABAP-FIX-001"}),
+        ),
+        ("fix", serde_json::json!({"source": "x = 1.", "rules": [1]})),
+        ("fix", serde_json::json!({"source": "x = 1.", "rules": {}})),
+        (
+            "fix_files",
+            serde_json::json!({"rules": "ABAP-FIX-001", "write": true}),
+        ),
+        (
+            "fix_files",
+            serde_json::json!({"rules": [null], "write": true}),
+        ),
+        ("fix", serde_json::json!({"source": 5})),
+        (
+            "fix",
+            serde_json::json!({"source": "x = 1.", "filename": 3}),
+        ),
+        (
+            "fix",
+            serde_json::json!({"source": "x = 1.", "language": ["abap"]}),
+        ),
+        (
+            "fix_files",
+            serde_json::json!({"paths": "a.prog.abap", "write": true}),
+        ),
+        (
+            "fix_files",
+            serde_json::json!({"paths": [1], "write": true}),
+        ),
+        ("fix_files", serde_json::json!({"write": "true"})),
+        ("fix_files", serde_json::json!("write")),
+        // `origami fix` has no --lines and no --changed either.
+        (
+            "fix",
+            serde_json::json!({"source": "x = 1.", "lines": [[1, 1]]}),
+        ),
+        (
+            "fix_files",
+            serde_json::json!({"changed": "HEAD", "write": true}),
+        ),
+    ];
+    let messages: Vec<String> = bad
+        .iter()
+        .enumerate()
+        .map(|(i, (tool, args))| tool_call(i as u32 + 1, tool, args.clone()))
+        .collect();
+    let replies = mcp_session(d.path(), &[], &messages);
+    for ((tool, args), r) in bad.iter().zip(&replies) {
+        assert_eq!(r["error"]["code"], -32602, "{tool} {args}: {r}");
+    }
+    // The message names the argument and the ID, and the known IDs.
+    let message = replies[0]["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("Unknown rule `ABAP-FIX-999` in `rules`"),
+        "{message}"
+    );
+    assert!(
+        message.contains("known rules: ABAP-FIX-") || message.contains("this version has no rules"),
+        "{message}"
+    );
+    assert_eq!(
+        fs::read_to_string(d.path().join("a.prog.abap")).unwrap(),
+        "lv_a   =   1.\n"
+    );
+}
+
+#[test]
+fn mcp_fix_reads_the_fix_section_of_the_config_and_format_does_not() {
+    let d = dir();
+    write(
+        d.path(),
+        "origami.toml",
+        "[fix]\nrules = [\"ABAP-FIX-999\"]\n",
+    );
+    write(d.path(), "a.prog.abap", "lv_a   =   1.\n");
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            tool_call(
+                1,
+                "format",
+                serde_json::json!({"source": "x   =   1.\n", "language": "abap"}),
+            ),
+            tool_call(
+                2,
+                "fix",
+                serde_json::json!({"source": "x   =   1.\n", "language": "abap"}),
+            ),
+            tool_call(3, "format_files", serde_json::json!({})),
+            tool_call(4, "fix_files", serde_json::json!({"write": true})),
+        ],
+    );
+    assert_eq!(replies[0]["result"]["isError"], false);
+    assert_eq!(replies[2]["result"]["isError"], false);
+    // A configuration error, as on the command line: nothing is done.
+    for r in [&replies[1], &replies[3]] {
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("Unknown rule `ABAP-FIX-999` in `fix.rules`"),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(d.path().join("a.prog.abap")).unwrap(),
+        "lv_a   =   1.\n"
+    );
+}
+
+#[test]
+fn mcp_fix_files_formats_without_rules_and_honours_the_paths() {
+    let outer = tempfile::tempdir().unwrap();
+    write(outer.path(), "outside.prog.abap", "lv_a   =   1.\n");
+    let d = outer.path().join("project");
+    fs::create_dir_all(d.join(".git")).unwrap();
+    write(&d, "src/z.prog.abap", "lv_b   =   2.\n");
+    write(&d, "src/y.prog.abap", "lv_c   =   3.\n");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        outer.path().join("outside.prog.abap"),
+        d.join("src/link.prog.abap"),
+    )
+    .unwrap();
+    let replies = mcp_session(
+        &d,
+        &[],
+        &[
+            tool_call(
+                1,
+                "fix_files",
+                serde_json::json!({"paths": ["../outside.prog.abap"], "write": true}),
+            ),
+            tool_call(
+                2,
+                "fix_files",
+                serde_json::json!({"paths": [outer.path().join("outside.prog.abap")], "write": true}),
+            ),
+            tool_call(
+                3,
+                "fix_files",
+                serde_json::json!({"paths": ["src/../../outside.prog.abap"], "write": true}),
+            ),
+            tool_call(
+                4,
+                "fix_files",
+                serde_json::json!({"paths": ["src/link.prog.abap"], "write": true}),
+            ),
+            tool_call(
+                5,
+                "fix_files",
+                serde_json::json!({"paths": ["src/y.prog.abap", "src/z.prog.abap"]}),
+            ),
+            tool_call(
+                6,
+                "format_files",
+                serde_json::json!({"paths": ["src/y.prog.abap", "src/z.prog.abap"]}),
+            ),
+            tool_call(
+                7,
+                "fix_files",
+                serde_json::json!({"paths": ["src/z.prog.abap"], "write": true}),
+            ),
+        ],
+    );
+    for r in &replies[..3] {
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        assert!(
+            r["result"]["structuredContent"]["outside"].is_array(),
+            "{r}"
+        );
+    }
+    #[cfg(unix)]
+    assert_eq!(replies[3]["result"]["isError"], true, "{}", replies[3]);
+    // Without write: the files, diffs and counts of `format_files`, plus the
+    // fix fields.
+    let (fix, format) = (&replies[4]["result"], &replies[5]["result"]);
+    assert_eq!(fix["isError"], false, "{fix}");
+    let (fs_, ff) = (&fix["structuredContent"], &format["structuredContent"]);
+    assert_eq!(fs_["changed"], 2);
+    assert_eq!(fs_["written"], false);
+    assert_eq!(fs_["rules"], serde_json::json!([]));
+    assert_eq!(fs_["rewrites"], 0);
+    assert!(
+        fs_["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("No rule was enabled")
+    );
+    let (fix_files, format_files) = (fs_["files"].as_array().unwrap(), ff["files"].as_array());
+    assert_eq!(fix_files.len(), 2);
+    for (a, b) in fix_files.iter().zip(format_files.unwrap()) {
+        assert_eq!(a["rewrites"], serde_json::json!([]));
+        let mut a = a.clone();
+        a.as_object_mut().unwrap().remove("rewrites");
+        assert_eq!(&a, b);
+    }
+    let text = fix["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("2 file(s) processed, 2 would change, 0 with errors\nNo rule was enabled"),
+        "{text}"
+    );
+    // The rest of the text (the diffs) is that of `format_files`.
+    let rest = |t: &str| t.split_once('\n').unwrap().1.to_string();
+    assert_eq!(
+        rest(&rest(text)),
+        rest(format["content"][0]["text"].as_str().unwrap())
+    );
+    // With write: only the named file.
+    assert_eq!(replies[6]["result"]["structuredContent"]["written"], true);
+    assert_eq!(
+        fs::read_to_string(d.join("src/z.prog.abap")).unwrap(),
+        "lv_b = 2.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(d.join("src/y.prog.abap")).unwrap(),
+        "lv_c   =   3.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(outer.path().join("outside.prog.abap")).unwrap(),
+        "lv_a   =   1.\n"
+    );
+}
+
+#[test]
+fn mcp_fix_files_caps_the_result_like_format_files() {
+    let d = dir();
+    let source: String = (0..100).map(|i| format!("lv_{i}   =   {i}.\n")).collect();
+    for i in 0..40 {
+        write(d.path(), &format!("src/z{i:02}.prog.abap"), &source);
+    }
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[tool_call(
+            1,
+            "fix_files",
+            serde_json::json!({"paths": ["src"]}),
+        )],
+    );
+    let r = &replies[0]["result"];
+    let s = &r["structuredContent"];
+    assert_eq!(s["changed"], 40);
+    assert_eq!(s["truncated"], true);
+    let files = s["files"].as_array().unwrap();
+    assert_eq!(files.len() + s["omitted"].as_u64().unwrap() as usize, 40);
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("call fix_files again with `paths`"), "{text}");
+    assert!(replies[0].to_string().len() < 160 * 1024);
+}
+
+/// A `fix_files` call that writes is held like a `format_files` one, and its
+/// timeout names `fix_files`.
+#[cfg(unix)]
+#[test]
+fn mcp_does_not_overlap_fix_files_writes_with_a_call_that_is_still_running() {
+    let d = dir();
+    blocking_fifo(d.path());
+    write(d.path(), "b.prog.abap", "lv_a   =   1.\n");
+    let call = |id, path: &str| {
+        tool_call(
+            id,
+            "fix_files",
+            serde_json::json!({"paths": [path], "write": true}),
+        )
+    };
+    let replies = mcp_session(
+        d.path(),
+        &[("ORIGAMI_MCP_TIMEOUT", "0.3")],
+        &[call(1, "z.prog.abap"), call(2, "b.prog.abap")],
+    );
+    assert_eq!(replies[0]["error"]["code"], -32001, "{}", replies[0]);
+    let message = replies[0]["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("call fix_files without write"),
+        "{message}"
+    );
+    assert_eq!(replies[1]["error"]["code"], -32002, "{}", replies[1]);
+    assert_eq!(
+        fs::read_to_string(d.path().join("b.prog.abap")).unwrap(),
         "lv_a   =   1.\n"
     );
 }
@@ -2013,3 +2410,33 @@ fn the_plain_command_ignores_the_fix_section() {
 //   list does not matter; an ID from the registry is accepted; the message
 //   of an unknown ID lists the known ones.
 // - idempotence: a second `origami fix --check` exits 0.
+
+// TODO(fix rules): once the first rules are on main, add MCP tests for:
+// - `fix` with a rewriting rule from `rules`: the source is rewritten and
+//   formatted, `structuredContent.rewrites` lists `{rule, line}` (lines in
+//   the result, in output order), `rules` lists the enabled IDs, the summary
+//   reads like "3 rewrites: ABAP-FIX-001 ×2, ABAP-FIX-003 ×1" (singular for
+//   one: "1 rewrite: ..."), and the second content item is that summary.
+// - the rules from `[fix] rules` of an origami.toml (found for `filename`
+//   and for the working directory), and `rules` replacing them: a rule
+//   listed in the config but not in `rules` does not run; `rules: []` turns
+//   the configured rules off; a duplicated ID and a different order give the
+//   same result.
+// - `fix` is idempotent: the source in the result, sent again, has no
+//   rewrites and `changed: false`.
+// - W005: a statement whose rewrite fails the check keeps its input, the
+//   diagnostic is in `diagnostics` (code W005, range in the input), the
+//   summary ends with "; 1 statement(s) kept as written (W005)", and the
+//   other statements keep their rewrites.
+// - a structural error (E001 to E005) with rules enabled: `isError: true`,
+//   nothing rewritten, same as `format`.
+// - a non-ABAP source (`language: "ddls"`) with rules enabled is only
+//   formatted.
+// - `fix_files` with a rewriting rule: per-file `rewrites`, the top-level
+//   `rules`, `rewrites` (the count over all files, also beyond `truncated`)
+//   and `summary`; without `write` the diff shows the rewrite, with `write`
+//   the file is rewritten and a second run changes nothing.
+// - `fix_files` with different `origami.toml` files in two directories: each
+//   file gets the rules of its own config, `rules` is the union.
+// - `fix_files` with a mixed result: one file rewritten, one with a W005,
+//   one with an error: the counts and the summary cover all three.
