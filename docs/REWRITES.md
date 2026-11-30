@@ -84,7 +84,8 @@ Word texts are compared without regard to letter case.
   literal, a `TEMPLATE_FULL` or `TEMPLATE_HEAD`, an `@`, a name word, or a
   free word that is not reserved.
 * **Neighbours.** The previous and next token of a token, skipping `PRAGMA`
-  tokens.
+  tokens. Where a rule says "the previous token", "the token before" or
+  "the token after", it means the adjacent token, pragmas included.
 * **Brackets.** `(`/`)`, `[`/`]`, and a string template, where
   `TEMPLATE_HEAD` opens, `TEMPLATE_MIDDLE` closes and opens again, and
   `TEMPLATE_TAIL` closes. A bracket is **nested** when it is
@@ -108,8 +109,9 @@ a token range in which a logical expression stands. Regions exist only in
 statements **in scope**: statements whose first token is in name position,
 or in keyword position with one of the words `IF` `ELSEIF` `WHILE` `CHECK`
 `ASSERT` `WAIT` `LOOP` `DELETE` `MODIFY` `SELECT` `WITH` `OPEN` `UPDATE`
-`RETURN` `APPEND` `INSERT` `CALL` `RAISE` `READ`. Every other statement is
-out of scope: declarations, `SUBMIT`, `SELECT-OPTIONS`, `PARAMETERS`,
+`RETURN` `APPEND` `INSERT` `CALL` `RAISE` `READ`. A statement whose first
+token is not a `WORD` is out of scope. Every other statement is out of scope
+too: declarations, `SUBMIT`, `SELECT-OPTIONS`, `PARAMETERS`,
 `RANGES`, `SET PARAMETER`, `PROVIDE`, `WHEN`, macro calls, and statements no
 grammar knows.
 
@@ -120,11 +122,16 @@ A region starts at the token after its opener:
 | first token `IF`, `ELSEIF`, `WHILE`, `CHECK`, `ASSERT` | statement | at the second token. Exception: when the second token of an `ASSERT` statement is the free word `ID`, the region starts after the first free `CONDITION` at depth 0, and without such a `CONDITION` the statement has no region |
 | first token `WAIT` | statement | after the first free `UNTIL` at depth 0 |
 | free `WHERE` at depth 0 | statements starting with `LOOP`, `DELETE`, `MODIFY`, `SELECT`, `WITH`, `OPEN`, `UPDATE` | after `WHERE` |
-| free `WHERE` inside a nested bracket | every statement in scope (`FOR … WHERE ( … )`, `FILTER #( … WHERE … )`, subqueries) | after `WHERE` |
+| free `WHERE` whose innermost enclosing bracket is nested | every statement in scope (`FOR … WHERE ( … )`, `FILTER #( … WHERE … )`, subqueries) | after `WHERE` |
 | free `ON`, `HAVING` | statements starting with `SELECT`, `WITH`, `OPEN` | after the word |
 | free `WHEN`, not the first token | every statement in scope (`COND`, `SWITCH`, SQL `CASE`) | after `WHEN` |
-| free `WHILE`, `UNTIL` inside a nested bracket | every statement in scope (`FOR` iterations) | after the word |
-| `xsdbool` or `boolc`, followed by a glued `(` | every statement in scope | at the first token inside the bracket |
+| free `WHILE`, `UNTIL` whose innermost enclosing bracket is nested | every statement in scope (`FOR` iterations) | after the word |
+| `xsdbool` or `boolc`, not glued to the token before it and followed by a glued `(` | every statement in scope | at the first token inside the bracket |
+
+The openers named by a statement's first token count only when that token
+is in keyword position. A `WHERE`, `WHILE` or `UNTIL` in a plain bracket
+inside a nested one opens no region. When regions overlap, a token belongs
+to the innermost one, the one that starts last.
 
 A region ends before the first of these tokens, read from its start with
 nested brackets skipped: the period; a token that closes a bracket opened
@@ -342,11 +349,15 @@ hold:
 1. N is a free word `NOT` in a logical region, not glued, and the token
    after N is not glued.
 2. N is a logical `NOT`: it is the first token of its region, or its
-   previous token is a free word `AND`, `OR`, `EQUIV` or `NOT`, or a plain
-   `(` of the region. (`NOT` after an operand or after `IS` belongs to
-   `NOT IN`, `NOT BETWEEN`, `NOT LIKE` or `IS NOT`.)
+   previous token is a free word `AND`, `OR`, `EQUIV` or `NOT`, a plain
+   `(` of the region, or a `COLON` that is the first token of the region
+   (`CHECK: NOT a IS INITIAL.`). (`NOT` after an operand or after `IS`
+   belongs to `NOT IN`, `NOT BETWEEN`, `NOT LIKE` or `IS NOT`.) The colon
+   case keeps `fix` idempotent (F.8): ABAP-FIX-003 removes that colon, and
+   without the case this rule would match only in the next run.
 3. The operand X is the token sequence from the token after N up to, not
    including, the first free word `IS` at depth 0 after N inside the region.
+   The search ends at a token that closes a bracket opened before N.
    There is such an `IS`, it is not glued, and the token after it is not
    glued.
 4. X is not empty and does not start with a plain `(`.
