@@ -117,7 +117,7 @@ A region starts at the token after its opener:
 
 | Opener | Where | Region starts |
 |---|---|---|
-| first token `IF`, `ELSEIF`, `WHILE`, `CHECK`, `ASSERT` | statement | at the second token; for `ASSERT ID …` after the first free `CONDITION` at depth 0 |
+| first token `IF`, `ELSEIF`, `WHILE`, `CHECK`, `ASSERT` | statement | at the second token. Exception: when the second token of an `ASSERT` statement is the free word `ID`, the region starts after the first free `CONDITION` at depth 0, and without such a `CONDITION` the statement has no region |
 | first token `WAIT` | statement | after the first free `UNTIL` at depth 0 |
 | free `WHERE` at depth 0 | statements starting with `LOOP`, `DELETE`, `MODIFY`, `SELECT`, `WITH`, `OPEN`, `UPDATE` | after `WHERE` |
 | free `WHERE` inside a nested bracket | every statement in scope (`FOR … WHERE ( … )`, `FILTER #( … WHERE … )`, subqueries) | after `WHERE` |
