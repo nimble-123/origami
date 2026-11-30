@@ -476,9 +476,11 @@ fn f3_the_rules_check_rejects_a_wrong_after() {
 }
 
 #[test]
-fn registry_is_empty_until_the_rules_arrive() {
-    assert_eq!(origami_fix::rule_ids().count(), 0);
-    assert!(origami_fix::rule("ABAP-FIX-001").is_none());
+fn registry_holds_the_first_three_rules() {
+    let ids: Vec<&str> = origami_fix::rule_ids().collect();
+    assert_eq!(ids, ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]);
+    assert!(origami_fix::rule("ABAP-FIX-001").is_some());
+    assert!(origami_fix::rule("ABAP-FIX-004").is_none());
 }
 
 // ---- F.4 ---------------------------------------------------------------------
