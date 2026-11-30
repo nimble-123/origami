@@ -5,9 +5,10 @@
 //! excluded form, wrong report and wrong result (W005, statement unchanged).
 
 use origami_abap::kinds::{COLON, WORD};
-use origami_fix::{Change, Edit, Rewritten, Rule, Step, rewrite};
+use origami_fix::{Edit, Item, Rewritten, Rule, Step, rewrite};
 use origami_syntax::{Code, TokenIndex};
 use std::cell::RefCell;
+use std::ops::Range;
 
 // ---- the test-only rule -------------------------------------------------------
 
@@ -43,7 +44,9 @@ fn run(id: &'static str, src: &str, plan: impl Fn(&Step) -> Vec<Edit> + 'static)
             id,
             edits: planned,
             check,
+            min_release: None,
         }],
+        None,
     )
 }
 
@@ -81,13 +84,46 @@ fn ix(i: usize) -> TokenIndex {
     TokenIndex(i as u32)
 }
 
-fn edit(rule: &'static str, anchor: usize, change: Change, names: &[usize]) -> Edit {
+fn edit(rule: &'static str, anchor: usize, range: Range<usize>, with: Vec<Item>) -> Edit {
     Edit {
         rule,
         anchor: ix(anchor),
-        change,
-        names: names.iter().map(|&i| ix(i)).collect(),
+        range,
+        with,
     }
+}
+
+/// Token `i` kept, with `glued` set.
+fn kept(i: usize, glued: bool) -> Item {
+    Item::Kept {
+        token: ix(i),
+        glued,
+    }
+}
+
+fn new(text: &str, glued: bool) -> Item {
+    Item::New {
+        text: text.into(),
+        glued,
+    }
+}
+
+/// Token `i` replaced by `to`, with its `glued` flag.
+fn replaced(rule: &'static str, step: &Step, i: usize, to: &str) -> Edit {
+    edit(rule, i, i..i + 1, vec![new(to, step.tokens()[i].glued)])
+}
+
+/// The `NOT` at `n` written anew behind the token `is`: `NOT X IS` becomes
+/// `X IS NOT`.
+fn not_behind(step: &Step, n: usize, is: usize) -> Edit {
+    let mut with: Vec<Item> = (n + 1..=is).map(|j| Item::keep(step, j)).collect();
+    with.push(new(step.token_text(ix(n)), false));
+    edit(R2, n, n..is + 1, with)
+}
+
+/// The colon at `c` removed, the token after it unglued.
+fn colon_removed(c: usize) -> Edit {
+    edit(R3, c, c..c + 2, vec![kept(c + 1, false)])
 }
 
 // ---- ABAP-FIX-001 -------------------------------------------------------------
@@ -108,7 +144,7 @@ fn symbol(word: &str) -> Option<&'static str> {
 
 fn replace(step: &Step, i: usize) -> Edit {
     let to = symbol(step.token_text(ix(i))).expect("an operator word");
-    edit(R1, i, Change::Replace(to.into()), &[i])
+    replaced(R1, step, i, to)
 }
 
 /// Every unglued operator word.
@@ -256,7 +292,7 @@ fn fix_001_rejects_what_the_specification_does_not_rewrite() {
         let r = run(R1, src, move |step| {
             let i = find(step, text, nth);
             let to = symbol(text).unwrap_or("<>");
-            vec![edit(R1, i, Change::Replace(to.into()), &[i])]
+            vec![replaced(R1, step, i, to)]
         });
         rejected(&r, R1);
     }
@@ -277,36 +313,44 @@ fn fix_001_rejects_wrong_reports_and_results() {
     let eq = |step: &Step| find(step, "EQ", 0);
     // Wrong replacement text.
     rejected(
-        &run(R1, src, move |s| {
-            vec![edit(R1, eq(s), Change::Replace("<>".into()), &[eq(s)])]
-        }),
+        &run(R1, src, move |s| vec![replaced(R1, s, eq(s), "<>")]),
         R1,
     );
     rejected(
         &run(R1, "IF a NE b.\nENDIF.\n", |s| {
-            let i = find(s, "NE", 0);
-            vec![edit(R1, i, Change::Replace("=".into()), &[i])]
+            vec![replaced(R1, s, find(s, "NE", 0), "=")]
         }),
         R1,
     );
-    // Names too many tokens.
+    // A range of too many tokens, the second kept.
     rejected(
         &run(R1, src, move |s| {
+            let i = eq(s);
             vec![edit(
                 R1,
-                eq(s),
-                Change::Replace("=".into()),
-                &[eq(s), eq(s) + 1],
+                i,
+                i..i + 2,
+                vec![new("=", false), Item::keep(s, i + 1)],
             )]
         }),
         R1,
     );
-    // The wrong kind of change.
+    // The wrong kind of change: the operator removed.
     rejected(
         &run(R1, src, move |s| {
-            vec![edit(R1, eq(s), Change::Remove, &[eq(s), eq(s) + 1])]
+            let i = eq(s);
+            vec![edit(R1, i, i..i + 2, vec![kept(i + 1, false)])]
         }),
         R1,
+    );
+    // The wrong glue: `=` glued to the token before.
+    rejected_by(
+        &run(R1, "IF a EQ b.\nENDIF.\n", move |s| {
+            let i = eq(s);
+            vec![edit(R1, i, i..i + 1, vec![new("=", true)])]
+        }),
+        R1,
+        "F.2",
     );
 }
 
@@ -314,8 +358,8 @@ fn fix_001_rejects_wrong_reports_and_results() {
 
 const R2: &str = "ABAP-FIX-002";
 
-/// Moves the `nth` `NOT` (any case) behind the next `IS`, naming `NOT`,
-/// `IS` and the token after `IS`.
+/// Moves the `nth` `NOT` (any case) behind the next `IS`: the tokens from
+/// `NOT` to `IS` become the operand, `IS` and a new `NOT`.
 fn not_is(nth: usize) -> impl Fn(&Step) -> Vec<Edit> {
     move |step| {
         let text = |i: usize| step.token_text(ix(i)).to_ascii_uppercase();
@@ -326,7 +370,7 @@ fn not_is(nth: usize) -> impl Fn(&Step) -> Vec<Edit> {
         let is = (n + 1..step.tokens().len())
             .find(|&i| text(i) == "IS")
             .expect("an IS");
-        vec![edit(R2, n, Change::MoveAfter(ix(is)), &[n, is, is + 1])]
+        vec![not_behind(step, n, is)]
     }
 }
 
@@ -450,7 +494,7 @@ fn fix_002_rejects_what_the_specification_does_not_rewrite() {
         move |step: &Step| {
             let n = find(step, "NOT", 0);
             let is = find(step, text, 0);
-            vec![edit(R2, n, Change::MoveAfter(ix(is)), &[n, is, is + 1])]
+            vec![not_behind(step, n, is)]
         }
     };
     for (src, text) in [
@@ -474,26 +518,32 @@ fn fix_002_rejects_wrong_reports_and_results() {
     let cases: [Plan; 5] = [
         // `NOT` put somewhere else.
         Box::new(move |s| {
-            let (n, is, p) = at(s);
-            vec![edit(R2, n, Change::MoveAfter(ix(p)), &[n, is, p])]
+            let (n, _, p) = at(s);
+            vec![not_behind(s, n, p)]
         }),
         Box::new(move |s| {
-            let (n, is, p) = at(s);
-            vec![edit(R2, n, Change::MoveAfter(ix(n + 1)), &[n, is, p])]
+            let (n, _, _) = at(s);
+            vec![not_behind(s, n, n + 1)]
         }),
-        // Names too few or too many tokens.
+        // `NOT` kept, so that its comments would go with it, instead of
+        // written anew; the output text is the same.
         Box::new(move |s| {
             let (n, is, _) = at(s);
-            vec![edit(R2, n, Change::MoveAfter(ix(is)), &[n, is])]
+            let with = vec![Item::keep(s, n + 1), Item::keep(s, is), kept(n, false)];
+            vec![edit(R2, n, n..is + 1, with)]
         }),
+        // A range of too many tokens: P in it as well.
         Box::new(move |s| {
             let (n, is, p) = at(s);
-            vec![edit(R2, n, Change::MoveAfter(ix(is)), &[n, n + 1, is, p])]
+            let mut e = not_behind(s, n, is);
+            e.range.end = p + 1;
+            e.with.push(Item::keep(s, p));
+            vec![e]
         }),
         // The wrong kind of change.
         Box::new(move |s| {
-            let (n, is, p) = at(s);
-            vec![edit(R2, n, Change::Replace("NOT".into()), &[n, is, p])]
+            let (n, _, _) = at(s);
+            vec![edit(R2, n, n..n + 1, vec![new("NOT", false)])]
         }),
     ];
     for plan in cases {
@@ -505,12 +555,12 @@ fn fix_002_rejects_wrong_reports_and_results() {
 
 const R3: &str = "ABAP-FIX-003";
 
-/// Removes the first colon, naming it and the token after it.
+/// Removes the first colon and unglues the token after it.
 fn colon(step: &Step) -> Vec<Edit> {
     let c = (0..step.tokens().len())
         .find(|&i| step.tokens()[i].kind == COLON)
         .expect("a colon");
-    vec![edit(R3, c, Change::Remove, &[c, c + 1])]
+    vec![colon_removed(c)]
 }
 
 #[test]
@@ -568,9 +618,10 @@ fn fix_003_rejects_what_the_specification_does_not_rewrite() {
     for src in cases {
         rejected(&run(R3, src, colon), R3);
     }
-    // A pragma after the colon is named by the edit, which the generic
-    // check rejects first (F.4); see the unit tests for condition 3.
-    rejected_by(&run(R3, "DATA: ##NEEDED lv_a TYPE i.\n", colon), R3, "F.4");
+    // A pragma after the colon is in the edit's range. The edit keeps it
+    // next to the token after it, which the generic check allows (F.4), so
+    // condition 3 rejects it.
+    rejected(&run(R3, "DATA: ##NEEDED lv_a TYPE i.\n", colon), R3);
 }
 
 #[test]
@@ -578,18 +629,28 @@ fn fix_003_rejects_wrong_reports_and_results() {
     let src = "DATA: lv TYPE i.\n";
     let c = |s: &Step| find(s, ":", 0);
     let cases: [Plan; 3] = [
-        // Names too few tokens: the token after the colon was not glued,
-        // so the generic check sees no change.
-        Box::new(move |s| vec![edit(R3, c(s), Change::Remove, &[c(s)])]),
-        // Names too many.
+        // A range of the colon alone: the token after the colon was not
+        // glued, so the output is right, but not the edit.
+        Box::new(move |s| vec![edit(R3, c(s), c(s)..c(s) + 1, Vec::new())]),
+        // A range of too many tokens.
         Box::new(move |s| {
             let c = c(s);
-            vec![edit(R3, c, Change::Remove, &[c, c + 1, c + 2])]
+            vec![edit(
+                R3,
+                c,
+                c..c + 3,
+                vec![kept(c + 1, false), Item::keep(s, c + 2)],
+            )]
         }),
         // Moves the colon instead of removing it.
         Box::new(move |s| {
             let c = c(s);
-            vec![edit(R3, c, Change::MoveAfter(ix(c + 1)), &[c, c + 1])]
+            vec![edit(
+                R3,
+                c,
+                c..c + 2,
+                vec![kept(c + 1, false), kept(c, false)],
+            )]
         }),
     ];
     for plan in cases {
@@ -599,17 +660,15 @@ fn fix_003_rejects_wrong_reports_and_results() {
 
 // ---- ABAP-FIX-003, condition 6: the structure level ---------------------------
 
-/// Removes the colons at `nths` (counted from 0), each naming it and the
-/// token after it.
+/// Removes the colons at `nths` (counted from 0), each with the token after
+/// it in the range.
 fn colons(nths: &[usize]) -> impl Fn(&Step) -> Vec<Edit> + 'static {
     let nths = nths.to_vec();
     move |step| {
         let all: Vec<usize> = (0..step.tokens().len())
             .filter(|&i| step.tokens()[i].kind == COLON)
             .collect();
-        nths.iter()
-            .map(|&n| edit(R3, all[n], Change::Remove, &[all[n], all[n] + 1]))
-            .collect()
+        nths.iter().map(|&n| colon_removed(all[n])).collect()
     }
 }
 
@@ -687,7 +746,7 @@ fn fix_003_statements_that_do_not_change_the_level() {
         let c = (0..step.tokens().len())
             .rfind(|&i| step.tokens()[i].kind == COLON)
             .expect("a colon");
-        vec![edit(R3, c, Change::Remove, &[c, c + 1])]
+        vec![colon_removed(c)]
     };
     for src in cases {
         let expected = src.replacen("DATA: a", "DATA a", 1);

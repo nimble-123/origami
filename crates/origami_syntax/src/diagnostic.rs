@@ -32,6 +32,7 @@ pub enum Code {
     W004,
     W005,
     W101,
+    W102,
     X001,
     X002,
 }
@@ -56,6 +57,7 @@ impl Code {
             Code::W004 => "W004",
             Code::W005 => "W005",
             Code::W101 => "W101",
+            Code::W102 => "W102",
             Code::X001 => "X001",
             Code::X002 => "X002",
         }
@@ -78,7 +80,13 @@ impl Code {
             Code::E011 | Code::E020 | Code::E021 => 3,
             Code::E030 | Code::E031 => 4,
             Code::X001 | Code::X002 => 70,
-            Code::W001 | Code::W002 | Code::W003 | Code::W004 | Code::W005 | Code::W101 => 0,
+            Code::W001
+            | Code::W002
+            | Code::W003
+            | Code::W004
+            | Code::W005
+            | Code::W101
+            | Code::W102 => 0,
         }
     }
 
@@ -101,6 +109,7 @@ impl Code {
             Code::W004,
             Code::W005,
             Code::W101,
+            Code::W102,
             Code::X001,
             Code::X002,
         ]

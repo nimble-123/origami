@@ -1,17 +1,21 @@
 //! Helpers of the rules' unit tests.
 
-use crate::{Change, Edit, Rule, RuleFn, Step, rewrite};
+use crate::{Edit, Item, Rule, RuleFn, Step, rewrite};
 
-/// One line per edit: its change, its anchor and the tokens it names.
+/// One line per edit: the tokens of its range, `→`, and its sequence, a
+/// new token with a `+` in front. `glued` flags are not shown.
 fn describe(step: &Step, e: &Edit) -> String {
-    let text = |i: origami_syntax::TokenIndex| step.token_text(i);
-    let names: Vec<&str> = e.names.iter().map(|&i| text(i)).collect();
-    let change = match &e.change {
-        Change::Replace(t) => format!("replace({} -> {t})", text(e.anchor)),
-        Change::MoveAfter(i) => format!("move({} after {})", text(e.anchor), text(*i)),
-        Change::Remove => format!("remove({})", text(e.anchor)),
-    };
-    format!("{change} [{}]", names.join(" "))
+    let text = |i: usize| step.token_text(origami_syntax::TokenIndex(i as u32));
+    let range: Vec<&str> = e.range.clone().map(text).collect();
+    let with: Vec<String> = e
+        .with
+        .iter()
+        .map(|x| match x {
+            Item::Kept { token, .. } => text(token.0 as usize).to_string(),
+            Item::New { text, .. } => format!("+{text}"),
+        })
+        .collect();
+    format!("{} → {}", range.join(" "), with.join(" "))
 }
 
 /// Checks `before` against the edits of one rule: the descriptions of the
@@ -32,8 +36,9 @@ pub fn case(id: &'static str, edits: RuleFn, before: &str, after: &str, expected
         id,
         edits,
         check: Some(|_, _| Ok(())),
+        min_release: None,
     };
-    let rewritten = rewrite(before, &[rule]);
+    let rewritten = rewrite(before, &[rule], None);
     assert_eq!(rewritten.diagnostics, [], "diagnostics for {before:?}");
     assert_eq!(
         rewritten.text.as_deref().unwrap_or(before),
@@ -54,7 +59,7 @@ pub fn case(id: &'static str, edits: RuleFn, before: &str, after: &str, expected
 pub fn registered(id: &'static str, before: &str, after: &str) {
     let rule = crate::rule(id).expect("the rule is registered");
     assert!(rule.check.is_some(), "{id} has no check");
-    let rewritten = rewrite(before, &[rule]);
+    let rewritten = rewrite(before, &[rule], None);
     assert_eq!(rewritten.diagnostics, [], "diagnostics for {before:?}");
     assert_eq!(
         rewritten.text.as_deref().unwrap_or(before),

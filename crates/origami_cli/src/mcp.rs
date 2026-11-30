@@ -5,8 +5,9 @@
 //! * `format_files`: check (default) or rewrite files and directories,
 //!   optionally only the lines changed against a git revision;
 //! * `fix` and `fix_files`: the same two for `origami fix` (experimental):
-//!   named, opt-in rewrite rules, then formatting. The rules are those of
-//!   the `[fix]` section of `origami.toml`, or the `rules` argument.
+//!   named, opt-in rewrite rules, then formatting. The rules and the
+//!   release are those of the `[fix]` section of `origami.toml`, or the
+//!   `rules` and `abap_release` arguments.
 //!
 //! Formatting, configuration discovery and the self-check are the same as
 //! on the command line. Nothing is written unless `format_files` or
@@ -20,11 +21,11 @@
 //! `MAX_QUEUE` calls wait. A message may be at most 16 MiB long.
 
 use crate::args::Args;
-use crate::config::known_rules;
+use crate::config::{FixConfig, abap_release, known_rules};
 use crate::report::diff::unified;
 use crate::run::{Configs, fix_source, format_source};
 use origami_core::detect::LanguageHint;
-use origami_core::{Code, FixRule, FormatResult, Language, Options, Rewrite, Status};
+use origami_core::{AbapRelease, Code, FixRule, FormatResult, Language, Options, Rewrite, Status};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, Write};
@@ -509,7 +510,8 @@ fn tools() -> Value {
                     "source": {"type": "string", "description": "The ABAP source text."},
                     "filename": {"type": "string", "description": "abapGit-style name used to detect the language and find origami.toml, e.g. zcl_foo.clas.abap."},
                     "language": {"type": "string", "enum": ["abap", "ddls", "ddlx", "dcl", "bdef", "srvd", "cds"], "description": "Overrides detection from the filename."},
-                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."}
+                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."},
+                    "abap_release": {"type": "string", "description": "ABAP release the code runs on, e.g. \"7.54\" or \"754\"; replaces fix.abap_release in origami.toml for this call. A rule that needs a later release does not run, and the summary says so (W102)."}
                 },
                 "required": ["source"]
             },
@@ -524,7 +526,8 @@ fn tools() -> Value {
                 "properties": {
                     "paths": {"type": "array", "items": {"type": "string"}, "description": "Files or directories; default: the working directory."},
                     "write": {"type": "boolean", "description": "Rewrite changed files in place. Default false."},
-                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."}
+                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."},
+                    "abap_release": {"type": "string", "description": "ABAP release the code runs on, e.g. \"7.54\" or \"754\"; replaces fix.abap_release in origami.toml for this call. A rule that needs a later release does not run, and the summary says so (W102)."}
                 }
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
@@ -627,6 +630,14 @@ fn rules_arg(a: &Value) -> Result<Option<Vec<FixRule>>, String> {
     .transpose()
 }
 
+/// The `abap_release` argument of `fix` and `fix_files`, or `None` to use
+/// that of the configuration.
+fn release_arg(a: &Value) -> Result<Option<AbapRelease>, String> {
+    optional(a, "abap_release", "a string", Value::as_str)?
+        .map(|r| abap_release(r, "abap_release"))
+        .transpose()
+}
+
 /// `fix` does not take the arguments that select parts of a source, as
 /// `origami fix` does not take `--lines` and `--changed`.
 fn reject_partial(a: &Value, key: &str) -> Result<(), String> {
@@ -641,17 +652,20 @@ fn reject_partial(a: &Value, key: &str) -> Result<(), String> {
 #[derive(Clone, Copy)]
 enum Mode<'a> {
     Format,
-    /// `origami fix`; `rules` is the `rules` argument, which replaces the
-    /// rules of the configuration.
+    /// `origami fix`; `rules` and `release` are the `rules` and
+    /// `abap_release` arguments, which replace those of the configuration.
     Fix {
         rules: Option<&'a [FixRule]>,
+        release: Option<AbapRelease>,
     },
 }
 
-/// The rules of a `fix` call and its rewrites.
+/// The rules of a `fix` call, its rewrites, and the W102 messages of the
+/// rules that do not run at its release.
 struct FixInfo {
     rules: Vec<&'static str>,
     rewrites: Vec<Rewrite>,
+    not_running: Vec<String>,
 }
 
 impl Mode<'_> {
@@ -663,23 +677,33 @@ impl Mode<'_> {
         }
     }
 
-    /// Formats or fixes `input`; `configured` are the rules of the config.
+    /// Formats or fixes `input`; `configured` are the `[fix]` settings of
+    /// the config.
     fn run(
         self,
         input: &[u8],
         hint: &LanguageHint,
         opts: &Options,
-        configured: Vec<FixRule>,
+        configured: FixConfig,
         lines: &[(u32, u32)],
     ) -> (FormatResult, Option<FixInfo>) {
         match self {
             Mode::Format => (format_source(input, hint, opts, lines), None),
-            Mode::Fix { rules } => {
-                let rules = rules.map_or(configured, <[FixRule]>::to_vec);
-                let f = fix_source(input, hint, opts, &rules);
+            Mode::Fix { rules, release } => {
+                let key = if rules.is_some() {
+                    "rules"
+                } else {
+                    "fix.rules"
+                };
+                let fix = FixConfig {
+                    rules: rules.map_or(configured.rules, <[FixRule]>::to_vec),
+                    release: release.or(configured.release),
+                };
+                let f = fix_source(input, hint, opts, &fix);
                 let fixed = FixInfo {
-                    rules: rules.iter().map(|r| r.id).collect(),
+                    rules: fix.rules.iter().map(|r| r.id).collect(),
                     rewrites: f.rewrites,
+                    not_running: fix.not_running(key),
                 };
                 (f.result, Some(fixed))
             }
@@ -704,11 +728,14 @@ struct Tally {
     rewrites: BTreeMap<&'static str, usize>,
     /// Statements kept as written (W005).
     kept: usize,
+    /// W102: rules that did not run at the release.
+    not_running: BTreeSet<String>,
 }
 
 impl Tally {
     fn add(&mut self, fixed: &FixInfo, diags: &[origami_core::Reported]) {
         self.rules.extend(fixed.rules.iter().copied());
+        self.not_running.extend(fixed.not_running.iter().cloned());
         for r in &fixed.rewrites {
             *self.rewrites.entry(r.rule).or_default() += 1;
         }
@@ -745,6 +772,9 @@ impl Tally {
                 self.kept
             ));
         }
+        for m in &self.not_running {
+            s.push_str(&format!("; W102: {m}"));
+        }
         s
     }
 }
@@ -755,15 +785,16 @@ fn source_tool(a: &Value, fix: bool) -> Result<Value, String> {
     let source = optional(a, "source", "a string", Value::as_str)?;
     let filename = optional(a, "filename", "a string", Value::as_str)?;
     let language = optional(a, "language", "a string", Value::as_str)?;
-    let rules = if fix {
+    let (rules, release) = if fix {
         reject_partial(a, "lines")?;
-        rules_arg(a)?
+        (rules_arg(a)?, release_arg(a)?)
     } else {
-        None
+        (None, None)
     };
     let mode = if fix {
         Mode::Fix {
             rules: rules.as_deref(),
+            release,
         }
     } else {
         Mode::Format
@@ -876,15 +907,16 @@ fn files_tool(a: &Value, fix: bool, cancel: &AtomicBool) -> Result<Value, String
     })?
     .unwrap_or_default();
     let write = optional(a, "write", "a boolean", Value::as_bool)?.unwrap_or(false);
-    let rules = if fix {
+    let (rules, release) = if fix {
         reject_partial(a, "changed")?;
-        rules_arg(a)?
+        (rules_arg(a)?, release_arg(a)?)
     } else {
-        None
+        (None, None)
     };
     let mode = if fix {
         Mode::Fix {
             rules: rules.as_deref(),
+            release,
         }
     } else {
         Mode::Format
@@ -1144,6 +1176,7 @@ mod tests {
         let fixed = |rewrites| FixInfo {
             rules: vec!["ABAP-FIX-001"],
             rewrites,
+            not_running: Vec::new(),
         };
         let at = origami_core::Position {
             line: 1,
@@ -1166,6 +1199,24 @@ mod tests {
         assert_eq!(
             tally.summary(),
             "2 rewrites: ABAP-FIX-001 ×2; 3 statement(s) kept as written (W005)"
+        );
+    }
+
+    /// No rule that ships needs a release yet, so the message is built.
+    #[test]
+    fn the_summary_names_a_rule_that_did_not_run_once() {
+        let not_running = vec!["`ABAP-FIX-900` in `rules` does not run".to_string()];
+        let fixed = || FixInfo {
+            rules: vec!["ABAP-FIX-001", "ABAP-FIX-900"],
+            rewrites: Vec::new(),
+            not_running: not_running.clone(),
+        };
+        let mut tally = Tally::default();
+        tally.add(&fixed(), &[]);
+        tally.add(&fixed(), &[]);
+        assert_eq!(
+            tally.summary(),
+            "No rewrites; W102: `ABAP-FIX-900` in `rules` does not run"
         );
     }
 

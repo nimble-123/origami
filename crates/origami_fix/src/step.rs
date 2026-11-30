@@ -1,5 +1,6 @@
 //! The input of one pipeline step.
 
+use crate::Release;
 use origami_abap::structure;
 use origami_syntax::{
     Diagnostic, SourceText, Token, TokenIndex, TokenStream, Trivia, TriviaPosition,
@@ -17,6 +18,9 @@ pub struct Step {
     /// Token ranges of the statements, each up to and including its period
     /// (the structural pass, `origami_abap::structure`).
     pub statements: Vec<Range<usize>>,
+    /// The configured `abap_release`, the same in every step of a run; `None`
+    /// when it is not set.
+    pub release: Option<Release>,
     /// Indices into `stream.trivia` of the comments. Their anchors ascend,
     /// which those of all trivia do not (whitespace before an end-of-line
     /// comment leads the next token).
@@ -25,7 +29,7 @@ pub struct Step {
 
 impl Step {
     /// Lexes `text` and runs the structural pass; an error there is E001 to
-    /// E004.
+    /// E004. The step has no release.
     pub fn new(text: String) -> Result<Step, Diagnostic> {
         let stream = origami_abap::lex(&SourceText::from_normalized(text.as_str()))?;
         let statements = structure::check(&text, &stream)?
@@ -39,6 +43,7 @@ impl Step {
             text,
             stream,
             statements,
+            release: None,
             comments,
         })
     }

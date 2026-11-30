@@ -2391,6 +2391,93 @@ fn fix_rules_of_the_wrong_type_are_e020() {
 }
 
 #[test]
+fn fix_abap_release_takes_two_spellings_and_anything_else_is_e020() {
+    for release in ["7.54", "754", "7.02", "8.16"] {
+        let d = dir();
+        let config = format!("[fix]\nrules = [\"ABAP-FIX-001\"]\nabap_release = \"{release}\"\n");
+        let (code, doc) = fix_diagnostics(d.path(), &config, &["--strict", "z.prog.abap"]);
+        assert_eq!(code, Some(0), "{release}: {doc}");
+    }
+    for (value, what) in [
+        (
+            "\"7.5\"",
+            "must be an ABAP release such as \"7.54\" or \"754\", got `7.5`",
+        ),
+        ("\"latest\"", "got `latest`"),
+        ("7.54", "must be a string"),
+    ] {
+        let d = dir();
+        let config = format!("[fix]\nabap_release = {value}\n");
+        let (code, doc) = fix_diagnostics(d.path(), &config, &["z.prog.abap"]);
+        assert_eq!(code, Some(3), "{value}");
+        let d0 = &doc["files"][0]["diagnostics"][0];
+        assert_eq!(d0["code"], "E020", "{value}");
+        let msg = d0["message"].as_str().unwrap();
+        assert!(
+            msg.contains("`fix.abap_release`") && msg.contains(what),
+            "{msg}"
+        );
+        // The plain command does not read the section.
+        origami()
+            .current_dir(d.path())
+            .args(["--strict", "z.prog.abap"])
+            .assert()
+            .code(0)
+            .stderr("");
+    }
+}
+
+#[test]
+fn mcp_fix_takes_abap_release_next_to_rules() {
+    let d = dir();
+    write(d.path(), "a.prog.abap", "IF a EQ b.\nENDIF.\n");
+    write(d.path(), "origami.toml", "[fix]\nabap_release = \"7.50\"\n");
+    let args = |release: serde_json::Value| {
+        serde_json::json!({"source": "IF a EQ b.\nENDIF.\n", "filename": "z.prog.abap",
+            "rules": ["ABAP-FIX-001"], "abap_release": release})
+    };
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            tool_call(1, "fix", args(serde_json::json!("7.54"))),
+            tool_call(2, "fix", args(serde_json::json!("754"))),
+            tool_call(
+                3,
+                "fix_files",
+                serde_json::json!({"rules": ["ABAP-FIX-001"], "abap_release": "7.58"}),
+            ),
+            tool_call(4, "fix", args(serde_json::json!("7.5"))),
+            tool_call(5, "fix", args(serde_json::json!(7.54))),
+            tool_call(
+                6,
+                "fix_files",
+                serde_json::json!({"abap_release": "x", "write": true}),
+            ),
+        ],
+    );
+    for r in &replies[..2] {
+        let s = &r["result"]["structuredContent"];
+        assert_eq!(s["source"], "IF a = b.\nENDIF.\n", "{r}");
+        assert_eq!(s["summary"], "1 rewrite: ABAP-FIX-001 ×1", "{r}");
+    }
+    assert_eq!(replies[2]["result"]["structuredContent"]["rewrites"], 1);
+    for r in &replies[3..] {
+        assert_eq!(r["error"]["code"], -32602, "{r}");
+    }
+    let message = replies[3]["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("`abap_release` must be an ABAP release"),
+        "{message}"
+    );
+    // Nothing was written.
+    assert_eq!(
+        fs::read_to_string(d.path().join("a.prog.abap")).unwrap(),
+        "IF a EQ b.\nENDIF.\n"
+    );
+}
+
+#[test]
 fn an_unknown_key_in_the_fix_section_is_w101_for_fix_only() {
     let d = dir();
     let (code, doc) = fix_diagnostics(

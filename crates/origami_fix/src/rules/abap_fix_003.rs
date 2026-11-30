@@ -2,7 +2,7 @@
 
 use super::structure_level::StructureLevels;
 use super::terms::Terms;
-use crate::{Change, Edit, Step};
+use crate::{Edit, Item, Step};
 use origami_abap::kinds::*;
 use origami_syntax::TokenIndex;
 
@@ -52,8 +52,11 @@ pub fn edits(step: &Step) -> Vec<Edit> {
             Some(Edit {
                 rule: ID,
                 anchor: at(c),
-                change: Change::Remove,
-                names: vec![at(c), at(a)],
+                range: c..a + 1,
+                with: vec![Item::Kept {
+                    token: at(a),
+                    glued: false,
+                }],
             })
         })
         .collect()
@@ -77,37 +80,33 @@ mod tests {
         case(
             "DATA: lv_count TYPE i.\n",
             "DATA lv_count TYPE i.\n",
-            &["remove(:) [: lv_count]"],
+            &[": lv_count → lv_count"],
         );
         case(
             "CLASS-METHODS: get_instance RETURNING VALUE(ro_instance) TYPE REF TO lcl_buffer.\n",
             "CLASS-METHODS get_instance RETURNING VALUE(ro_instance) TYPE REF TO lcl_buffer.\n",
-            &["remove(:) [: get_instance]"],
+            &[": get_instance → get_instance"],
         );
         case(
             "TYPES: BEGIN OF ty_s.\nTYPES END OF ty_s.\n",
             "TYPES BEGIN OF ty_s.\nTYPES END OF ty_s.\n",
-            &["remove(:) [: BEGIN]"],
+            &[": BEGIN → BEGIN"],
         );
         case(
             "WRITE:/10 lv_text.\n",
             "WRITE /10 lv_text.\n",
-            &["remove(:) [: /10]"],
+            &[": /10 → /10"],
         );
-        case(
-            "lv_result := 1.\n",
-            "lv_result = 1.\n",
-            &["remove(:) [: =]"],
-        );
+        case("lv_result := 1.\n", "lv_result = 1.\n", &[": = → ="]);
         case(
             "CONSTANTS: lc_max TYPE i VALUE 10 ##NO_TEXT.\n",
             "CONSTANTS lc_max TYPE i VALUE 10 ##NO_TEXT.\n",
-            &["remove(:) [: lc_max]"],
+            &[": lc_max → lc_max"],
         );
         case(
             "DATA: \" comment on declaration\n          lo_item TYPE REF TO cl_item.\n",
             "DATA \" comment on declaration\n          lo_item TYPE REF TO cl_item.\n",
-            &["remove(:) [: lo_item]"],
+            &[": lo_item → lo_item"],
         );
     }
 
@@ -165,7 +164,7 @@ mod tests {
         case(
             "DATA: a TYPE i ##NEEDED.\n",
             "DATA a TYPE i ##NEEDED.\n",
-            &["remove(:) [: a]"],
+            &[": a → a"],
         );
         // two colons, a comma anywhere (also inside a bracket)
         none("DATA: a TYPE i VALUE 1: b.\n");
@@ -184,20 +183,16 @@ mod tests {
         case(
             "CALL METHOD o->m: EXPORTING a = 1.\n",
             "CALL METHOD o->m EXPORTING a = 1.\n",
-            &["remove(:) [: EXPORTING]"],
+            &[": EXPORTING → EXPORTING"],
         );
-        case("x = : 1.\n", "x = 1.\n", &["remove(:) [: 1]"]);
-        case("DATA:j TYPE i.\n", "DATA j TYPE i.\n", &["remove(:) [: j]"]);
-        case("DATA: 'lit'.\n", "DATA 'lit'.\n", &["remove(:) [: 'lit']"]);
-        case(
-            "WRITE:|a{ b }|.\n",
-            "WRITE |a{ b }|.\n",
-            &["remove(:) [: |a{]"],
-        );
+        case("x = : 1.\n", "x = 1.\n", &[": 1 → 1"]);
+        case("DATA:j TYPE i.\n", "DATA j TYPE i.\n", &[": j → j"]);
+        case("DATA: 'lit'.\n", "DATA 'lit'.\n", &[": 'lit' → 'lit'"]);
+        case("WRITE:|a{ b }|.\n", "WRITE |a{ b }|.\n", &[": |a{ → |a{"]);
         case(
             "WRITE: |text|.\n",
             "WRITE |text|.\n",
-            &["remove(:) [: |text|]"],
+            &[": |text| → |text|"],
         );
     }
 
@@ -206,7 +201,7 @@ mod tests {
         case(
             "DATA: a TYPE i.\nDATA: b TYPE i, c TYPE i.\nDATA: d TYPE i.\n",
             "DATA a TYPE i.\nDATA: b TYPE i, c TYPE i.\nDATA d TYPE i.\n",
-            &["remove(:) [: a]", "remove(:) [: d]"],
+            &[": a → a", ": d → d"],
         );
     }
 
@@ -216,12 +211,12 @@ mod tests {
         case(
             "DATA \" c\n  : a TYPE i.\n",
             "DATA \" c\n  a TYPE i.\n",
-            &["remove(:) [: a]"],
+            &[": a → a"],
         );
         case(
             "DATA: \" on the colon\n  a TYPE i.\n",
             "DATA \" on the colon\n  a TYPE i.\n",
-            &["remove(:) [: a]"],
+            &[": a → a"],
         );
         // condition 5: two end-of-line comments cannot meet
         none("DATA \" one\n  : \" two\n  a TYPE i.\n");
@@ -229,7 +224,7 @@ mod tests {
         case(
             "DATA\n  \" lead\n  : a TYPE i.\n",
             "DATA\n  \" lead\n  a TYPE i.\n",
-            &["remove(:) [: a]"],
+            &[": a → a"],
         );
     }
 
@@ -245,14 +240,14 @@ mod tests {
         case(
             "TYPES: BEGIN OF ty_s.\nTYPES: comp TYPE i.\nTYPES: END OF ty_s.\nTYPES: ty_t TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.\n",
             "TYPES BEGIN OF ty_s.\nTYPES: comp TYPE i.\nTYPES: END OF ty_s.\nTYPES ty_t TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.\n",
-            &["remove(:) [: BEGIN]", "remove(:) [: ty_t]"],
+            &[": BEGIN → BEGIN", ": ty_t → ty_t"],
         );
         // every kind of statement inside has the level
         none("TYPES BEGIN OF t.\nCLEAR: a.\nDATA: b TYPE i.\nTYPES END OF t.\n");
         case(
             "TYPES BEGIN OF t.\nTYPES END OF t.\nCLEAR: a.\n",
             "TYPES BEGIN OF t.\nTYPES END OF t.\nCLEAR a.\n",
-            &["remove(:) [: a]"],
+            &[": a → a"],
         );
         // the opening statement has the level of the ones in front of it
         none("TYPES BEGIN OF a.\nTYPES: BEGIN OF b.\nTYPES END OF b.\nTYPES END OF a.\n");
@@ -272,24 +267,24 @@ mod tests {
         case(
             "DATA: BEGIN OF status_ztab.  \"state vector\n  INCLUDE STRUCTURE vimstatus.\nDATA: END OF status_ztab.\n",
             "DATA BEGIN OF status_ztab.  \"state vector\n  INCLUDE STRUCTURE vimstatus.\nDATA: END OF status_ztab.\n",
-            &["remove(:) [: BEGIN]"],
+            &[": BEGIN → BEGIN"],
         );
         // an INCLUDE is a statement with the lead word INCLUDE
         case(
             "TYPES: BEGIN OF t.\ninclude = 1.\n",
             "TYPES BEGIN OF t.\ninclude = 1.\n",
-            &["remove(:) [: BEGIN]"],
+            &[": BEGIN → BEGIN"],
         );
         case(
             "TYPES: BEGIN OF t.\nTYPES x TYPE i.\nINCLUDE TYPE y.\n",
             "TYPES BEGIN OF t.\nTYPES x TYPE i.\nINCLUDE TYPE y.\n",
-            &["remove(:) [: BEGIN]"],
+            &[": BEGIN → BEGIN"],
         );
         // no next statement
         case(
             "TYPES: BEGIN OF t.\n",
             "TYPES BEGIN OF t.\n",
-            &["remove(:) [: BEGIN]"],
+            &[": BEGIN → BEGIN"],
         );
         // an END OF behind an INCLUDE at level 0 (the BEGIN OF is missing)
         case(
@@ -301,13 +296,13 @@ mod tests {
         case(
             "##NEEDED TYPES: BEGIN OF t.\nINCLUDE TYPE x.\nTYPES END OF t.\n",
             "##NEEDED TYPES BEGIN OF t.\nINCLUDE TYPE x.\nTYPES END OF t.\n",
-            &["remove(:) [: BEGIN]"],
+            &[": BEGIN → BEGIN"],
         );
         // only TYPES has the exception: other statements of the first token
         case(
             "TYPES: a TYPE i.\nINCLUDE TYPE x.\n",
             "TYPES a TYPE i.\nINCLUDE TYPE x.\n",
-            &["remove(:) [: a]"],
+            &[": a → a"],
         );
     }
 
@@ -320,7 +315,7 @@ mod tests {
         case(
             "types:begin of t.\ntypes:x type i.\ntypes:end of t.\ntypes:y type i.\n",
             "types begin of t.\ntypes:x type i.\ntypes:end of t.\ntypes y type i.\n",
-            &["remove(:) [: begin]", "remove(:) [: y]"],
+            &[": begin → begin", ": y → y"],
         );
         // what follows OF does not matter
         for opener in [
@@ -339,7 +334,7 @@ mod tests {
         case(
             "TYPES BEGIN OF a.\nTYPES BEGIN OF b.\nTYPES: x TYPE i.\nTYPES END OF b.\nTYPES: y TYPE i.\nTYPES END OF a.\nTYPES: z TYPE i.\n",
             "TYPES BEGIN OF a.\nTYPES BEGIN OF b.\nTYPES: x TYPE i.\nTYPES END OF b.\nTYPES: y TYPE i.\nTYPES END OF a.\nTYPES z TYPE i.\n",
-            &["remove(:) [: z]"],
+            &[": z → z"],
         );
         // a BEGIN OF that is never closed: the rest of the file stays above 0
         none("TYPES BEGIN OF t.\nCLASS c DEFINITION.\nENDCLASS.\nDATA: a TYPE i.\nCLEAR: b.\n");
@@ -354,14 +349,14 @@ mod tests {
         case(
             "DATA END OF s.\nDATA BEGIN OF t.\nDATA: a TYPE i.\n",
             "DATA END OF s.\nDATA BEGIN OF t.\nDATA a TYPE i.\n",
-            &["remove(:) [: a]"],
+            &[": a → a"],
         );
         // the balance counts chained and unchained, and the statement's own
         // balance does not count
         case(
             "DATA: BEGIN OF s, a TYPE i, END OF s.\nDATA: b TYPE i.\n",
             "DATA: BEGIN OF s, a TYPE i, END OF s.\nDATA b TYPE i.\n",
-            &["remove(:) [: b]"],
+            &[": b → b"],
         );
         none("TYPES: a TYPE i, END OF t.\nDATA: b TYPE i.\n");
         none("DATA: BEGIN OF s, a TYPE i.\nDATA: b TYPE i.\n");
@@ -396,7 +391,7 @@ mod tests {
             case(
                 &format!("{other}\nDATA: a TYPE i.\n"),
                 &format!("{other}\nDATA a TYPE i.\n"),
-                &["remove(:) [: a]"],
+                &[": a → a"],
             );
         }
     }
@@ -411,7 +406,7 @@ mod tests {
             "DATA a TYPE t VALUE ( begin of ).\nDATA: b TYPE i.\n",
         ] {
             let after = before.replace("DATA: b", "DATA b");
-            case(before, &after, &["remove(:) [: b]"]);
+            case(before, &after, &[": b → b"]);
         }
         // an END OF in brackets does not balance a BEGIN OF
         none("DATA BEGIN OF s.\nDATA a TYPE t VALUE ( end of ).\nDATA: b TYPE i.\n");
@@ -425,7 +420,7 @@ mod tests {
         case(
             "DEFINE m.\n  DATA: BEGIN OF &1.\nEND-OF-DEFINITION.\nDATA: a TYPE i.\n",
             "DEFINE m.\n  DATA: BEGIN OF &1.\nEND-OF-DEFINITION.\nDATA a TYPE i.\n",
-            &["remove(:) [: a]"],
+            &[": a → a"],
         );
         // ... and its END OF does not close the structure in front of it
         none(

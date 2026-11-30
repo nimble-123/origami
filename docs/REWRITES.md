@@ -27,6 +27,7 @@ specification both are written from.
 ```toml
 [fix]
 rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
+abap_release = "7.54"
 ```
 
 * `rules` is a list of rule IDs. The first version has no per-rule options.
@@ -35,6 +36,26 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
   twice runs once.
 * The order of the list does not matter: the rules always run in the order
   of their IDs (F.7).
+* `abap_release` is the ABAP release the code must compile against, as a
+  string in one of two spellings: `"7.54"`, as in ABAP Cleaner's list of
+  releases and in SAP's release notes, or `"754"`, as in ABAP Cleaner's
+  `--release` and in the release ADT reports for a system. The major
+  release is 7, 8 or 9, the minor release has two digits (`"7.02"`,
+  `"7.40"`, `"7.58"`, `"8.16"`). Releases compare by their number, as
+  ABAP Cleaner 1.29.2 compares them (`Rule.isCleanupAllowedFor`): 7.02 <
+  7.40 < 7.58 < 8.16. Any other value, `"7.5"` and `"latest"` included, is
+  E020, and so is a value that is not a string. Without the setting, no
+  release is known.
+* A rule may have a **minimum release**, stated in its section. It runs
+  only when `abap_release` is set and at least that release. A rule listed
+  in `rules` that does not run for this reason is reported once per
+  configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
+  `--strict`), not silently left out. The rules of this document have no
+  minimum release.
+* A rule may also depend on the release in what it writes (for example
+  `ADD 1 TO x` as `x += 1` from 7.54 and as `x = x + 1` below). The rule
+  and its check read the configured release; such a rule states the
+  difference in its "After".
 * An unknown key in `[fix]` is W101, as for every other section.
   `origami format` does not read `[fix]`.
 
@@ -149,39 +170,124 @@ more to go wrong: ABAP-FIX-001 also needs an operand on both sides of the
 operator, and a reserved word never counts as an operand; ABAP-FIX-002
 needs the complete `NOT … IS` predicate pattern.
 
+### Edits
+
+A rule reports each change as an **edit**: its rule ID, its anchor token
+(where its pattern starts), a **range** and a **sequence**.
+
+* The **range** is one or more consecutive tokens of one statement. It
+  never holds the period or a verbatim token. An edit **names** the tokens
+  of its range; every other token stays as it is.
+* The **sequence** is what stands in the place of the range in the output,
+  in order. Each item is either a **kept** token, a token of the range with
+  its kind and text unchanged byte for byte, which appears at most once, or
+  a **new** token, whose text the rule gives. Each item has its `glued`
+  flag. A token of the range that the sequence does not keep is
+  **removed**. Kept tokens may stand in another order than in the input, so
+  an operand of any length, with its brackets, comments and pragmas, moves
+  as a run of kept tokens.
+* A kept token keeps its comments ("Comments of removed and moved tokens").
+  A token that changes its place without its comments (the `NOT` of
+  ABAP-FIX-002) is removed and written anew, a new token with the same
+  text.
+* A new token, written where the sequence puts it, is exactly one token
+  with the given text and `glued` flag: it does not merge with the token
+  before or after it, and it does not open a literal, string template or
+  comment that runs on. It is no period, comma, colon or pragma, and no
+  verbatim region. Statements are not split or joined, and chains not
+  changed, by a new token; that is for a later version of this document.
+  A comma or colon may be removed or kept.
+* Brackets introduced or removed leave the brackets of the statement
+  balanced: `(`/`)`, `[`/`]`, `{`/`}` and string templates, where a new
+  `|…{`, `}…{` or `}…|` counts as a bracket ("Terms"). Removing both
+  brackets of a pair, or inserting both, keeps the balance.
+* The ranges of the edits a rule reports in one step neither overlap nor
+  touch: at least one token no edit names stands between two of them. Two
+  changes close together are one edit.
+* The **position** of an edit in the output is its first new token; without
+  one, its first item; with an empty sequence, the token after its range.
+  `--review` puts the edit's note below the line of its position.
+
+A rule whose output depends on `abap_release` reads the configured release;
+so does its check.
+
+The three rules of this document in these terms: ABAP-FIX-001 replaces the
+range T by a new token, ABAP-FIX-002 the range from N to `IS` by the
+operand, `IS` and a new `NOT`, ABAP-FIX-003 the range of the colon and the
+token after it by that token, unglued.
+
 ### Comments of removed and moved tokens
 
-ABAP-FIX-002 and ABAP-FIX-003 take a token out of its place. Its comments
-stay in the statement, in the same order among the remaining tokens, with
-the same text, syntax and placement:
+An edit changes no comment. Every comment stays in the edit's statement,
+with its text, syntax and placement; a comment never changes between end of
+line and own line, as in `format` ([STYLE.md](STYLE.md), ABAP-SPACE-001).
+Comments are attached to tokens; where they go after an edit:
 
-* Comments that led the token now lead the next remaining token, in front
-  of that token's own leading comments.
-* Comments that trailed the token now trail the previous remaining token.
-  If that token already has a trailing comment, the edit is not made: a
-  token cannot carry two end-of-line comments.
+* A token outside every range keeps its comments.
+* A kept token keeps its comments, leading and trailing, wherever the
+  sequence puts it: a moved operand takes the comments inside it and at its
+  ends along.
+* Comments that led a removed token lead the next token that stays: the
+  next kept token of the range in the order of the input, or else the token
+  after the range. When the removed token is the first of the range and the
+  sequence is not empty, they lead the edit's first item instead, a new one
+  too (a comment line in front of `MOVE a TO b.` stays in front of
+  `b = a.`).
+* Comments that trailed a removed token trail the previous token that
+  stays: the previous kept token of the range in the order of the input, or
+  else the token before the range. When the removed token is the last of
+  the range and the sequence is not empty, they trail the edit's last item
+  instead. If no token of the statement stays before the removed token
+  (the range starts at the statement's first token and keeps none in front
+  of it), the edit is not made: the comment would leave its statement.
+* Comments that end on the same token keep their order in the input: those
+  of a removed token in front of the token's own leading comments and
+  after its own trailing comment.
+* A token cannot carry two end-of-line comments. If two would trail one
+  token, the edit is not made. A rule leaves such a statement itself
+  (condition 7 of ABAP-FIX-002, condition 5 of ABAP-FIX-003); if it does
+  not, the checker rejects the edit (F.4).
+* A token after an end-of-line comment or a comment line is not glued. A
+  sequence that glues such a token is not made (F.2): a rule that moves a
+  comment in front of a glued period, for example, leaves the statement.
 
-A comment never changes between end of line and own line, as in `format`
-([STYLE.md](STYLE.md), ABAP-SPACE-001).
+For the first rules this gives: the comments of T stay with the new token
+of ABAP-FIX-001. Those that led the `NOT` of ABAP-FIX-002 or the colon of
+ABAP-FIX-003, the first token of their range, lead the first token of the
+operand or the token after the colon; those that trailed it trail the token
+before it.
+
+**Pragmas** are tokens. An edit never creates a pragma (no new token is
+one), never removes one (every pragma of a range is kept) and never changes
+one (a kept token is unchanged). A pragma in a range moves with the tokens
+it belongs to: in the output, the token directly before it in the input
+still stands directly before it, or the token directly after it in the
+input still stands directly after it (`MOVE a ##NO_TEXT TO b.` may become
+`b = a ##NO_TEXT.`).
 
 ## Fix invariants
 
 These hold for every `origami fix` run. The checker verifies F.1 to F.6 on
-every run; F.7 to F.10 are properties of the pipeline. The tests named here:
-`fix.rs` (`crates/origami_core/tests/`) tests each invariant with test-only
-rules; `checks.rs` and `passes.rs` (`crates/origami_fix/tests/`) test each
-rule's F.3 check against this document and the repeated pass; `fix_rules.rs`
+every run; F.7 to F.10 are properties of the pipeline. The generic part of
+the checker (F.1, F.2, F.4 to F.6) knows the edit model of "Edits" but no
+rule; it derives the output each statement must have from the edits as
+reported, and never calls the code that applied them. The tests named
+here: `fix.rs` (`crates/origami_core/tests/`) tests each invariant with
+test-only rules, and `fix_sequences.rs` edits that insert, remove and move
+token sequences, faulty ones, and `abap_release`; `checks.rs` and
+`passes.rs` (`crates/origami_fix/tests/`) test each rule's F.3 check
+against this document and the repeated pass; `fix_rules.rs`
 (`crates/origami_core/tests/`) runs the fixtures in `fix_rules/<ID>/` and
 `fix_rules/all/`: expected output, no W005, idempotence.
 
 | # | Rule | Test |
 |---|---|---|
-| F.1 | A rule reports each edit with its rule ID and its anchor token (the operator for ABAP-FIX-001, the `NOT` for ABAP-FIX-002, the colon for ABAP-FIX-003). | `fix.rs` |
-| F.2 | With the tokens that edits name left out of both, the input and output token sequences are identical: same number, kinds, texts byte for byte and `glued` flags, and the same comments attached to the same tokens in the same position, except for the re-anchored comments of F.4. A statement without an edit is identical as a whole. | `fix.rs` |
-| F.3 | Each edit satisfies the preconditions of exactly one enabled rule at its anchor, and the tokens it names are exactly the rule's "after" for that anchor. The checker derives the "after" from this document, not from the rule's code. | `fix.rs`, `checks.rs` |
-| F.4 | No comment and no pragma is lost, duplicated, changed or moved to another statement. Within a statement, the comments keep their order among the tokens, their text, syntax and placement; only the comments of a removed or moved token change their anchor, as described above. A pragma token is never named by an edit of the first three rules, so it keeps its place among the tokens no edit names. | `fix.rs` |
-| F.5 | A verbatim region (an `OPAQUE` token: AMDP body, `EXEC SQL`, macro body) is never named by an edit and is unchanged byte for byte. | `fix.rs` |
-| F.6 | An edit names tokens of one statement only and never a period, so the statements of the rewritten file correspond one to one to those of the input. No rule specified here spans statements. | `fix.rs` |
+| F.1 | A rule reports each edit with its rule ID, its anchor token (the operator for ABAP-FIX-001, the `NOT` for ABAP-FIX-002, the colon for ABAP-FIX-003), which lies in the edit's range, and its range and sequence. | `fix.rs` |
+| F.2 | With the ranges of the edits left out of both, the input and output token sequences are identical: same number, kinds, texts byte for byte and `glued` flags, and the same comments attached to the same tokens in the same position. In the place of each range the output holds exactly the edit's sequence: each kept token, a token of the range kept at most once, with its kind and text and the `glued` flag of the sequence, and each new token as one token with exactly the text and `glued` flag of the sequence. The ranges of one step neither overlap nor touch. A statement without an edit is identical as a whole. | `fix.rs`, `fix_sequences.rs` |
+| F.3 | Each edit satisfies the preconditions of exactly one enabled rule at its anchor, and its range and sequence are exactly the rule's "after" for that anchor. The checker derives the "after" from this document, not from the rule's code. Its check sees the input, the output, the edit, where each input token went and where the sequence stands; F.2 already holds there, so the check reads the "after" from the edit and the output agrees with it. | `fix.rs`, `checks.rs` |
+| F.4 | No comment and no pragma is lost, duplicated, changed or moved to another statement. Within a statement, the comments keep their order, text, syntax and placement, and each ends on the token that "Comments of removed and moved tokens" names; no token carries two end-of-line comments. No pragma is created or removed by an edit, and a moved pragma keeps a neighbour it had. | `fix.rs`, `fix_sequences.rs` |
+| F.5 | A verbatim region (an `OPAQUE` token: AMDP body, `EXEC SQL`, macro body) is never in a range, no new token is one, and it is unchanged byte for byte. | `fix.rs`, `fix_sequences.rs` |
+| F.6 | A range lies in one statement and never holds its period, and no new token is a period, comma or colon, so the statements of the rewritten file correspond one to one to those of the input. No rule specified here spans statements. | `fix.rs`, `fix_sequences.rs` |
 | F.7 | The rules run in the order of their IDs, each on the output of the one before. The checker checks each step against the input of that step. The pass over the rules is repeated until a pass makes no edit, at most four times, because a rule can make room for an earlier one (`CHECK a AND: NOT b IS INITIAL.`: ABAP-FIX-003 removes the colon, then ABAP-FIX-002 matches). | `fix.rs`, `passes.rs` |
 | F.8 | `fix` is idempotent: run on its own output, no rule makes an edit. | `fix.rs`, `fix_rules.rs`, `passes.rs` |
 | F.9 | A file with a structural error (E001 to E005) is neither rewritten nor formatted. | `fix.rs` |
@@ -199,9 +305,15 @@ included.
    (5 with `--strict`), scope file, the run continues. The message names
    the rule whose step failed. The other statements of the file keep their
    edits.
-3. A difference the checker cannot attribute to one statement (for example
-   a changed number of statements) discards all edits of the file, which
-   is then formatted only. W005 is reported once for the file.
+3. When the rewritten source of a step does not lex, fails the structural
+   pass (an unbalanced bracket, for example) or has another number of
+   statements, the edits of each statement of that step are applied alone;
+   each statement whose edits fail so (a new token that is a period or
+   opens a literal) is discarded as in 1.
+4. A difference the checker cannot attribute to one statement (an anchor
+   outside the source, a failure that only the edits of several statements
+   together cause) discards all edits of the file, which is then formatted
+   only. W005 is reported once for the file.
 
 W005 is listed in [CLI.md](CLI.md) and defined in
 `crates/origami_syntax/src/diagnostic.rs`.
@@ -380,7 +492,10 @@ hold:
 and put directly after `IS`, in front of P. N keeps its text (`not` stays
 `not`; letter case is a matter for `format`). Every token keeps its
 `glued` flag; all of N, the first token of X, `IS` and P are unglued before
-and after. The edit names N, `IS` and P; the tokens of X do not change.
+and after. The edit names N, the tokens of X and `IS`: its sequence keeps
+the tokens of X and `IS` and ends with a new token with N's text, since N
+moves without its comments (section "Edits"). The tokens of X and P do not
+change.
 
 Comments: those that led N now lead the first token of X; those that
 trailed N now trail the token before N. Comments attached to `IS` and to P
@@ -550,7 +665,8 @@ No rule adds or removes a `BEGIN`, `END`, `OF`, `INCLUDE` or declaration
 keyword, so the levels are the same in every step and pass (F.7).
 
 **After.** C is removed. A is no longer glued (a blank separates it from the
-token before C). No other token changes. The edit names C and A.
+token before C). No other token changes. The edit names C and A; its
+sequence is A alone, kept and unglued.
 
 Comments: those that led C now lead A, in front of A's own leading
 comments; those that trailed C now trail the token before C, with their

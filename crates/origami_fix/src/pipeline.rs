@@ -12,8 +12,8 @@
 //! are bounded by the number of statements; in practice a round reports
 //! all failures of its step at once.
 
-use crate::check::{self, Failures, Transition};
-use crate::{Rule, Step, Violation, apply};
+use crate::check::{self, Failures, Mapping, Transition};
+use crate::{Edit, Item, Release, Rule, Step, Violation, apply};
 use origami_syntax::{Code, Diagnostic, TokenIndex};
 use std::collections::BTreeMap;
 
@@ -33,20 +33,28 @@ pub struct Rewritten {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Applied {
     pub rule: &'static str,
-    /// The anchor's index in the rewritten source; for a removed anchor,
-    /// the token that followed it.
+    /// The edit's position in the rewritten source: its first new token;
+    /// without one, its first token; without any, the token after its
+    /// range.
     pub token: TokenIndex,
 }
 
-/// Rewrites normalized ABAP source text with `rules`. A source with a
-/// structural error (E001 to E004) is not rewritten (F.9).
-pub fn rewrite(text: &str, rules: &[Rule]) -> Rewritten {
-    let mut rules = rules.to_vec();
+/// Rewrites normalized ABAP source text with `rules` at `release`, the
+/// configured `abap_release`. A rule that does not run at `release` (see
+/// [`Rule::runs_at`]) is left out. A source with a structural error (E001
+/// to E004) is not rewritten (F.9).
+pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritten {
+    let mut rules: Vec<Rule> = rules
+        .iter()
+        .filter(|r| r.runs_at(release))
+        .copied()
+        .collect();
     rules.sort_by_key(|r| r.id);
     rules.dedup_by_key(|r| r.id);
-    let Ok(input) = Step::new(text.to_string()) else {
+    let Ok(mut input) = Step::new(text.to_string()) else {
         return Rewritten::default();
     };
+    input.release = release;
     // Statements whose edits are discarded, with the rule whose step failed.
     let mut discarded: BTreeMap<usize, (&'static str, Violation)> = BTreeMap::new();
     loop {
@@ -119,28 +127,16 @@ fn run(
             }
             edited = true;
             let failed = |failures| Err((rule.id, failures));
-            let file = |v| Failures::from([(None, v)]);
             let failures = check::report(&step, rule.id, rule.check.is_some(), &edits);
             if !failures.is_empty() {
                 return failed(failures);
             }
-            let after = match Step::new(apply::apply(&step, &edits)) {
-                Ok(after) if after.statements.len() == step.statements.len() => after,
-                Ok(_) => {
-                    return failed(file(Violation::new(
-                        "F.6",
-                        "the number of statements changed",
-                    )));
-                }
-                Err(d) => {
-                    return failed(file(Violation::new(
-                        "F.2",
-                        format!("the rewritten source has a structural error: {}", d.message),
-                    )));
-                }
+            let after = match next(&step, &edits) {
+                Ok(after) => after,
+                Err(v) => return failed(localize(&step, &edits, v)),
             };
-            let (mut failures, map) = check::compare(&step, &after, &edits);
-            let t = Transition::new(&step, &after, &map);
+            let (mut failures, mapping) = check::compare(&step, &after, &edits);
+            let t = Transition::new(&step, &after, &mapping);
             if let Some(check) = rule.check {
                 for e in &edits {
                     let s = step.statement_of(e.anchor);
@@ -154,12 +150,22 @@ fn run(
             if !failures.is_empty() {
                 return failed(failures);
             }
+            // An earlier edit's token that this step removes follows to
+            // where the edit that removed it stands.
             for a in &mut applied {
-                a.token = follow(&map, a.token);
+                a.token = match edits
+                    .iter()
+                    .find(|e| e.range.contains(&(a.token.0 as usize)))
+                {
+                    Some(e) if mapping.tokens[a.token.0 as usize].is_none() => {
+                        position(&mapping, e)
+                    }
+                    _ => follow(&mapping.tokens, a.token),
+                };
             }
             applied.extend(edits.iter().map(|e| Applied {
                 rule: rule.id,
-                token: follow(&map, e.anchor),
+                token: position(&mapping, e),
             }));
             step = after;
         }
@@ -168,6 +174,55 @@ fn run(
         }
     }
     Ok((step, applied))
+}
+
+/// The output of `edits` applied to `step`: lexed, with the structural pass
+/// and the same number of statements, and with the step's release.
+fn next(step: &Step, edits: &[Edit]) -> Result<Step, Violation> {
+    match Step::new(apply::apply(step, edits)) {
+        Ok(mut after) if after.statements.len() == step.statements.len() => {
+            after.release = step.release;
+            Ok(after)
+        }
+        Ok(_) => Err(Violation::new("F.6", "the number of statements changed")),
+        Err(d) => Err(Violation::new(
+            "F.2",
+            format!("the rewritten source has a structural error: {}", d.message),
+        )),
+    }
+}
+
+/// The statements to blame when the output of all `edits` together fails
+/// `next` with `v`: those whose edits fail it on their own (a new token
+/// that is a period or opens a literal). If none does, the whole file.
+fn localize(step: &Step, edits: &[Edit], v: Violation) -> Failures {
+    let mut by_statement: BTreeMap<Option<usize>, Vec<Edit>> = BTreeMap::new();
+    for e in edits {
+        by_statement
+            .entry(step.statement_of(e.anchor))
+            .or_default()
+            .push(e.clone());
+    }
+    let failures: Failures = by_statement
+        .into_iter()
+        .filter_map(|(s, edits)| next(step, &edits).err().map(|v| (s, v)))
+        .collect();
+    if failures.is_empty() {
+        Failures::from([(None, v)])
+    } else {
+        failures
+    }
+}
+
+/// Where an edit stands in its step's output: its first new token, else
+/// its first token, else the token after its range.
+fn position(mapping: &Mapping, e: &Edit) -> TokenIndex {
+    let start = mapping.edits[&e.range.start];
+    match e.with.iter().position(|x| matches!(x, Item::New { .. })) {
+        Some(k) => TokenIndex((start + k) as u32),
+        None if !e.with.is_empty() => TokenIndex(start as u32),
+        None => follow(&mapping.tokens, TokenIndex(e.range.end as u32)),
+    }
 }
 
 /// Where input token `i` stands in a step's output; a removed token is

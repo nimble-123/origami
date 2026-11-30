@@ -35,7 +35,7 @@ fn base() -> PathBuf {
 }
 
 fn run(input: &[u8], hint: &LanguageHint, rules: &[FixRule]) -> Fixed {
-    fix(input, hint, &Options::default(), rules)
+    fix(input, hint, &Options::default(), rules, None)
 }
 
 fn output(f: &Fixed) -> String {
@@ -162,9 +162,9 @@ fn fix_explained_explains_the_rewritten_source() {
     for dir in ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "all"] {
         let input = std::fs::read(base().join(dir).join("input.prog.abap")).unwrap();
         let rules = rules_of(dir);
-        let (f, notes) = fix_explained(&input, &abap(), &opts, &rules);
+        let (f, notes) = fix_explained(&input, &abap(), &opts, &rules, None);
         assert_eq!(f, run(&input, &abap(), &rules), "{dir}");
-        let text = origami_fix::rewrite(std::str::from_utf8(&input).unwrap(), &rules)
+        let text = origami_fix::rewrite(std::str::from_utf8(&input).unwrap(), &rules, None)
             .text
             .expect("rewritten");
         let e = explain(text.as_bytes(), &abap(), &opts, &[]);
@@ -180,7 +180,7 @@ fn fix_explained_explains_the_rewritten_source() {
 fn a_rewritten_and_broken_statement_has_notes_on_the_same_lines() {
     let src = "IF lv_aaaaaaaaaaaaaaaaaaaa EQ lv_bbbbbbbbbbbbbbbbbbbbbbbb AND NOT lv_cccccccccccccccccccc IS INITIAL OR lv_e NE lv_f.\nENDIF.\n";
     let opts = Options::default();
-    let (f, notes) = fix_explained(src.as_bytes(), &abap(), &opts, &rules_of("all"));
+    let (f, notes) = fix_explained(src.as_bytes(), &abap(), &opts, &rules_of("all"), None);
     let out = output(&f);
     assert_eq!(f.rewrites.len(), 3, "{:?}", f.rewrites);
     let texts: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
@@ -212,17 +212,23 @@ fn fix_explained_without_a_rewrite_explains_the_input() {
         ("lv_a = 1.  lv_b = 2.\n", abap()),
         ("lv_a = 1\n", abap()),
     ] {
-        let (f, notes) = fix_explained(src.as_bytes(), &hint, &opts, &rules_of("all"));
+        let (f, notes) = fix_explained(src.as_bytes(), &hint, &opts, &rules_of("all"), None);
         let e = explain(src.as_bytes(), &hint, &opts, &[]);
         assert_eq!(f.result, e.result, "{src}");
         assert!(f.rewrites.is_empty());
         assert_eq!(notes, e.notes, "{src}");
     }
     // No notes for a source with an error, and for one that does not change.
-    let (f, notes) = fix_explained(b"lv_a = 1\n", &abap(), &opts, &rules_of("all"));
+    let (f, notes) = fix_explained(b"lv_a = 1\n", &abap(), &opts, &rules_of("all"), None);
     assert_eq!(f.result.status, Status::Error);
     assert!(notes.is_empty());
-    let (f, notes) = fix_explained(b"IF a = b.\nENDIF.\n", &abap(), &opts, &rules_of("all"));
+    let (f, notes) = fix_explained(
+        b"IF a = b.\nENDIF.\n",
+        &abap(),
+        &opts,
+        &rules_of("all"),
+        None,
+    );
     assert_eq!(f.result.status, Status::Unchanged);
     assert!(notes.is_empty());
 }

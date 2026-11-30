@@ -100,8 +100,8 @@ write `--changed=REF path…` or put the paths first (`origami src/
 |---|---|---|
 | `format` | `source`, optional `filename`, `language`, `lines` (`[[start, end]]`) | formatted text; `structuredContent`: `source`, `changed`, `status`, `diagnostics`. A structural error returns `isError: true` and the diagnostics. |
 | `format_files` | optional `paths`, `write` (default false), `changed` (git revision) | summary and unified diffs; `structuredContent.files`: per file `path`, `status`, `changed`, `diagnostics`, `diff` (or `diff_omitted: true`); `truncated` and `omitted` when the result was shortened |
-| `fix` (experimental) | `source`, optional `filename`, `language`, `rules` (rule IDs) | as `format`, plus the summary as a second text item; `structuredContent` adds `rules` (the IDs in effect), `rewrites` (`[{rule, line}]`, `line` in the result) and `summary` |
-| `fix_files` (experimental) | optional `paths`, `write` (default false), `rules` (rule IDs) | as `format_files`, plus the summary after the first line of the text; `structuredContent` adds `rules`, `rewrites` (the number of rewrites in all files) and `summary`, and each entry of `files` has `rewrites` (`[{rule, line}]`) |
+| `fix` (experimental) | `source`, optional `filename`, `language`, `rules` (rule IDs), `abap_release` | as `format`, plus the summary as a second text item; `structuredContent` adds `rules` (the IDs in effect), `rewrites` (`[{rule, line}]`, `line` in the result) and `summary` |
+| `fix_files` (experimental) | optional `paths`, `write` (default false), `rules` (rule IDs), `abap_release` | as `format_files`, plus the summary after the first line of the text; `structuredContent` adds `rules`, `rewrites` (the number of rewrites in all files) and `summary`, and each entry of `files` has `rewrites` (`[{rule, line}]`) |
 
 Configuration discovery, the self-check and the diagnostic codes are the same
 as on the command line. Nothing is written unless `format_files` or
@@ -116,7 +116,11 @@ rule, the tools only format, and the summary says that no rule was enabled
 (`"No rule was enabled: the source was only formatted. …"`); otherwise it
 reads like `"3 rewrites: ABAP-FIX-001 ×1, ABAP-FIX-002 ×1, ABAP-FIX-003 ×1"`,
 with `"; N statement(s) kept as written (W005)"` appended when a rewrite
-failed its check. An unknown rule ID in `rules` is the JSON-RPC error -32602
+failed its check. The `abap_release` argument (`"7.54"` or `"754"`)
+replaces `fix.abap_release` for the call in the same way; a listed rule
+that does not run at the release adds `"; W102: …"` with the message of
+W102 to the summary, once per call. An unknown rule ID in `rules` and an
+invalid `abap_release` are the JSON-RPC error -32602
 (a configuration error in `origami.toml` is a tool error). `lines` (for
 `fix`) and `changed` (for `fix_files`) are not supported and give -32602, as
 `--lines` and `--changed` are rejected by `origami fix`. The `fix` tool
@@ -233,6 +237,7 @@ Run on its own output, `origami fix` changes nothing. Files that are not ABAP
 ```toml
 [fix]
 rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
+abap_release = "7.54"
 ```
 
 | ID | Rule | Example |
@@ -249,6 +254,18 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
   ABAP-FIX-002, ABAP-FIX-003``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
+* `abap_release` is the ABAP release the code must compile against:
+  `"7.54"` or `"754"`, a major release 7, 8 or 9 and two digits of minor
+  release, compared by number as ABAP Cleaner does (7.02 < 7.58 < 8.16).
+  Any other value is E020 (`` `fix.abap_release` must be an ABAP release
+  such as "7.54" or "754", got `7.5` ``), and so is a value that is not a
+  string. A rule with a minimum release runs only when `abap_release` is
+  set and at least that release; the rules in the table have none, so they
+  run without it. A listed rule that does not run for this reason is
+  **W102**, once per configuration file and rule (`` `ABAP-FIX-0NN` in
+  `fix.rules` does not run: it needs `abap_release` 7.54 or later, and
+  `abap_release` is not set ``): a warning, exit 0 (5 with `--strict`); the
+  other rules run.
 * An unknown key in `[fix]` is W101 (``Unknown config key `fix.foo` ``), as
   in every other section.
 * The plain command does not read `[fix]` at all: the section is neither an
@@ -318,7 +335,8 @@ precedence:
   `--changed`, other usage errors).
 * 5: with `--strict`, any warning, W005 included.
 
-**W005** is the one code that belongs to `origami fix`. It means that a
+**W102** (see "Configuration" above) and **W005** belong to `origami fix`.
+W005 means that a
 rewrite did not pass its check, so origami kept the statement (or, if the
 difference could not be traced to a statement, the whole file) as it was
 written, only formatted. The message names the rule and the check that
@@ -389,6 +407,7 @@ for the path `<internal>`.
 | W004 | warning | nesting-depth or size limit reached; the affected units, or the whole file, are left as written | 0 / 5 | file | yes |
 | W005 | warning | `origami fix` only: a rewrite failed its check; the rewrites of the statement (of the whole file, if the failure cannot be traced to a statement) are discarded and it is only formatted ([`origami fix`](#origami-fix), [REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
 | W101 | warning | unknown config key | 0 / 5 | run | yes |
+| W102 | warning | `origami fix` only: a rule in `fix.rules` does not run because `fix.abap_release` is not set or lower than the rule's minimum release ([`origami fix`](#origami-fix)) | 0 / 5 | run | yes |
 | X001 | internal | self-check failed after quarantine | 70 | file | yes |
 | X002 | internal | panic caught | 70 | file | yes |
 
@@ -443,6 +462,7 @@ keyword_case = "upper"          # "upper" | "lower"
 
 [fix]                           # read only by `origami fix`
 rules = []                      # rule IDs, e.g. ["ABAP-FIX-001"]; none by default
+abap_release = "7.54"           # release the code compiles against; unset by default
 ```
 
 * **Discovery:** from each file's directory upwards, including the directory

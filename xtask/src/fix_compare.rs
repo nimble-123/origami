@@ -557,6 +557,7 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         &hint,
         &opts,
         &[origami_fix::rule(id).expect("registered rule")],
+        crate::fix_oracle::RELEASE,
     );
     r.origami_changed = !f.rewrites.is_empty();
     let Ok(cleaned) = std::fs::read(cleaner) else {

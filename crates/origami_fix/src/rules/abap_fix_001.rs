@@ -1,7 +1,7 @@
 //! ABAP-FIX-001: comparison operators as symbols (docs/REWRITES.md).
 
 use super::terms::Terms;
-use crate::{Change, Edit, Step};
+use crate::{Edit, Item, Step};
 use origami_syntax::TokenIndex;
 use std::collections::BTreeSet;
 
@@ -50,8 +50,11 @@ pub fn edits(step: &Step) -> Vec<Edit> {
             Some(Edit {
                 rule: ID,
                 anchor: TokenIndex(i as u32),
-                change: Change::Replace(symbol_at(&terms, i)?.to_string()),
-                names: vec![TokenIndex(i as u32)],
+                range: i..i + 1,
+                with: vec![Item::New {
+                    text: symbol_at(&terms, i)?.to_string(),
+                    glued: terms.glued(i),
+                }],
             })
         })
         .collect()
@@ -88,20 +91,20 @@ mod tests {
         testing::none(ID, edits, before);
     }
 
-    const EQ: &str = "replace(EQ -> =) [EQ]";
-    const NE: &str = "replace(NE -> <>) [NE]";
+    const EQ: &str = "EQ → +=";
+    const NE: &str = "NE → +<>";
 
     #[test]
     fn the_examples_of_the_specification() {
         case(
             "IF a EQ b OR c ne d.\nENDIF.\n",
             "IF a = b OR c <> d.\nENDIF.\n",
-            &[EQ, "replace(ne -> <>) [ne]"],
+            &[EQ, "ne → +<>"],
         );
         case(
             "LOOP AT lt_items INTO ls_item WHERE amount GE lv_min.\nENDLOOP.\n",
             "LOOP AT lt_items INTO ls_item WHERE amount >= lv_min.\nENDLOOP.\n",
-            &["replace(GE -> >=) [GE]"],
+            &["GE → +>="],
         );
         case(
             "SELECT * FROM t AS a INNER JOIN u AS b ON a~k EQ b~k\n  WHERE a~f NE @lv_f INTO TABLE @DATA(lt_rows).\n",
@@ -111,12 +114,12 @@ mod tests {
         case(
             "CHECK: sy-subrc EQ 0, lv_count LT 10.\n",
             "CHECK: sy-subrc = 0, lv_count < 10.\n",
-            &[EQ, "replace(LT -> <) [LT]"],
+            &[EQ, "LT → +<"],
         );
         case(
             "rv_ok = xsdbool( lines( lt_items ) GT 0 ).\n",
             "rv_ok = xsdbool( lines( lt_items ) > 0 ).\n",
-            &["replace(GT -> >) [GT]"],
+            &["GT → +>"],
         );
         case(
             "lv_x = COND #( WHEN lo->eq EQ 1 THEN 2 ).\n",
@@ -126,11 +129,7 @@ mod tests {
         case(
             "IF a >< b AND b => c OR c =< d.\nENDIF.\n",
             "IF a <> b AND b >= c OR c <= d.\nENDIF.\n",
-            &[
-                "replace(>< -> <>) [><]",
-                "replace(=> -> >=) [=>]",
-                "replace(=< -> <=) [=<]",
-            ],
+            &[">< → +<>", "=> → +>=", "=< → +<="],
         );
     }
 
@@ -191,11 +190,7 @@ mod tests {
         case(
             "if a Eq b and c nE d or e lT f.\nendif.\n",
             "if a = b and c <> d or e < f.\nendif.\n",
-            &[
-                "replace(Eq -> =) [Eq]",
-                "replace(nE -> <>) [nE]",
-                "replace(lT -> <) [lT]",
-            ],
+            &["Eq → +=", "nE → +<>", "lT → +<"],
         );
     }
 
@@ -204,7 +199,7 @@ mod tests {
         case(
             "WHILE a LE b.\nENDWHILE.\n",
             "WHILE a <= b.\nENDWHILE.\n",
-            &["replace(LE -> <=) [LE]"],
+            &["LE → +<="],
         );
         case(
             "IF a = b.\nELSEIF a NE c.\nENDIF.\n",
@@ -241,12 +236,12 @@ mod tests {
         case(
             "SELECT SINGLE f FROM t WHERE k EQ @lv_k AND g GT 1 INTO @lv_f.\n",
             "SELECT SINGLE f FROM t WHERE k = @lv_k AND g > 1 INTO @lv_f.\n",
-            &[EQ, "replace(GT -> >) [GT]"],
+            &[EQ, "GT → +>"],
         );
         case(
             "SELECT f FROM t GROUP BY f HAVING COUNT( * ) GT 1 INTO TABLE @lt_f.\n",
             "SELECT f FROM t GROUP BY f HAVING COUNT( * ) > 1 INTO TABLE @lt_f.\n",
-            &["replace(GT -> >) [GT]"],
+            &["GT → +>"],
         );
         case(
             "SELECT * FROM t WHERE k IN ( SELECT k FROM u WHERE x EQ 1 ) INTO TABLE @lt.\n",
@@ -276,7 +271,7 @@ mod tests {
         case(
             "lv_r = REDUCE i( INIT s = 0 FOR n = 0 WHILE n LT 5 NEXT s = s + n ).\n",
             "lv_r = REDUCE i( INIT s = 0 FOR n = 0 WHILE n < 5 NEXT s = s + n ).\n",
-            &["replace(LT -> <) [LT]"],
+            &["LT → +<"],
         );
         case(
             "lv_r = SWITCH #( lv_a WHEN 1 THEN COND #( WHEN b EQ c THEN 1 ) ).\n",
@@ -352,7 +347,7 @@ mod tests {
         case(
             "IF a EQ b AND eq EQ 1 AND c GT d.\nENDIF.\n",
             "IF a = b AND eq EQ 1 AND c > d.\nENDIF.\n",
-            &[EQ, "replace(GT -> >) [GT]"],
+            &[EQ, "GT → +>"],
         );
         // names, not words
         case(
