@@ -1,0 +1,750 @@
+//! `fix-compare [work-dir]`: origami's rewrite rules against ABAP Cleaner on
+//! every ABAP file of the corpus (ADR 0001, "How a rewrite is proven", item
+//! 3). Local only: CI has no ABAP Cleaner.
+//!
+//! For each rule, ABAP Cleaner runs with only the corresponding rule active
+//! and its default options (`Compare rule`, scripts/abap-cleaner-compare),
+//! and origami's `fix` with only that rule. ABAP Cleaner's output is then
+//! formatted by origami as well, so that both outputs went through the same
+//! formatter, and the two are compared modulo layout: whitespace removed,
+//! letters upper case, as `rules.tsv` counts. A file that differs is split
+//! into statements (origami's structural pass, each statement with the
+//! comments in front of it), and every statement that differs is assigned
+//! to one of the differences docs/REWRITES.md documents for that rule, or
+//! to "unexplained".
+//!
+//! A file counts as changed by ABAP Cleaner when its output differs from
+//! the input modulo layout, and as changed by origami when `fix` reports a
+//! rewrite. A file one of the tools gives no output for (ABAP Cleaner: a
+//! parse or check error) is counted, not compared.
+//!
+//! Writes `scripts/abap-cleaner-compare/fix-compare.tsv` (counts per rule)
+//! and `fix-compare-statements.tsv` (every differing statement with its
+//! file, input line, the input and both outputs). Fails when a statement is
+//! unexplained. Needs `ABAP_CLEANER_PLUGINS` as `bench-compare` does;
+//! ABAP Cleaner's outputs go to `work-dir` (default `target/fix-compare`).
+
+use crate::bench_matrix::compile_abap_cleaner_bench;
+use crate::corpus::{files, manifest};
+use crate::{parallel, root};
+use origami_core::{LanguageHint, Options, fix, format};
+use origami_fix::Step;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+
+/// origami's rule, ABAP Cleaner's rule, and the keys of the differences
+/// docs/REWRITES.md documents for the rule ("Differences from ABAP Cleaner").
+const RULES: &[(&str, &str, &[&str])] = &[
+    (
+        "ABAP-FIX-001",
+        "COMPARISON_OPERATOR",
+        &[
+            "bool-eq",
+            "reserved-name",
+            "glued-or-sign",
+            "read-key",
+            "macro-body",
+            "obsolete-in-class",
+        ],
+    ),
+    (
+        "ABAP-FIX-002",
+        "NOT_IS",
+        &["not-case", "realign", "reserved-name", "macro-body"],
+    ),
+    (
+        "ABAP-FIX-003",
+        "CHAIN_OF_ONE",
+        &[
+            "colon-comment",
+            "pragma-colon",
+            "glued-bracket",
+            "structure-statement",
+            "macro-body",
+        ],
+    ),
+];
+
+/// The comparison operators among the reserved words.
+const COMPARISON: &[&str] = &[
+    "=", "<>", "<", ">", "<=", ">=", "><", "=<", "=>", "EQ", "NE", "LT", "GT", "LE", "GE",
+];
+
+/// The keywords of declarations that can hold `BEGIN OF … END OF`.
+const DECLARATIONS: &[&str] = &["TYPES", "DATA", "CONSTANTS", "STATICS", "CLASS-DATA"];
+
+const UNEXPLAINED: &str = "unexplained";
+
+/// The reserved words of docs/REWRITES.md ("Terms").
+const RESERVED: &[&str] = &[
+    "=",
+    "<>",
+    "<",
+    ">",
+    "<=",
+    ">=",
+    "><",
+    "=<",
+    "=>",
+    "EQ",
+    "NE",
+    "LT",
+    "GT",
+    "LE",
+    "GE",
+    "?=",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "&&=",
+    "+",
+    "-",
+    "*",
+    "/",
+    "**",
+    "DIV",
+    "MOD",
+    "&&",
+    "&",
+    "BIT-AND",
+    "BIT-OR",
+    "BIT-XOR",
+    "BIT-NOT",
+    "AND",
+    "OR",
+    "EQUIV",
+    "NOT",
+    "IS",
+    "IN",
+    "BETWEEN",
+    "LIKE",
+    "ESCAPE",
+    "EXISTS",
+    "CASE",
+    "IF",
+    "ELSEIF",
+    "WHILE",
+    "CHECK",
+    "ASSERT",
+    "CONDITION",
+    "UNTIL",
+    "WHERE",
+    "ON",
+    "HAVING",
+    "WHEN",
+    "THEN",
+    "ELSE",
+    "NEXT",
+    "FOR",
+    "LET",
+    "VARY",
+    "UP",
+    "GROUP",
+    "ORDER",
+    "INTO",
+    "APPENDING",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+    "INNER",
+    "LEFT",
+    "RIGHT",
+    "CROSS",
+    "JOIN",
+    "FIELDS",
+    "OFFSET",
+    "BYPASSING",
+    "CONNECTION",
+    "PACKAGE",
+    "%_HINTS",
+];
+
+/// ABAP-FIX-001's table: the symbol for an operator word or obsolete form.
+fn symbol(op: &str) -> Option<&'static str> {
+    Some(match op {
+        "EQ" => "=",
+        "NE" | "><" => "<>",
+        "LT" => "<",
+        "GT" => ">",
+        "LE" | "=<" => "<=",
+        "GE" | "=>" => ">=",
+        _ => return None,
+    })
+}
+
+/// The normalization of `Compare.norm`: no whitespace, upper case.
+fn norm(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\x0B' | '\x0C' | '\r'))
+        .flat_map(char::to_uppercase)
+        .collect()
+}
+
+fn text(bytes: &[u8]) -> String {
+    let s = String::from_utf8_lossy(bytes);
+    s.strip_prefix('\u{feff}')
+        .unwrap_or(&s)
+        .replace("\r\n", "\n")
+}
+
+/// One statement: its line, its text with the comments and blanks in front
+/// of it, its tokens (upper case, glued flag) and its comments (normalized).
+struct Stmt {
+    line: usize,
+    text: String,
+    tokens: Vec<(String, bool)>,
+    comments: Vec<String>,
+}
+
+fn statements(text: &str) -> Option<Vec<Stmt>> {
+    let step = Step::new(text.to_string()).ok()?;
+    let mut out: Vec<Stmt> = Vec::new();
+    let mut prev = 0;
+    for r in &step.statements {
+        let toks = &step.tokens()[r.clone()];
+        let end = toks.last()?.end as usize;
+        out.push(Stmt {
+            line: text[..toks[0].start as usize].matches('\n').count() + 1,
+            text: text[prev..end].to_string(),
+            tokens: toks
+                .iter()
+                .map(|t| (t.text(text).to_uppercase(), t.glued))
+                .collect(),
+            comments: Vec::new(),
+        });
+        prev = end;
+    }
+    for c in step.stream.trivia.iter().filter(|t| t.is_comment()) {
+        if let Some(s) = step.statement_of(c.anchor) {
+            out[s].comments.push(norm(c.text(text)));
+        }
+    }
+    Some(out)
+}
+
+/// For ABAP-FIX-001: whether token `j` stands in `xsdbool( … )`,
+/// `boolc( … )` or the `WHERE ( … )` of a `FOR` iteration, through plain
+/// brackets only.
+fn in_bool_bracket(t: &[(String, bool)], j: usize) -> bool {
+    let mut depth = 0;
+    for k in (0..j).rev() {
+        match t[k].0.as_str() {
+            ")" | "]" => depth += 1,
+            "(" | "[" if depth > 0 => depth -= 1,
+            "(" if k > 0 => {
+                let before = t[k - 1].0.as_str();
+                if t[k].1 && matches!(before, "XSDBOOL" | "BOOLC") {
+                    return true;
+                }
+                if before == "WHERE" && t[..k].iter().any(|x| x.0 == "FOR") {
+                    return true;
+                }
+                if t[k].1 {
+                    return false;
+                }
+            }
+            "(" | "[" => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The neighbour of token `j` in direction `step`, pragmas skipped.
+fn neighbour(t: &[(String, bool)], j: usize, step: isize) -> Option<&str> {
+    let mut k = j as isize + step;
+    while let Some(x) = usize::try_from(k).ok().and_then(|k| t.get(k)) {
+        if !x.0.starts_with("##") {
+            return Some(&x.0);
+        }
+        k += step;
+    }
+    None
+}
+
+/// ABAP-FIX-001: the key of one statement that differs.
+fn classify_001(o: &Stmt, c: &Stmt) -> &'static str {
+    if o.tokens.len() != c.tokens.len() || o.comments != c.comments {
+        return UNEXPLAINED;
+    }
+    let mut key = None;
+    for j in 0..o.tokens.len() {
+        let (x, y) = (&o.tokens[j].0, &c.tokens[j].0);
+        if x == y {
+            continue;
+        }
+        let k = if x == "=" && y == "EQ" && in_bool_bracket(&o.tokens, j) {
+            "bool-eq"
+        } else if symbol(x) == Some(y.as_str()) {
+            let reserved = |w: Option<&str>| w.is_some_and(|w| RESERVED.contains(&w));
+            if reserved(neighbour(&o.tokens, j, -1)) || reserved(neighbour(&o.tokens, j, 1)) {
+                "reserved-name"
+            } else if o.tokens[j].1
+                || o.tokens
+                    .get(j + 1)
+                    .is_some_and(|t| t.1 || t.0 == "-" || t.0 == "+")
+            {
+                "glued-or-sign"
+            } else if o.tokens[0].0 == "READ" {
+                "read-key"
+            } else {
+                UNEXPLAINED
+            }
+        } else if matches!(y.as_str(), "><" | "=<" | "=>") && symbol(y) == Some(x.as_str()) {
+            "obsolete-in-class"
+        } else {
+            UNEXPLAINED
+        };
+        if key.is_some_and(|key| key != k) || k == UNEXPLAINED {
+            return UNEXPLAINED;
+        }
+        key = Some(k);
+    }
+    key.unwrap_or(UNEXPLAINED)
+}
+
+/// Whether `c` is `o` with some `NOT … IS` turned into `… IS NOT`
+/// (ABAP-FIX-002's change, made in `c` only): the index of the `IS` of each
+/// such place, or `None`.
+fn not_moves<S: AsRef<str>>(o: &[S], c: &[S]) -> Option<Vec<usize>> {
+    let o: Vec<&str> = o.iter().map(AsRef::as_ref).collect();
+    let c: Vec<&str> = c.iter().map(AsRef::as_ref).collect();
+    if o.len() != c.len() {
+        return None;
+    }
+    let mut moved = Vec::new();
+    let mut i = 0;
+    while i < o.len() {
+        if o[i] == c[i] {
+            i += 1;
+            continue;
+        }
+        let m = (i + 1..o.len()).find(|&m| o[m] == "IS")?;
+        if o[i] != "NOT" || c[i..m] != o[i + 1..=m] || c[m] != "NOT" {
+            return None;
+        }
+        moved.push(m);
+        i = m + 1;
+    }
+    (!moved.is_empty()).then_some(moved)
+}
+
+/// ABAP-FIX-002: the key of one statement that differs.
+fn classify_002(o: &Stmt, c: &Stmt) -> &'static str {
+    let texts = |s: &Stmt| s.tokens.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
+    let t = texts(o);
+    let Some(moved) = not_moves(&t, &texts(c)) else {
+        return UNEXPLAINED;
+    };
+    if o.comments != c.comments {
+        return UNEXPLAINED;
+    }
+    // ABAP Cleaner moved a `NOT` that origami left. A reserved word used as
+    // an operand (before `IS` or a comparison operator, after a logical
+    // word, a bracket or an opener), in front of the first such `IS`, ends
+    // origami's region there.
+    let operand = |k: usize| {
+        let w = t[k].as_str();
+        k > 0
+            && w.chars().any(|ch| ch.is_ascii_alphabetic())
+            && RESERVED.contains(&w)
+            && t.get(k + 1)
+                .is_some_and(|n| n == "IS" || COMPARISON.contains(&n.as_str()))
+            && matches!(
+                t[k - 1].as_str(),
+                "NOT"
+                    | "AND"
+                    | "OR"
+                    | "EQUIV"
+                    | "("
+                    | "WHERE"
+                    | "IF"
+                    | "ELSEIF"
+                    | "WHILE"
+                    | "CHECK"
+                    | "ASSERT"
+                    | "WHEN"
+                    | "ON"
+                    | "HAVING"
+                    | "UNTIL"
+            )
+    };
+    if (0..moved[0]).any(operand) {
+        "reserved-name"
+    } else {
+        UNEXPLAINED
+    }
+}
+
+/// Whether statement `k` is a macro body: the verbatim token after
+/// `DEFINE name.`, which starts the statement of `END-OF-DEFINITION`.
+fn macro_body(s: &[Stmt], k: usize) -> bool {
+    let t = &s[k].tokens;
+    k > 0
+        && s[k - 1].tokens.first().is_some_and(|d| d.0 == "DEFINE")
+        && t.len() >= 2
+        && t[t.len() - 2].0 == "END-OF-DEFINITION"
+}
+
+/// A statement that differs in a macro body: only the body differs, and
+/// only by the change of rule `id`, which ABAP Cleaner made and origami, by
+/// F.5, did not.
+fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
+    if o.tokens.len() != c.tokens.len()
+        || o.comments != c.comments
+        || o.tokens[1..] != c.tokens[1..]
+    {
+        return UNEXPLAINED;
+    }
+    let (x, y) = (&o.tokens[0].0, &c.tokens[0].0);
+    let a: Vec<&str> = x.split_whitespace().collect();
+    let b: Vec<&str> = y.split_whitespace().collect();
+    let changed = match id {
+        "ABAP-FIX-001" => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(&b)
+                    .all(|(p, q)| p == q || symbol(p) == Some(q))
+        }
+        "ABAP-FIX-002" => not_moves(&a, &b).is_some(),
+        _ => {
+            x.matches(':').count() > y.matches(':').count()
+                && norm(&x.replace(':', "")) == norm(&y.replace(':', ""))
+        }
+    };
+    if changed { "macro-body" } else { UNEXPLAINED }
+}
+
+/// For ABAP-FIX-003: per statement, whether it opens, closes or lies inside
+/// a structure declared over several statements (`BEGIN OF` and `END OF` of
+/// declarations in different statements).
+fn structure_statements(s: &[Stmt]) -> Vec<bool> {
+    let mut depth = 0usize;
+    let mut out = Vec::new();
+    for st in s {
+        let t = &st.tokens;
+        let (mut begins, mut ends) = (0, 0);
+        if t.first()
+            .is_some_and(|k| DECLARATIONS.contains(&k.0.as_str()))
+        {
+            for w in t.windows(2).filter(|w| w[1].0 == "OF") {
+                match w[0].0.as_str() {
+                    "BEGIN" => begins += 1,
+                    "END" => ends += 1,
+                    _ => {}
+                }
+            }
+        }
+        out.push(depth > 0 || begins > ends);
+        depth = (depth + begins).saturating_sub(ends);
+    }
+    out
+}
+
+/// ABAP-FIX-003: the key of one statement that differs; `input` is the
+/// statement as written, `structure` whether it belongs to a structure
+/// declared over several statements.
+fn classify_003(input: &Stmt, o: &Stmt, c: &Stmt, structure: bool) -> &'static str {
+    let texts = |s: &Stmt| s.tokens.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
+    let (ot, ct) = (texts(o), texts(c));
+    if ot == ct {
+        // Same code: ABAP Cleaner moved the comments behind the colon (at
+        // the end of its line or on the lines below it), or behind the
+        // keyword with the colon on the next line, in front of the
+        // statement.
+        let (mut a, mut b) = (o.comments.clone(), c.comments.clone());
+        a.sort();
+        b.sort();
+        let lines: Vec<&str> = input.text.lines().map(str::trim).collect();
+        let after_colon = lines.iter().enumerate().any(|(k, l)| {
+            l.split_once(':').is_some_and(|(_, rest)| {
+                let rest = rest.trim_start();
+                rest.starts_with('"')
+                    || rest.is_empty() && lines.get(k + 1).is_some_and(|n| n.starts_with('"'))
+            })
+        });
+        let colon_below = lines
+            .windows(2)
+            .any(|w| w[0].contains('"') && w[1].starts_with(':'));
+        return if a == b && (after_colon || colon_below) {
+            "colon-comment"
+        } else {
+            UNEXPLAINED
+        };
+    }
+    // ABAP Cleaner kept a colon that origami removed.
+    if let Some(j) = (0..ct.len()).find(|&j| ct[j] == ":") {
+        let mut without = ct.clone();
+        without.remove(j);
+        return if without == ot && o.comments == c.comments && structure {
+            "structure-statement"
+        } else {
+            UNEXPLAINED
+        };
+    }
+    // origami kept a colon that ABAP Cleaner removed.
+    let Some(j) = (0..ot.len()).find(|&j| ot[j] == ":") else {
+        return UNEXPLAINED;
+    };
+    let mut without = ot.clone();
+    without.remove(j);
+    if without != ct || o.comments != c.comments {
+        return UNEXPLAINED;
+    }
+    let pragma = |k: Option<usize>| {
+        k.and_then(|k| ot.get(k))
+            .is_some_and(|t| t.starts_with("##"))
+    };
+    if pragma(j.checked_sub(1)) || pragma(Some(j + 1)) {
+        "pragma-colon"
+    } else if ot.get(j + 1).is_some_and(|t| t == "(") && o.tokens[j + 1].1 {
+        "glued-bracket"
+    } else {
+        UNEXPLAINED
+    }
+}
+
+/// One statement that differs, as written to the statements file.
+struct Diff {
+    rule: &'static str,
+    key: &'static str,
+    file: String,
+    line: usize,
+    input: String,
+    origami: String,
+    cleaner: String,
+}
+
+/// What one rule did to one file.
+#[derive(Default)]
+struct FileResult {
+    /// Why the file was not compared: a tool that gave no output.
+    skipped: Option<&'static str>,
+    cleaner_changed: bool,
+    origami_changed: bool,
+    identical: bool,
+    diffs: Vec<Diff>,
+}
+
+fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult {
+    let (id, _, _) = RULES[rule];
+    let mut r = FileResult::default();
+    let bytes = std::fs::read(input).expect("corpus file");
+    let hint = LanguageHint::Path(input.to_string_lossy().into_owned());
+    let opts = Options::default();
+    let f = fix(
+        &bytes,
+        &hint,
+        &opts,
+        &[origami_fix::rule(id).expect("registered rule")],
+    );
+    r.origami_changed = !f.rewrites.is_empty();
+    let Ok(cleaned) = std::fs::read(cleaner) else {
+        r.skipped = Some("ABAP Cleaner");
+        return r;
+    };
+    let input_text = text(&bytes);
+    r.cleaner_changed = norm(&text(&cleaned)) != norm(&input_text);
+    let Some(ours) = f.result.output else {
+        r.skipped = Some("origami");
+        return r;
+    };
+    let ours = text(&ours);
+    let theirs = text(&format(&cleaned, &hint, &opts).output.unwrap_or(cleaned));
+    if norm(&ours) == norm(&theirs) {
+        r.identical = true;
+        return r;
+    }
+    let diff = |key, line, i: &str, o: &str, c: &str| Diff {
+        rule: id,
+        key,
+        file: name.to_string(),
+        line,
+        input: i.to_string(),
+        origami: o.to_string(),
+        cleaner: c.to_string(),
+    };
+    let (Some(si), Some(so), Some(sc)) = (
+        statements(&input_text),
+        statements(&ours),
+        statements(&theirs),
+    ) else {
+        r.diffs.push(diff(
+            UNEXPLAINED,
+            0,
+            "(file)",
+            "(not readable as statements)",
+            "",
+        ));
+        return r;
+    };
+    if si.len() != so.len() || so.len() != sc.len() {
+        let counts = format!("{} / {} / {} statements", si.len(), so.len(), sc.len());
+        r.diffs.push(diff(UNEXPLAINED, 0, "(file)", &counts, ""));
+        return r;
+    }
+    let structure = structure_statements(&si);
+    for (k, ((i, o), c)) in si.iter().zip(&so).zip(&sc).enumerate() {
+        if norm(&o.text) == norm(&c.text) {
+            continue;
+        }
+        // ABAP-FIX-002's `not-case` and `realign` are letter case and
+        // layout, which the comparison does not see.
+        let key = match id {
+            _ if macro_body(&so, k) => classify_macro(id, o, c),
+            "ABAP-FIX-001" => classify_001(o, c),
+            "ABAP-FIX-002" => classify_002(o, c),
+            _ => classify_003(i, o, c, structure[k]),
+        };
+        r.diffs.push(diff(key, i.line, &i.text, &o.text, &c.text));
+    }
+    if r.diffs.is_empty() {
+        // The difference lies after the last statement.
+        r.diffs.push(diff(UNEXPLAINED, 0, "(end of file)", "", ""));
+    }
+    r
+}
+
+/// A statement for one TSV cell: lines trimmed, line breaks as `\n`.
+fn cell(s: &str) -> String {
+    s.trim()
+        .lines()
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\\n")
+        .replace('\t', " ")
+}
+
+fn cleaner_version(plugins: &str) -> String {
+    let mut jars: Vec<String> = std::fs::read_dir(plugins)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with("com.sap.adt.abapcleaner_") && n.ends_with(".jar"))
+        .collect();
+    jars.sort();
+    jars.last()
+        .and_then(|j| j.strip_suffix(".jar")?.split_once('_'))
+        .map_or("?".into(), |(_, v)| v.to_string())
+}
+
+pub fn run(args: &[&str]) -> Result<(), String> {
+    let start = Instant::now();
+    let plugins = std::env::var("ABAP_CLEANER_PLUGINS")
+        .map_err(|_| "set ABAP_CLEANER_PLUGINS to the plugins folder of ABAP Cleaner")?;
+    let work = match args {
+        [] => root().join("target/fix-compare"),
+        [dir] => PathBuf::from(dir),
+        _ => return Err("usage: cargo xtask fix-compare [work-dir]".into()),
+    };
+    let m = manifest()?;
+    let mut todo: Vec<(String, PathBuf)> = Vec::new();
+    for r in &m.repo {
+        for (rel, path) in files(r) {
+            if rel.ends_with(".abap") {
+                todo.push((format!("{}/{rel}", r.name), path));
+            }
+        }
+    }
+    if todo.is_empty() {
+        return Err("no ABAP corpus files (run `cargo xtask corpus fetch`)".into());
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let list = work.join("files.txt");
+    let paths: Vec<String> = todo.iter().map(|t| t.1.display().to_string()).collect();
+    std::fs::write(&list, paths.join("\n")).map_err(|e| e.to_string())?;
+    let cp = compile_abap_cleaner_bench(&plugins)?;
+    eprintln!(
+        "ABAP Cleaner: {} files, {} rules …",
+        todo.len(),
+        RULES.len()
+    );
+    let status = Command::new("java")
+        .args(["-Xmx4g", "-cp", &cp, "Compare", "rule"])
+        .arg(&list)
+        .arg(&work)
+        .args(RULES.iter().map(|r| r.1))
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("ABAP Cleaner failed".into());
+    }
+    let cleaner_time = start.elapsed();
+
+    let jobs: Vec<(usize, usize)> = (0..RULES.len())
+        .flat_map(|r| (0..todo.len()).map(move |f| (r, f)))
+        .collect();
+    let results = parallel(&jobs, |&(r, f)| {
+        let cleaner = work.join(RULES[r].1).join(format!("{f}.abap"));
+        compare(r, &todo[f].0, &todo[f].1, &cleaner)
+    });
+
+    let version = cleaner_version(&plugins);
+    let mut summary = format!(
+        "# ABAP Cleaner {version} and origami fix, each rule alone with default options, on the {} ABAP files of the corpus (cargo xtask fix-compare)\nrule\tabap_cleaner\tcleaner_files\torigami_files\tidentical_files\tcleaner_failed\torigami_failed\tdiffering_statements\tunexplained\tdifferences\n",
+        todo.len()
+    );
+    let mut listing = String::from("rule\tkey\tfile\tline\tinput\torigami\tabap_cleaner\n");
+    let mut unexplained = 0;
+    for (r, (id, cleaner, keys)) in RULES.iter().enumerate() {
+        let mine: Vec<&FileResult> = jobs
+            .iter()
+            .zip(&results)
+            .filter(|((x, _), _)| *x == r)
+            .map(|(_, res)| res)
+            .collect();
+        let count = |f: fn(&FileResult) -> bool| mine.iter().filter(|x| f(x)).count();
+        let diffs: Vec<&Diff> = mine.iter().flat_map(|x| &x.diffs).collect();
+        let of = |k: &str| diffs.iter().filter(|d| d.key == k).count();
+        let lost = of(UNEXPLAINED);
+        unexplained += lost;
+        let per_key: Vec<String> = keys.iter().map(|k| format!("{k} {}", of(k))).collect();
+        writeln!(
+            summary,
+            "{id}\t{cleaner}\t{}\t{}\t{}\t{}\t{}\t{}\t{lost}\t{}",
+            count(|x| x.cleaner_changed),
+            count(|x| x.origami_changed),
+            count(|x| x.identical),
+            count(|x| x.skipped == Some("ABAP Cleaner")),
+            count(|x| x.skipped == Some("origami")),
+            diffs.len(),
+            per_key.join(", ")
+        )
+        .unwrap();
+        for d in diffs {
+            writeln!(
+                listing,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                d.rule,
+                d.key,
+                d.file,
+                d.line,
+                cell(&d.input),
+                cell(&d.origami),
+                cell(&d.cleaner)
+            )
+            .unwrap();
+        }
+    }
+    let dir = root().join("scripts/abap-cleaner-compare");
+    std::fs::write(dir.join("fix-compare.tsv"), &summary).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("fix-compare-statements.tsv"), &listing).map_err(|e| e.to_string())?;
+    print!("{summary}");
+    println!(
+        "fix-compare: {unexplained} unexplained ({:.0?}, ABAP Cleaner {:.0?})",
+        start.elapsed(),
+        cleaner_time
+    );
+    if unexplained > 0 {
+        Err(format!(
+            "{unexplained} unexplained difference(s); see scripts/abap-cleaner-compare/fix-compare-statements.tsv"
+        ))
+    } else {
+        Ok(())
+    }
+}

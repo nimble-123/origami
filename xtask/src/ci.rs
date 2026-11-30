@@ -30,6 +30,7 @@ const STEPS: &[Step] = &[
     Step::Xtask("corpus run", &["corpus", "run"]),
     Step::Xtask("explain --corpus", &["explain", "--corpus"]),
     Step::Xtask("oracle", &["oracle"]),
+    Step::Xtask("fix-oracle", &["fix-oracle"]),
     Step::Xtask("stress 20000 1", &["stress", "20000", "1"]),
 ];
 
@@ -54,8 +55,12 @@ pub fn run(args: &[&str]) -> Result<(), String> {
                 (*name, c)
             }
             Step::Xtask(name, args) => {
-                if *name == "oracle" && !oracle_ready(&root) {
-                    skipped.push("oracle (run `npm ci` in tools/abaplint-oracle)");
+                if matches!(*name, "oracle" | "fix-oracle") && !oracle_ready(&root) {
+                    skipped.push(if *name == "oracle" {
+                        "oracle (run `npm ci` in tools/abaplint-oracle)"
+                    } else {
+                        "fix-oracle (run `npm ci` in tools/abaplint-oracle)"
+                    });
                     continue;
                 }
                 let mut c = Command::new(&xtask);

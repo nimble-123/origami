@@ -1492,6 +1492,7 @@ name = "xtask"
 version = "0.5.0"
 dependencies = [
  "origami_core",
+ "origami_fix",
  "serde",
  "serde_json",
  "toml",

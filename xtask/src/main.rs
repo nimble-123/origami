@@ -1,4 +1,4 @@
-//! `cargo xtask <task>`: corpus fetch/run/bless, explain, freq, oracle, bench-check,
+//! `cargo xtask <task>`: corpus fetch/run/bless, explain, freq, oracle, fix-oracle, fix-compare, bench-check,
 //! bench-compare, bench-matrix, release-diff, ci. Run from anywhere inside the repository.
 
 mod bench_check;
@@ -7,6 +7,8 @@ mod bench_matrix;
 mod ci;
 mod corpus;
 mod explain;
+mod fix_compare;
+mod fix_oracle;
 mod freq;
 mod idempotency;
 mod oracle;
@@ -15,12 +17,44 @@ mod stress;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("workspace root")
         .to_path_buf()
+}
+
+pub fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// `f` over `items` on one thread per core, results in the order of `items`.
+pub fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let mut out: Vec<(usize, R)> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads())
+            .map(|_| {
+                s.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(i) else {
+                            return done;
+                        };
+                        done.push((i, f(item)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("worker thread"))
+            .collect()
+    });
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, r)| r).collect()
 }
 
 fn main() -> ExitCode {
@@ -36,6 +70,8 @@ fn main() -> ExitCode {
         ["freq"] => freq::run(40),
         ["freq", n] => freq::run(n.parse().unwrap_or(40)),
         ["oracle"] => oracle::run(),
+        ["fix-oracle"] => fix_oracle::run(),
+        ["fix-compare", rest @ ..] => fix_compare::run(rest),
         ["bench-check", rest @ ..] => bench_check::run(rest),
         ["bench-compare"] => bench_compare::run(),
         ["bench-compare", "--report"] => bench_compare::report_only(),
@@ -46,7 +82,7 @@ fn main() -> ExitCode {
         ["idempotency"] => idempotency::run(),
         ["ci", rest @ ..] => ci::run(rest),
         _ => Err(
-            "usage: cargo xtask <corpus fetch|corpus run [--hashes FILE]|corpus bless|explain FILE|explain --corpus|freq [N]|oracle|bench-check [hyperfine.json...]|bench-compare [--report]|bench-matrix [--report]|release-diff [tag]|stress [n] [seed]|idempotency|ci [--full]>"
+            "usage: cargo xtask <corpus fetch|corpus run [--hashes FILE]|corpus bless|explain FILE|explain --corpus|freq [N]|oracle|fix-oracle|fix-compare [work-dir]|bench-check [hyperfine.json...]|bench-compare [--report]|bench-matrix [--report]|release-diff [tag]|stress [n] [seed]|idempotency|ci [--full]>"
                 .into(),
         ),
     };

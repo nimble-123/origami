@@ -121,6 +121,12 @@ that decision, with one exception: `site/build.sh` copies several of them
 from `docs/assets/`), so a change to any of them still runs the `wasm` job,
 which builds the site, while the other code jobs are skipped.
 
+The `corpus` job also proves the rewrite rules of `origami fix` on the test
+corpus: `cargo xtask fix-oracle` runs each rule alone and all together,
+checks that a second run changes nothing, and has abaplint parse every
+rewritten file ([REWRITES.md](REWRITES.md#verification)). The comparison
+with ABAP Cleaner needs its binaries and runs locally only.
+
 The `action` job runs the composite action itself (`uses: ./`) on
 `tests/action-fixture` with a pinned, released `version`, so that a change to
 `action.yml` is exercised before it ships. The pin is not updated by

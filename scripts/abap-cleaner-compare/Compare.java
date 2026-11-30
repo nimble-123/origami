@@ -14,6 +14,10 @@ import java.util.*;
 //   Compare scan <file-list> <out.tsv>   every rule alone over many files:
 //       files whose whitespace or letter case changed, files whose other
 //       text changed (code or comments)
+//   Compare rule <file-list> <dir> <RULE_ID>...
+//       each rule alone with its default options over many files into
+//       <dir>/<RULE_ID>/<n>.abap; no file where ABAP Cleaner fails
+//       (`cargo xtask fix-compare`)
 public class Compare {
   /** Rule groups that only change layout. */
   static final Set<RuleGroupID> LAYOUT_GROUPS = EnumSet.of(RuleGroupID.EMPTY_LINES,
@@ -101,6 +105,19 @@ public class Compare {
           System.err.println(rule.getID() + " " + layout + " " + text);
         }
         Files.writeString(Path.of(a[2]), sb.toString());
+      }
+      case "rule" -> {
+        List<String> files = Files.readAllLines(Path.of(a[1]));
+        for (int k = 3; k < a.length; k++) {
+          RuleID id = RuleID.valueOf(a[k]);
+          Profile p = Profile.createDefault();
+          for (Rule r : p.getAllRules()) r.isActive = r.getID() == id;
+          Path dir = Files.createDirectories(Path.of(a[2], a[k]));
+          for (int i = 0; i < files.size(); i++) {
+            String out = clean(p, files.get(i), Files.readString(Path.of(files.get(i))));
+            if (out != null) Files.writeString(dir.resolve(i + ".abap"), out);
+          }
+        }
       }
       default -> throw new IllegalArgumentException(a[0]);
     }
