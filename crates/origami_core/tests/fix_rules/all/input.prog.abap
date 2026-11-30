@@ -8,6 +8,8 @@ CLASS lcl_demo DEFINITION.
   PUBLIC SECTION.
     METHODS: run IMPORTING io_object TYPE REF TO object
                  RETURNING VALUE(rv_ok) TYPE abap_bool.
+    METHODS handle IMPORTING !iv_event TYPE i !iv_other TYPE i !text TYPE string.
+    METHODS: on_changed FOR EVENT changed OF lcl_demo IMPORTING !e_row !e_column !sender.
 ENDCLASS.
 
 CLASS lcl_demo IMPLEMENTATION.
@@ -48,6 +50,27 @@ CLASS lcl_demo IMPLEMENTATION.
     DATA: " comment on declaration
           lv_late TYPE i.
     DATA: lv_pragma TYPE i ##NEEDED.
+
+    " the rules ABAP-FIX-004 to 009
+    MOVE lv_count TO lv_other.
+    MOVE: lv_other TO lv_count.
+    MOVE lv_count TO lv_other ##NEEDED.
+    MOVE EXACT lv_count TO lv_other.
+    MOVE: lv_count TO lv_other, lv_other TO lv_count.
+    MOVE io_object->check( EXPORTING iv_a = 1 ) TO rv_ok.
+    ADD 1 TO lv_count.
+    ADD: 2 TO lv_count.
+    SUBTRACT lv_other FROM lv_count. " one less
+    MULTIPLY lv_count BY p_max.
+    DIVIDE lv_count BY 2.
+    ADD lv_count THEN lv_other UNTIL p_max GIVING lv_late.
+    IF ( lv_count EQ 1 AND NOT lv_other IS INITIAL ).
+      lv_count = 8.
+    ENDIF.
+    CHECK: ( lv_count EQ 3 ).
+    rv_ok = xsdbool( ( lv_count EQ 3 ) ).
+    rv_ok = io_object->check( EXPORTING iv_a = lv_count ).
+    io_object->check( EXPORTING iv_a = lv_count IMPORTING ev_b = lv_other ).
 
     " forms that stay as written
     IF eq EQ 1 OR NOT ( lv_count IS INITIAL ).

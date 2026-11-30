@@ -11,6 +11,11 @@ use crate::{Release, RuleFn};
 mod abap_fix_001;
 mod abap_fix_002;
 mod abap_fix_003;
+mod abap_fix_004;
+mod abap_fix_005;
+mod abap_fix_007;
+mod abap_fix_008;
+mod abap_fix_009;
 mod structure_level;
 mod terms;
 
@@ -22,4 +27,9 @@ pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
     ("ABAP-FIX-001", abap_fix_001::edits, None),
     ("ABAP-FIX-002", abap_fix_002::edits, None),
     ("ABAP-FIX-003", abap_fix_003::edits, None),
+    ("ABAP-FIX-004", abap_fix_004::edits, None),
+    ("ABAP-FIX-005", abap_fix_005::edits, None),
+    ("ABAP-FIX-007", abap_fix_007::edits, None),
+    ("ABAP-FIX-008", abap_fix_008::edits, None),
+    ("ABAP-FIX-009", abap_fix_009::edits, None),
 ];

@@ -10,6 +10,14 @@ CLASS lcl_demo DEFINITION.
     METHODS run
       IMPORTING io_object    TYPE REF TO object
       RETURNING VALUE(rv_ok) TYPE abap_bool.
+
+    METHODS handle
+      IMPORTING iv_event TYPE i
+                iv_other TYPE i
+                !text    TYPE string.
+
+    METHODS on_changed FOR EVENT changed OF lcl_demo
+      IMPORTING e_row e_column !sender.
 ENDCLASS.
 
 
@@ -51,6 +59,27 @@ CLASS lcl_demo IMPLEMENTATION.
     DATA " comment on declaration
     lv_late TYPE i.
     DATA lv_pragma TYPE i ##NEEDED.
+    " the rules ABAP-FIX-004 to 009
+    lv_other = lv_count.
+    lv_count = lv_other.
+    lv_other = lv_count ##NEEDED.
+    MOVE EXACT lv_count TO lv_other.
+    MOVE: lv_count TO lv_other, lv_other TO lv_count.
+    rv_ok = io_object->check( iv_a = 1 ).
+    lv_count += 1.
+    lv_count += 2.
+    lv_count -= lv_other. " one less
+    lv_count *= p_max.
+    lv_count /= 2.
+    ADD lv_count then lv_other until p_max giving lv_late.
+    IF lv_count = 1 AND lv_other IS NOT INITIAL.
+      lv_count = 8.
+    ENDIF.
+    CHECK lv_count = 3.
+    rv_ok = xsdbool( lv_count = 3 ).
+    rv_ok = io_object->check( iv_a = lv_count ).
+    io_object->check( EXPORTING iv_a = lv_count
+                      IMPORTING ev_b = lv_other ).
 
     " forms that stay as written
     IF eq EQ 1 OR NOT ( lv_count IS INITIAL ).
