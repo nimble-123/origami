@@ -10,11 +10,19 @@
 //! Each input is formatted at a random combination of line width, indent
 //! width and keyword case from `idempotency::options`.
 //!
+//! An ABAP input that passes these checks also goes through `fix` with all
+//! rewrite rules at the same settings: no X001 or X002, and a second `fix`
+//! over the output rewrites nothing and returns it unchanged (F.8). W005 is
+//! counted in the summary, not a failure.
+//!
+//! The mutations are drawn one after another, so a seed always gives the
+//! same inputs; the checks run in batches on one thread per core.
+//!
 //! Failing inputs are written to target/stress/ for reproduction.
 
 use crate::corpus::{files, manifest};
 use crate::root;
-use origami_core::{Code, LanguageHint, format};
+use origami_core::{Code, FixRule, Language, LanguageHint, Options, fix, format};
 
 /// xorshift64*: deterministic, no dependency.
 struct Rng(u64);
@@ -143,6 +151,60 @@ fn mutate(rng: &mut Rng, src: &[u8]) -> Vec<u8> {
     out
 }
 
+const BATCH: usize = 1_000;
+
+/// What the checks found for one mutated input.
+#[derive(Default)]
+struct Outcome {
+    formatted: bool,
+    error: bool,
+    fixed: bool,
+    discarded: bool,
+    problem: Option<String>,
+}
+
+fn check(mutated: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Outcome {
+    let mut o = Outcome::default();
+    let r = format(mutated, hint, opts);
+    if r.has(Code::X001) || r.has(Code::X002) {
+        let d = r
+            .diagnostics
+            .iter()
+            .find(|d| matches!(d.code, Code::X001 | Code::X002))
+            .unwrap();
+        o.problem = Some(format!("{} {}", d.code.as_str(), d.message));
+    } else if let Some(out) = &r.output {
+        o.formatted = true;
+        let again = format(out, hint, opts);
+        if again.output.as_deref() != Some(&out[..]) {
+            o.problem = Some("not idempotent".into());
+        }
+    } else {
+        o.error = true;
+    }
+    // The same input through `fix` with every rule: no X001 or X002, and a
+    // second run over the output is stable (F.8).
+    if o.problem.is_none() && r.language == Some(Language::Abap) {
+        let f = fix(mutated, hint, opts, rules);
+        if let Some(d) = f
+            .result
+            .diagnostics
+            .iter()
+            .find(|d| matches!(d.code, Code::X001 | Code::X002))
+        {
+            o.problem = Some(format!("fix: {} {}", d.code.as_str(), d.message));
+        } else if let Some(out) = &f.result.output {
+            o.fixed = !f.rewrites.is_empty();
+            o.discarded = f.result.has(Code::W005);
+            let again = fix(out, hint, opts, rules);
+            if again.result.output.as_deref() != Some(&out[..]) || !again.rewrites.is_empty() {
+                o.problem = Some("fix: not idempotent".into());
+            }
+        }
+    }
+    o
+}
+
 pub fn run(args: &[&str]) -> Result<(), String> {
     let iterations: usize = args.first().and_then(|a| a.parse().ok()).unwrap_or(5_000);
     let seed: u64 = args
@@ -167,33 +229,32 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     // Each input gets a random line width, indent and keyword case.
     let settings = crate::idempotency::options();
     let mut rng = Rng(seed | 1);
+    let rules = crate::fix_oracle::all_rules();
     let mut failures = 0;
     let mut formatted = 0;
     let mut errors = 0;
-    for it in 0..iterations {
-        let (name, src) = &inputs[rng.below(inputs.len())];
-        let mutated = mutate(&mut rng, src);
-        let hint = LanguageHint::Path(name.clone());
-        let opts = &settings[rng.below(settings.len())];
-        let r = format(&mutated, &hint, opts);
-        let mut problem = None;
-        if r.has(Code::X001) || r.has(Code::X002) {
-            let d = r
-                .diagnostics
-                .iter()
-                .find(|d| matches!(d.code, Code::X001 | Code::X002))
-                .unwrap();
-            problem = Some(format!("{} {}", d.code.as_str(), d.message));
-        } else if let Some(out) = &r.output {
-            formatted += 1;
-            let again = format(out, &hint, opts);
-            if again.output.as_deref() != Some(&out[..]) {
-                problem = Some("not idempotent".into());
-            }
-        } else {
-            errors += 1;
-        }
-        if let Some(p) = problem {
+    let mut fixed = 0;
+    let mut discarded = 0;
+    // The mutations are drawn in order, so a seed gives the same inputs as
+    // before; each batch is then checked on one thread per core.
+    for first in (0..iterations).step_by(BATCH) {
+        let batch: Vec<_> = (first..iterations.min(first + BATCH))
+            .map(|it| {
+                let (name, src) = &inputs[rng.below(inputs.len())];
+                let mutated = mutate(&mut rng, src);
+                let opts = &settings[rng.below(settings.len())];
+                (it, name, mutated, opts)
+            })
+            .collect();
+        let outcomes = crate::parallel(&batch, |(_, name, mutated, opts)| {
+            check(mutated, &LanguageHint::Path(name.to_string()), opts, &rules)
+        });
+        for ((it, name, mutated, opts), o) in batch.iter().zip(outcomes) {
+            formatted += o.formatted as usize;
+            errors += o.error as usize;
+            fixed += o.fixed as usize;
+            discarded += o.discarded as usize;
+            let Some(p) = o.problem else { continue };
             failures += 1;
             let ext = name
                 .rsplit('/')
@@ -203,7 +264,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
                 .map(|(_, e)| e)
                 .unwrap_or("abap");
             let file = out_dir.join(format!("case{it}.{ext}"));
-            std::fs::write(&file, &mutated).map_err(|e| e.to_string())?;
+            std::fs::write(&file, mutated).map_err(|e| e.to_string())?;
             if failures <= 20 {
                 eprintln!(
                     "FAIL {} ({p}, {}) from {name}",
@@ -214,7 +275,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         }
     }
     println!(
-        "stress: {iterations} mutated inputs (seed {seed}): {formatted} formatted, {errors} rejected with E-codes, {failures} failures"
+        "stress: {iterations} mutated inputs (seed {seed}): {formatted} formatted, {errors} rejected with E-codes; fix with all rules rewrote {fixed}, W005 in {discarded}; {failures} failures"
     );
     if failures > 0 {
         Err(format!("{failures} stress failure(s)"))

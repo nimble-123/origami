@@ -14,6 +14,12 @@ and lists every ABAP Cleaner rule next to origami's rules.
 * `build.py`: runs both tools on the examples and writes the page. The table
   of what origami does for each rule (`MAP`) is written by hand; check it
   when a STYLE rule changes.
+* `fix-compare.tsv`, `fix-compare-statements.tsv`: the rewrite rules of
+  `origami fix` against the corresponding ABAP Cleaner rules on the ABAP
+  files of the corpus, written by `cargo xtask fix-compare` (see
+  [REWRITES.md](../../docs/REWRITES.md#verification)): the counts per rule,
+  and every statement in which the outputs differ, with the documented
+  difference it belongs to or "unexplained".
 
 ## The layout-only profile
 
@@ -41,4 +47,12 @@ pragma.
 cargo build --release -p abap-origami
 ABAP_CLEANER_PLUGINS=~/.vscode/extensions/saposs.abap-cleaner-<version>-<os>/binary/abapcleaner.app/Contents/Eclipse/plugins \
   python3 scripts/abap-cleaner-compare/build.py          # add --scan to redo rules.tsv (about 30 minutes)
+```
+
+The rewrite comparison (about 20 seconds; fails on an unexplained
+difference):
+
+```sh
+cargo build --release -p xtask
+ABAP_CLEANER_PLUGINS=… target/release/xtask fix-compare   # optional: a work directory for ABAP Cleaner's outputs
 ```
