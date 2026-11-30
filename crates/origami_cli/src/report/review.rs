@@ -33,6 +33,23 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
     ("ABAP-FIX-001", "comparison operator replaced"),
     ("ABAP-FIX-002", "NOT moved behind IS"),
     ("ABAP-FIX-003", "colon of a chain of one removed"),
+    ("ABAP-FIX-004", "MOVE ... TO replaced by an assignment"),
+    (
+        "ABAP-FIX-005",
+        "ADD, SUBTRACT, MULTIPLY or DIVIDE replaced by an assignment",
+    ),
+    (
+        "ABAP-FIX-007",
+        "brackets around the whole condition removed",
+    ),
+    (
+        "ABAP-FIX-008",
+        "EXPORTING omitted in a call that only passes inputs",
+    ),
+    (
+        "ABAP-FIX-009",
+        "! removed before a parameter name that is no ABAP word",
+    ),
 ];
 
 /// The note of one rewrite.

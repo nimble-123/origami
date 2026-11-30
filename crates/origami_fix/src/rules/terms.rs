@@ -188,6 +188,14 @@ impl<'a> Terms<'a> {
             .is_some()
     }
 
+    /// Whether token `i` carries a comment in front of it.
+    pub fn has_leading_comment(&self, i: usize) -> bool {
+        self.step
+            .comments(TokenIndex(i as u32), TriviaPosition::Leading)
+            .next()
+            .is_some()
+    }
+
     /// An opening bracket that is nested: a glued `(`, a `[`, a `(` before
     /// the free word `SELECT`, the start of a string template, and (not
     /// named in the text, only inside templates) a `{`.
@@ -203,7 +211,7 @@ impl<'a> Terms<'a> {
 
     /// The index after the bracket that the nested opener `i` starts, at
     /// most `limit`.
-    fn skip_nested(&self, i: usize, limit: usize) -> usize {
+    pub fn skip_nested(&self, i: usize, limit: usize) -> usize {
         let mut depth = 0i32;
         for j in i..limit {
             depth += match self.kind(j) {
@@ -220,7 +228,7 @@ impl<'a> Terms<'a> {
 
     /// The first word of the statement, in upper case, when it stands in
     /// keyword position.
-    fn keyword(&self, stmt: &Range<usize>) -> Option<String> {
+    pub fn keyword(&self, stmt: &Range<usize>) -> Option<String> {
         (self.kind(stmt.start) == WORD
             && keyword_position(
                 &self.step.text,
@@ -235,13 +243,109 @@ impl<'a> Terms<'a> {
     /// a statement that starts with another token (a pragma, a bracket) is
     /// out of scope, which the text leaves open.
     pub fn in_scope(&self, stmt: &Range<usize>) -> bool {
+        self.in_scope_with(stmt, &[])
+    }
+
+    /// Whether the statement is in scope with `extra` first words besides
+    /// those of "Logical regions" (ABAP-FIX-008 adds `CASE`, `MESSAGE` and
+    /// `WRITE`).
+    pub fn in_scope_with(&self, stmt: &Range<usize>, extra: &[&str]) -> bool {
         if self.kind(stmt.start) != WORD {
             return false;
         }
         match self.keyword(stmt) {
-            Some(first) => any(SCOPE, &first),
+            Some(first) => any(SCOPE, &first) || any(extra, &first),
             None => true,
         }
+    }
+
+    /// The tokens of `range` at depth 0: not inside any bracket, plain or
+    /// nested, and no bracket token itself.
+    pub fn at_depth_0(&self, range: Range<usize>) -> Vec<usize> {
+        let mut out = Vec::new();
+        let mut depth = 0u32;
+        let mut j = range.start;
+        while j < range.end {
+            if self.nested_open(j) {
+                j = self.skip_nested(j, range.end);
+                continue;
+            }
+            match self.kind(j) {
+                LPAREN => depth += 1,
+                RPAREN => depth = depth.saturating_sub(1),
+                _ if depth == 0 => out.push(j),
+                _ => {}
+            }
+            j += 1;
+        }
+        out
+    }
+
+    /// The closing bracket of the opening bracket `open`, over brackets of
+    /// every kind.
+    pub fn matching_close(&self, open: usize) -> Option<usize> {
+        let mut depth = 0i32;
+        for j in open..self.step.tokens().len() {
+            depth += match self.kind(j) {
+                LPAREN | LBRACKET | LBRACE | TEMPLATE_HEAD => 1,
+                RPAREN | RBRACKET | RBRACE | TEMPLATE_TAIL => -1,
+                _ => 0,
+            };
+            if depth == 0 {
+                return Some(j);
+            }
+        }
+        None
+    }
+
+    /// Whether token `i` is a name ("Terms", "Data object"): a `WORD` whose
+    /// text does not start with a digit or a sign.
+    pub fn is_name(&self, i: usize) -> bool {
+        self.kind(i) == WORD
+            && !self
+                .text(i)
+                .starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '-')
+    }
+
+    /// The index after the data object ("Terms") that starts at token `i`,
+    /// read forward: the head, selector pairs, at most one glued bracket.
+    pub fn data_object(&self, i: usize) -> Option<usize> {
+        let n = self.step.tokens().len();
+        match self.kind(i) {
+            WORD => {
+                let inline = i + 1 < n && self.kind(i + 1) == LPAREN && self.glued(i + 1);
+                if inline
+                    && (self.text(i).eq_ignore_ascii_case("DATA")
+                        || self.text(i).eq_ignore_ascii_case("FINAL"))
+                {
+                    return None;
+                }
+            }
+            CHAR_LITERAL | STRING_LITERAL => {}
+            _ => return None,
+        }
+        let mut j = i + 1;
+        while j + 1 < n
+            && self.kind(j) == SELECTOR
+            && self.glued(j)
+            && self.kind(j + 1) == WORD
+            && self.glued(j + 1)
+        {
+            j += 2;
+        }
+        if j < n && self.kind(j) == LPAREN && self.glued(j) {
+            let mut k = j + 1;
+            while k < n
+                && self.glued(k)
+                && matches!(self.kind(k), WORD | CHAR_LITERAL | STRING_LITERAL)
+            {
+                k += 1;
+            }
+            if k > j + 1 && k < n && self.kind(k) == RPAREN && self.glued(k) {
+                j = k + 1;
+            }
+        }
+        Some(j)
     }
 
     /// The logical regions of a statement. A free `WHERE`, `WHILE` or

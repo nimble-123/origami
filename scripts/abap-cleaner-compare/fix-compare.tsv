@@ -3,3 +3,8 @@ rule	abap_cleaner	cleaner_files	origami_files	identical_files	cleaner_failed	ori
 ABAP-FIX-001	COMPARISON_OPERATOR	92	92	1887	29	0	5	0	bool-eq 3, reserved-name 0, glued-or-sign 0, read-key 0, macro-body 2, obsolete-in-class 0
 ABAP-FIX-002	NOT_IS	84	84	1889	29	0	2	0	not-case 0, realign 0, reserved-name 1, macro-body 1
 ABAP-FIX-003	CHAIN_OF_ONE	672	672	1881	29	0	13	0	colon-comment 12, pragma-colon 0, glued-bracket 0, structure-statement 0, macro-body 1
+ABAP-FIX-004	MOVE_TO	17	16	1883	29	0	8	0	chain 8, exact 0, comment 0, offset-target 0, to-name 0, macro-body 0
+ABAP-FIX-005	ADD_TO_ETC	24	23	1890	29	0	7	0	chain 7, expression-operand 0, comment 0, pragma 0, offset-target 0, release-unset 0, macro-body 0
+ABAP-FIX-007	NEEDLESS_PARENTHESES	6	6	1891	29	0	0	0	bool-eq 0, not-logical 0, nested 0, comment 0, realign 0, macro-body 0
+ABAP-FIX-008	EXPORTING_KEYWORD	25	25	1891	29	0	0	0	pragma 0, out-of-scope 0, realign 0, macro-body 0
+ABAP-FIX-009	ESCAPE_CHAR_FOR_PARAMS	656	438	1651	29	0	620	0	add-escape 571, plain-name 49, comment 0, realign 0

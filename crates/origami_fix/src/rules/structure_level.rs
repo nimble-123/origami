@@ -85,7 +85,7 @@ impl<'a> StructureLevels<'a> {
 
 /// The first token that is not a pragma, in upper case, when it is a `WORD`
 /// in keyword position.
-fn lead(step: &Step, stmt: &Range<usize>) -> Option<String> {
+pub(super) fn lead(step: &Step, stmt: &Range<usize>) -> Option<String> {
     let first = stmt.clone().find(|&i| step.tokens()[i].kind != PRAGMA)?;
     (step.tokens()[first].kind == WORD
         && keyword_position(&step.text, step.tokens(), first, stmt.end - 1))

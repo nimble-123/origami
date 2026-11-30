@@ -7,6 +7,7 @@ mod bench_matrix;
 mod ci;
 mod corpus;
 mod explain;
+mod fix_classify;
 mod fix_compare;
 mod fix_oracle;
 mod freq;
