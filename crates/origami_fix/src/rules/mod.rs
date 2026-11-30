@@ -6,5 +6,17 @@
 
 use crate::RuleFn;
 
+mod abap_fix_001;
+mod abap_fix_002;
+mod abap_fix_003;
+mod terms;
+
+#[cfg(test)]
+mod testing;
+
 /// Every rule by ID, in ID order.
-pub static RULES: &[(&str, RuleFn)] = &[];
+pub static RULES: &[(&str, RuleFn)] = &[
+    ("ABAP-FIX-001", abap_fix_001::edits),
+    ("ABAP-FIX-002", abap_fix_002::edits),
+    ("ABAP-FIX-003", abap_fix_003::edits),
+];
