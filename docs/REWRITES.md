@@ -26,7 +26,7 @@ specification both are written from.
 
 ```toml
 [fix]
-rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009"]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-006", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009"]
 abap_release = "7.54"
 ```
 
@@ -50,8 +50,8 @@ abap_release = "7.54"
   only when `abap_release` is set and at least that release. A rule listed
   in `rules` that does not run for this reason is reported once per
   configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
-  `--strict`), not silently left out. The rules of this document have no
-  minimum release.
+  `--strict`), not silently left out. Of the rules of this document, only
+  ABAP-FIX-006 has one (7.54).
 * A rule may also depend on the release in what it writes (for example
   `ADD 1 TO x` as `x += 1` from 7.54 and as `x = x + 1` below). The rule
   and its check read the configured release; such a rule states the
@@ -1170,8 +1170,8 @@ ADD-CORRESPONDING a TO b.            " another statement
 ```
 
 **Interaction.** ABAP-FIX-003 runs first, so `ADD: 1 TO x.` is rewritten in
-the same pass. ABAP-FIX-006, which would turn the long form into `x += 1`,
-is pending (below).
+the same pass. ABAP-FIX-006 runs only from 7.54, where this rule writes
+`x += 1` itself, so it never sees this rule's long form.
 
 **Differences from ABAP Cleaner 1.29.2** (default options, no release
 restriction, rule run alone; origami with `abap_release = "7.58"`):
@@ -1205,56 +1205,407 @@ restriction, rule run alone; origami with `abap_release = "7.58"`):
   pragma after the last operand; several statements on one line; with the
   release restricted below 7.54, the long form.
 
-### ABAP-FIX-006: Calculation assignment instead of `a = a + b` (pending)
+### ABAP-FIX-006: Calculation assignment instead of `a = a + b`
 
 ABAP Cleaner rule: `CALCULATION_ASSIGNMENT` ("Prefer calculation assignment
-operators (+=, -= etc.)"). The ID is reserved. This document does not
-specify the rule yet, so `ABAP-FIX-006` in `rules` is a configuration error
-(E020), like every ID it does not specify.
+operators (+=, -= etc.)"). Options (`rules/syntax/CalculationAssignmentRule.java`
+at tag `v1.29.2`, lines 82 to 84): `ConvertMinusToMultiplication`
+("Convert 'a = - a' to 'a *= -1'", off), `AllowMinusBeforeMultOrDiv`
+("Convert 'a = - a * b' and 'a = - a / b'", on) and `AllowVariableAtEnd`
+("Convert 'a = b + a' and 'a = b * a'", on). origami rewrites only `a = a op R`, with the second
+`a` directly after `=`: the two options that are on have no counterpart
+(see "Why the conditions"). Neither ABAP Cleaner's rule nor origami writes
+`&&=` (the rule knows `+`, `-`, `*` and `/` only, lines 144 to 147 and 166).
 
-**Why not yet.** The keyword documentation, topic
-`ABENCALCULATION_ASSIGNMENTS`: as long as `rhs` is not a constructor
-expression with `#` for type inference, `lhs += rhs` and its siblings "have
-the same effect as" `lhs = lhs + ( rhs )` etc.; but `lhs` can only be a
-numeric variable or a numeric writable expression, and `rhs` is a numeric
-expression position, where character-like and bit expressions cannot be
-specified. The assignment `a = a + b` has no such restriction: date, time
-and character-like operands are converted for the calculation. The tokens
-do not show the type of `a`. ABAP Cleaner rewrites at least two corpus
-statements whose target is a date: `date_to = date_to - date_to+6(2).`
-(abap2xlsx-demos, `zdemo_calendar.prog.abap`, line 342, `date_to TYPE
-datum`) and `lastchanged_date = lastchanged_date +
-go_ran_travel_change_date->get_next( ).` (abap-platform-refscen-flight,
-`#dmo#cl_flight_data_generator`, local implementations, line 2190). Whether
-the compiler accepts such a target in `+=` is being tested on an ABAP
-system; the rule waits for the result. ABAP-FIX-005 does not have this
-problem: there the documentation states the equivalence for the statement
-itself.
+Minimum release: 7.54. The rule runs only when `abap_release` is set and at
+least 7.54; listed in `rules` without that, it is reported as W102 (section
+"Configuration"). Its output does not depend on the release.
 
-**Already analysed**, independently of the type question:
+**Pattern.** An anchor token E (the `=`) is rewritten when all of these
+hold:
 
-* Operators: `+`, `-`, `*`, `/`. There is no `DIV=`, `MOD=` or `**=`; `&&=`
-  exists, but ABAP Cleaner does not write it.
-* Precedence and associativity: `a = a op R` may become `a op= R` only if
-  `a op R` already is `a op ( R )`, that is, if every operator of R at depth
-  0 binds more strongly than `op`: after `+` and `-` only `*`, `/`, `DIV`,
-  `MOD`, `**`; after `*` and `/` only `**`. `a = a + b * c` qualifies; `a = a
-  * b + c` does not (ABAP Cleaner agrees). ABAP Cleaner also rewrites `a = a
-  + b - c` into `a += b - c`, which re-associates `( a + b ) - c` into `a + (
-  b - c )`, with other intermediate results (integer overflow, rounding of
-  `f` and `p`); the corpus has `li_commentary_rows = li_commentary_rows +
-  i_top - 1.`
-* R must not be a constructor expression with `#` (the documentation's
-  exception).
-* The same operand: the left side a data object (Terms), since `get( )->x =
-  get( )->x + 1` calls `get( )` twice and `get( )->x += 1` once; the operand
-  on the right a token sequence equal to it (same kinds, word texts equal
-  ignoring letter case, literals byte for byte, same `glued` flags, no
-  comments).
-* Release: 7.54.
+1. The statement contains no `COLON` and no `COMMA` token.
+2. The tokens from the first token of the statement on form a data object A
+   whose head is a name (section "Terms"). A pragma in front of A makes it
+   not the first token.
+3. E is the token directly after A, the `WORD` `=`, not glued.
+4. The tokens directly after E are a copy C of A: as many tokens, each with
+   the kind, the `glued` flag and, ignoring letter case, the text of the
+   token of A at the same place, except that the first token of C is not
+   glued.
+5. The token directly after C is a `WORD` O, which is `+`, `-`, `*` or `/`,
+   not glued.
+6. The rest R, the tokens after O up to the period without the `PRAGMA`
+   tokens at its end, is not empty, and its first token is not glued.
+7. No token of R is the `WORD` `#`.
+8. Read from the first token of R (section "Terms", "Depth"), no free
+   `WORD` at depth 0 is a reserved word, except, after `+` and `-`, the
+   words `*`, `/`, `DIV`, `MOD` and `**`, and, after `*` and `/`, the word
+   `**`. Call these the operators condition 8 allows.
+9. R is one of these:
+   * an arithmetic expression: an operator condition 8 allows stands in R as
+     a free `WORD` at depth 0;
+   * one data object;
+   * a plain `(`, then at least one token, then the `)` that closes it, the
+     last token of R, where between the two brackets, read from the token
+     after the `(`, a free `WORD` `+`, `-`, `*`, `/`, `DIV`, `MOD` or `**`
+     stands at depth 0.
+10. Of the last token of A, E and the last token of C, at most one has a
+    trailing comment.
 
-ABAP Cleaner changes 593 statements in 158 of the 1,920 corpus files with
-this rule.
+A followed by `=` puts the first token of the statement in name position
+(section "Terms"): the statement is an assignment.
+
+**After.** The edit names the range from E to O. Its sequence is one new
+`WORD`, the text of O followed by `=`, not glued. E, the tokens of C and O
+are removed. A and R lie outside the range: they stay as they are, and no
+token moves.
+
+```abap
+a = a + R.          a += R.
+a = a - R.          a -= R.
+a = a * R.          a *= R.
+a = a / R.          a /= R.
+```
+
+Comments (section "Comments of removed and moved tokens"): comments that
+led E lead the new token; comments that led the first token of C or led O
+lead the first token of R; comments that trailed E or the last token of C
+trail the last token of A; comments that trailed O trail the new token. C
+is a data object, so no comment stands inside it. No pragma is in the
+range (conditions 3 to 5 ask for adjacent tokens); pragmas in R and after
+it stay: `a = a + 1 ##NEEDED.` becomes `a += 1 ##NEEDED.`
+
+**Why the conditions.** The keyword documentation, topic
+`ABENCALCULATION_ASSIGNMENTS`: "As long as no constructor expressions using
+the character `#` for type inference are used as `rhs`", `lhs += rhs`,
+`-=`, `*=` and `/=` "have the same effect as" `lhs = lhs + ( rhs ).`, `lhs =
+lhs - ( rhs ).` and so on, and "The calculation type is determined
+accordingly." So `a = a op R` may become `a op= R` exactly when `a op R`
+already means `a op ( R )`, R is no constructor expression with `#`, and A
+and R may stand where the short form puts them. The conditions check this
+from the tokens.
+
+*Precedence.* Topic `ABENARITH_OPERATORS`: `+` and `-` have priority 1,
+`*`, `/`, `DIV` and `MOD` priority 2, `**` priority 3. "Within a
+parenthesis level, calculations with operators of higher priority are
+performed before calculations with operators of lower priority. For
+adjacent operators of the same priority, the calculation is performed in
+the order specified": from left to right, `**` from right to left. So `a op
+R` is `a op ( R )` when every operator of R at depth 0 binds more strongly
+than op, which is condition 8: after `+` and `-` the operators of priority
+2 and 3, after `*` and `/` only `**`.
+
+| Long form | Is calculated as | Rewritten |
+|---|---|---|
+| `a = a + b * c.` | `a + ( b * c )` | `a += b * c.` |
+| `a = a - b * c.` | `a - ( b * c )` | `a -= b * c.` |
+| `a = a - b MOD c.` | `a - ( b MOD c )` | `a -= b MOD c.` |
+| `a = a * b ** c ** d.` | `a * ( b ** ( c ** d ) )` | `a *= b ** c ** d.` |
+| `a = a - b - c.` | `( a - b ) - c` | no |
+| `a = a + b - c.` | `( a + b ) - c` | no |
+| `a = a + b + c.` | `( a + b ) + c` | no |
+| `a = a * b + c.` | `( a * b ) + c` | no |
+| `a = a / b * c.` | `( a / b ) * c` | no |
+| `a = a * b DIV c.` | `( a * b ) DIV c` | no |
+
+`( a + b ) - c` and `a + ( b - c )` are equal in mathematics, not in ABAP.
+Topic `ABENARITH_TYPE`: in the calculation types `i` and `int8` "each
+interim result that is not an integer (after a division) is rounded
+commercially" and "Each interim result must be in the value range of the
+data type `i` or `int8`, otherwise the catchable exception
+`CX_SY_ARITHMETIC_OVERFLOW` is raised"; in `p` and `decfloat34` interim
+results are rounded, in `f` they carry the rounding errors of binary
+floating point. With `a` of type `i` at 2,147,483,647 and `b` and `c` at 1,
+`a = a + b - c.` raises the exception at `a + b`, while `a += b - c.` leaves
+`a` as it is. Topic `ABENARITH_BRACKETS` shows the same for `*` and `/`:
+`3 * 2 / 3` is 2, `3 * ( 2 / 3 )` is 3. Such statements stay, whatever the
+calculation type.
+
+A sign before an operand has priority 2 (topic `ABAPCOMPUTE_ARITH`: "a sign
+has the same priority as a multiplication"), so `a = a + - b` is `a + ( - b
+)`. Condition 8 still leaves it: a free `+` or `-` is a sign or an operator
+depending on the token before it, and where the operators at depth 0 do not
+decide a case, the rule takes the reading that rewrites less. For the same
+reason a reserved word that stands as an operand (`len = len - offset.`,
+with a variable `offset`) leaves the statement: the word may be a name, or
+end the expression.
+
+*The `#` exception.* Topic `ABENCALCULATION_ASSIGNMENTS`, "Caution": with a
+constructor expression with `#` as `rhs`, "the type is not derived as in
+the respective arithmetic expression but as in an assignment of `rhs` to
+`lhs`"; its example computes 2 with `num *= COND #( … )` and 1 with `num =
+num * COND #( … )`. Condition 7 excludes `#` anywhere in R, not only a
+constructor expression that is all of R. The documentation does not say
+whether `( COND #( … ) )` is one (ABAP Cleaner removes these brackets and
+so writes the documented case), and inside an arithmetic expression `#` is
+possible only "if the type can be determined from the constructor
+expression itself" (topic `ABENARITH_TYPE`), which the tokens cannot
+confirm for the short form. The `WORD` `#` stands only in constructor
+expressions; in a literal, a string template or a pragma it is no `WORD`.
+
+*What may stand as `rhs`.* Topic `ABENCALCULATION_ASSIGNMENTS`: "`rhs` is
+a numeric expression position" for "numeric data objects", "numeric
+constructor expressions", "numeric arithmetic expressions", "numeric table
+expressions" and "numeric functions"; "Character-like expressions and bit
+expressions cannot be specified." A numeric data object is a "Data object
+that can be interpreted numerically if the content is appropriate. In
+addition to data objects with numeric data types, byte-like and
+character-like data objects can also be numeric" (topic
+`ABENNUMERIC_DATA_OBJECT_GLOSRY`). In the long form the operands of `a op
+R` are "general expression positions" (topic `ABAPCOMPUTE_ARITH`), where
+"Arithmetic expressions, string expressions, and bit expressions cannot be
+combined" either, and operands of the types `d`, `t`, `c`, `n`, `string`,
+`x` and `xstring` are converted for the calculation (topic
+`ABENARITH_TYPE`). Condition 9 keeps the forms of R that both positions
+accept alike: an arithmetic expression, a data object, and an arithmetic
+expression in brackets (topic `ABENARITH_BRACKETS`: "A full arithmetic
+expression `arith_exp` can be placed in parentheses"). So the rewrite asks
+nothing of R that the long form does not.
+
+Condition 9 leaves R that is one operand of another kind: a functional
+method call or method chaining, a built-in function, a table expression or
+a constructor expression. As an operand of `a op R` its type may be any
+type that converts; as `rhs` the documentation asks for a numeric one
+(topic `ABENNUMERIC_EXPRESSION_POSITIONS`: "functional method calls and
+method chainings whose return value has a numeric data type", which is an
+integer, packed number or floating point type, topic
+`ABENNUMERIC_DATA_TYPE_GLOSRY`). The tokens show no return type, nor do
+they tell the built-in function `lines( … )` from a method of that name. It
+also leaves one operand in brackets: ABAP Cleaner's source records
+`iv_value *= ( -1 ).` as a syntax error, since the short form stands for
+`iv_value = iv_value * ( ( -1 ) )` (`CalculationAssignmentRule.java`, lines
+238 to 246).
+
+*What may stand as `lhs`.* Topic `ABENCALCULATION_ASSIGNMENTS`: "`lhs` is a
+result position" for "numeric variables" and "numeric writable
+expressions". The long form takes a target of any type the result converts
+to (topic `ABENEQUALS_ARITH_EXPR`), and the tokens do not show the type of
+A. Whether "numeric" restricts `lhs` to the numeric types or means what the
+glossary means by a numeric data object was not documented; the project
+owner tested it (section "Verification"). On a system with release 7.54 or
+later, on 2026-11-30, these four calculation assignments activate without
+a syntax error:
+
+```abap
+DATA d TYPE d VALUE '20260101'.
+DATA n TYPE n LENGTH 4 VALUE '0001'.
+DATA c TYPE c LENGTH 4 VALUE '1'.
+DATA s TYPE string VALUE `1`.
+d += 1.
+n += 1.
+c += 1.
+s += 1.
+```
+
+So the compiler accepts date, numeric text, character and string targets
+in `+=`, and "numeric variable" is read as a variable that is a numeric
+data object in the glossary's sense, not as a restriction to the numeric
+types. For the numeric types (`i`, `int8`, `p`, `decfloat16`,
+`decfloat34`, `f`) the documentation states it directly. Not tested:
+targets of the types `t`, `x` and `xstring`, and the operators `-=`, `*=`
+and `/=` on non-numeric targets. That they behave as `+=` does on `d`, `n`,
+`c` and `string` is an inference: the four operators are one statement,
+specified in one topic with one rule for their operands, and the glossary
+names byte-like data objects as numeric as well. The equivalence of the
+effect is the documentation's, for every target it accepts.
+
+Condition 2 asks for a data object, which contains no call and no table
+expression (section "Terms"); reading it twice in the long form has no side
+effect, and the documented equivalent `lhs = lhs + ( rhs )` names `lhs`
+twice as well. A target with a call or a table expression (`lo->get( )->x
+= lo->get( )->x + 1.`, `lt_tab[ get( ) ]-x = lt_tab[ get( ) ]-x + 1.`) is
+evaluated twice in the long form, and the documentation does not say how
+often in the short form; such statements stay, as in ABAP Cleaner. A data
+object may hold an offset and length (`lv_date+4(2)`, `lv_x+lv_off(lv_len)`)
+and a dereference (`lr_ref->*`); their variables are read in both forms
+after R has been calculated, since functional methods in an arithmetic
+expression "are executed from left to right and from inside to outside
+before the remainder of the expression is evaluated" (topic
+`ABAPCOMPUTE_ARITH`). Condition 4 compares texts without regard to letter
+case, as ABAP does for names: `A = a + 1.` qualifies.
+
+*The statement.* Topic `ABENCALCULATION_ASSIGNMENTS`: "No inline
+declarations are possible for `lhs`" (`DATA(a)` is no data object,
+condition 2), and "Calculation assignments can currently only be specified
+as standalone statements": conditions 2 and 3 find a standalone assignment
+with `=`; `?=` is a down cast, not a calculation. Condition 1 leaves
+chains, as in ABAP-FIX-004. The calculation assignments exist from release
+7.54 (topic `ABENNEWS-754-ASSIGNMENTS`; ABAP Cleaner's
+`getRequiredAbapRelease`, line 44, returns `ABAP.REQUIRED_RELEASE_754`).
+
+`a = b + a` and `a = b * a` (ABAP Cleaner's `AllowVariableAtEnd`) stay, by
+decision for this version: the rewrite needs `b + a` to equal `a + ( b )`,
+which the documentation does not state. `a = - a * b` (ABAP Cleaner's
+`AllowMinusBeforeMultOrDiv`) is `( -1 * a ) * b` by the sign rule above,
+and `a *= - b` is `a * ( -1 * b )`, another order of calculation.
+
+`&&=`: topic `ABENCALCULATION_ASSIGNMENT_STRING`: `lhs &&= rhs` "has the
+same effect as" `lhs = lhs && rhs`, but `lhs` can be specified only "if
+they are character-like", while `a = a && b` takes a target of any type the
+string converts to (topic `ABENEQUALS_STRING_EXPR`: `number = 1 && 2.`
+with `number` of type `i`). The tokens do not show the type, and the
+owner's test covered `+=` only. It is not part of this rule.
+
+Conditions 6 and 10 ask for what section "Comments of removed and moved
+tokens" needs: the comments that trail E or C move to the last token of A,
+which can carry one end-of-line comment, and those that lead C or O move in
+front of the first token of R, which must not be glued.
+
+**Excluded, and why:**
+
+* A further addition or subtraction after `+` or `-`, or a sign
+  (`a = a + b - c.`, `a = a - b - c.`, `a = a + - b.`), and an operator of
+  priority 2 after `*` or `/` (`a = a * b / c.`): condition 8.
+* `#` in R (`a = a + COND #( … ).`, `a = a + b * CONV #( c ).`): condition 7.
+* R that is one call, built-in function, table expression or constructor
+  expression (`a = a + lines( lt_tab ).`, `a = a + lo->get( ).`, `a = a +
+  lt_tab[ 1 ].`, `a = a + CONV i( b ).`), or one operand in brackets (`a =
+  a * ( -1 ).`, `a = a * ( ( b + c ) ).`): condition 9.
+* A reserved word as an operand of R (`len = len - offset.`): condition 8.
+* A target with a call or table expression, an inline declaration, `?=`:
+  conditions 2 and 3. A pragma between the target and `=`, `=` and the
+  copy, or the copy and the operator: conditions 3 to 5.
+* `a = b + a.`, `a = b * a.`, `a = - a * b.`, `a = - a.`: condition 4.
+* `a = a && b.`, bit expressions: condition 5.
+* A comment the edit cannot place: condition 10 (`a " c1` / `= a " c2` /
+  `+ 1.`).
+* Chains: condition 1. Macro bodies: verbatim (F.5). Macro calls: the token
+  after their first word is not `=`.
+
+**Examples** (`abap_release = "7.54"` or later):
+
+```abap
+before: lv_length = lv_length - lo_typedesc->length.
+after:  lv_length -= lo_typedesc->length.
+
+before: <ls_line>-x = <ls_line>-x / zcl_c=>factor.
+after:  <ls_line>-x /= zcl_c=>factor.
+
+before: lv_date+4(2) = lv_date+4(2) - 1.
+after:  lv_date+4(2) -= 1.
+
+before: date_to = date_to - date_to+6(2).
+after:  date_to -= date_to+6(2).
+
+before: lv_count = lv_count + lines( lt_tab ) * 2.
+after:  lv_count += lines( lt_tab ) * 2.
+
+before: rv_time = rv_time - iv_days * lc_seconds_per_day.
+after:  rv_time -= iv_days * lc_seconds_per_day.
+
+before: lv_value = lv_value * lv_base ** 2.
+after:  lv_value *= lv_base ** 2.
+
+before: lv_offset = lv_offset + ( lv_len - 1 ).
+after:  lv_offset += ( lv_len - 1 ).
+
+before: lv_x = lv_x - -1.
+after:  lv_x -= -1.
+
+before: lv_total = lv_total + 1 ##NEEDED.
+after:  lv_total += 1 ##NEEDED.
+
+before: lv_sum = lv_sum " running total
+          + lv_item.
+after:  lv_sum " running total
+          += lv_item.
+```
+
+In the last pair the comment trailed the copy of `lv_sum` and now trails
+the target.
+
+Not rewritten:
+
+```abap
+a = a + b - c.                       " ( a + b ) - c: condition 8
+a = a * b / c.                       " ( a * b ) / c: condition 8
+a = a + - b.                         " a sign: condition 8
+a = a + COND #( WHEN b = 1 THEN 2 ELSE 3 ).
+                                     " condition 7
+a = a + lo->get( ).                  " one call: condition 9
+a = a * ( -1 ).                      " one operand in brackets: condition 9
+len = len - offset.                  " a reserved word: condition 8
+a = b + a.                           " condition 4
+lt_tab[ 1 ]-x = lt_tab[ 1 ]-x + 1.   " a table expression: condition 2
+a = a && b.                          " condition 5
+```
+
+**Interaction.** The rules run in the order of their IDs. ABAP-FIX-004
+runs first: a `MOVE` it rewrites becomes `D = S` with the source of `MOVE`,
+which ABAP does not allow to be an arithmetic expression (topic
+`ABAPMOVE_OBS`, see ABAP-FIX-004), so on code that compiles it writes no
+long form for this rule; a `MOVE a + 1 TO a.` would become `a = a + 1.` and
+then `a += 1.` in the same pass. ABAP-FIX-005 writes `D += S` itself from
+7.54; below 7.54 or without `abap_release` it writes `D = D + S`, and this
+rule does not run there, so the long form stays. ABAP-FIX-008 removes an
+`EXPORTING` in a call inside R independently. The output, `a op= R`, does
+not match condition 3, so the rule is idempotent.
+
+**Differences from ABAP Cleaner 1.29.2** (default options, no release
+restriction, rule run alone; origami with `abap_release = "7.58"`):
+
+* `additive-rest`: after `+`, ABAP Cleaner also rewrites R with a free `+`
+  or `-` at depth 0 (`a = a + b - c.` becomes `a += b - c.`, `a = a + b +
+  c.` becomes `a += b + c.`); origami leaves it (condition 8). Expected: 11
+  (for example `li_commentary_rows = li_commentary_rows + i_top - 1.`,
+  abap2xlsx, `zcl_excel_ole`).
+* `single-operand`: ABAP Cleaner rewrites R that is one call, built-in
+  function, table expression or constructor expression without `#`
+  (`a = a + lines( lt_tab ).` becomes `a += lines( lt_tab ).`); origami
+  leaves it (condition 9). Expected: 8 (`lines( … )` 4, `strlen( … )` 2,
+  method calls 2, among them `lastchanged_date = lastchanged_date +
+  go_ran_travel_change_date->get_next( ).`).
+* `bracket-operand`: ABAP Cleaner removes brackets around one operand and
+  rewrites (`a = a * ( -1 ).` becomes `a *= -1.`, `a = a * ( ( b + c ) ).`
+  becomes `a *= ( b + c ).`); origami leaves it (condition 9). Expected: 1.
+* `operand-at-end`: ABAP Cleaner rewrites `a = b + a.` and `a = b * a.` into
+  `a += b.` and `a *= b.` (option `AllowVariableAtEnd`); origami leaves them.
+  Expected: 2 (`next_retry = 60 * next_retry.`, `lv_length = lv_offset +
+  lv_length.`).
+* `reserved-name`: ABAP Cleaner rewrites `len = len - offset.`; origami
+  leaves it (condition 8). Expected: 1.
+* `higher-priority`: origami rewrites R after `-`, `*` or `/` with an
+  operator of higher priority at depth 0 (`a = a - b * c.`, `a = a - b MOD
+  c.`, `a = a * b ** c.`); ABAP Cleaner takes a single operand only after
+  these three. Expected: 1 (`rv_time = rv_time - iv_days *
+  lc_seconds_per_day.`, abapGit, `zcl_abapgit_git_time`).
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 1 (ABAP-SDK-for-Azure,
+  `zcl_adf_service`, macro `decode_key`).
+* `hash-constructor`: ABAP Cleaner rewrites R with `#` (`a = a + COND #( …
+  ).`, and `a = a + ( COND #( … ) ).` into `a += COND #( … ).`); origami
+  leaves it (condition 7). Expected: 0.
+* `sign-first`: ABAP Cleaner rewrites `a = - a * b.` into `a *= - b.` and
+  `a = - a / b.` into `a /= - b.` (option `AllowMinusBeforeMultOrDiv`);
+  origami leaves them. Expected: 0.
+* `comment`: ABAP Cleaner leaves a statement with a comment between the
+  target and R (`a = a " c` / `+ 1.`); origami rewrites it (condition 10).
+  Expected: 0.
+* `pragma`: ABAP Cleaner leaves `a = a + 1 ##NEEDED.`; origami rewrites it.
+  Expected: 0.
+* `offset-target`: ABAP Cleaner leaves a target whose offset or length is
+  not a number (`x+off(len) = x+off(len) + 1.`, `x(*) = x(*) + 1.`); origami
+  rewrites it. Expected: 0.
+* `realign`: ABAP Cleaner re-indents the lines of R; that is layout.
+* Same in both, as observed: 569 of the 593 statements ABAP Cleaner changes
+  on the corpus; all four operators; targets with components, `->`, `=>`,
+  `->*`, field symbols, `sy-index` and a numeric offset and length; date
+  targets (`date_to = date_to - date_to+6(2).` with `date_to TYPE datum`,
+  abap2xlsx-demos); targets in another letter case (`A = a + 1.`) and
+  named like keywords (`group = group + 1.`); R as a literal (`-1`,
+  `'1.609344'`, `` `1` ``, a text symbol), a component, an offset and length
+  (`iv_xstring+lv_index(1)`), `*`, `/`, `DIV`, `MOD` and `**` after `+`,
+  brackets with an arithmetic expression (`a = a - ( b - c ).`); several
+  statements on one line. Left by both: `a = a - b - c.`, `a = a * b + c.`,
+  `a = a * b / c.`, signs after the operator (`a = a + - b.`), calls and
+  table expressions in the target, inline declarations, `a = a && b.`,
+  `a = - a.` (option `ConvertMinusToMultiplication`, off).
+
+On the corpus origami rewrites 570 statements in 157 of the 1,920 files:
+the 569 it shares with ABAP Cleaner and the one of `higher-priority`. The
+one file ABAP Cleaner changes and origami does not is abap-cheat-sheets,
+`zbp_demo_abap_rap_ro_m_as` (three `lines( … )`).
 
 ### ABAP-FIX-007: No brackets around a whole logical expression
 
@@ -1820,7 +2171,7 @@ the specification:
 |---|---|---:|---:|---|
 | ABAP-FIX-004 | `MOVE_TO` | 17 / 17 | 85 | `chain` 8 |
 | ABAP-FIX-005 | `ADD_TO_ETC` | 24 / 24 | 154 | `chain` 7 |
-| ABAP-FIX-006 | `CALCULATION_ASSIGNMENT` | 159 / 158 | 593 | pending |
+| ABAP-FIX-006 | `CALCULATION_ASSIGNMENT` | 159 / 158 | 593 | `additive-rest` 11, `single-operand` 8, `operand-at-end` 2, `bracket-operand` 1, `reserved-name` 1, `higher-priority` 1, `macro-body` 1 |
 | ABAP-FIX-007 | `NEEDLESS_PARENTHESES` | 7 / 6 | 12 | none |
 | ABAP-FIX-008 | `EXPORTING_KEYWORD` | 25 / 25 | 75 | none |
 | ABAP-FIX-009 | `ESCAPE_CHAR_FOR_PARAMS` | 659 / 656 | 2,679 | `add-escape` 571, `plain-name` 49 |
@@ -1829,6 +2180,31 @@ The keys not listed are expected at 0, with origami run with
 `abap_release = "7.58"`. None of the statements ABAP Cleaner changes with
 these rules stands in a macro body, except one of `CALCULATION_ASSIGNMENT`.
 
-Not verified: whether the compiler accepts date, time and character-like
-targets in calculation assignments (`+=`), which decides ABAP-FIX-006; that
-needs an ABAP system and is being tested.
+For ABAP-FIX-006 the expected counts come from a simulation of its
+conditions (a tokenizer that follows `lexer.rs`, with macro bodies left
+out) on the 1,920 files, compared statement by statement with ABAP
+Cleaner's output: 569 of its 593 statements come out the same, 24 are left
+for the keys above, and origami rewrites one statement more
+(`higher-priority`), 570 in 157 files. The documentation topics the section
+rests on besides `ABENCALCULATION_ASSIGNMENTS`: `ABENARITH_OPERATORS`,
+`ABAPCOMPUTE_ARITH`, `ABENARITH_TYPE`, `ABENARITH_BRACKETS`,
+`ABENEQUALS_ARITH_EXPR`, `ABENNUMERIC_EXPRESSION_POSITIONS`,
+`ABENNUMERIC_DATA_OBJECT_GLOSRY`, `ABENNUMERIC_DATA_TYPE_GLOSRY`,
+`ABENCALCULATION_ASSIGNMENT_STRING`, `ABENEQUALS_STRING_EXPR`,
+`ABENNEWS-754-ASSIGNMENTS`.
+
+**Tested by the project owner, not documented.** On a system with release
+7.54 or later, on 2026-11-30, the calculation assignments `d += 1.`, `n +=
+1.`, `c += 1.` and `s += 1.`, with targets declared `TYPE d`, `TYPE n LENGTH
+4`, `TYPE c LENGTH 4` and `TYPE string`, activate without a syntax error
+(the program is in section ABAP-FIX-006). ABAP-FIX-006 rests on this test
+for targets that are not of a numeric type.
+
+Not verified: targets of the types `t`, `x` and `xstring` in calculation
+assignments, and `-=`, `*=` and `/=` on targets that are not of a numeric
+type; ABAP-FIX-006 infers that they are accepted as `+=` is. Also not
+verified: whether `rhs` in a calculation assignment accepts a method call
+whose return value is not of a numeric type, which ABAP-FIX-006 avoids
+(condition 9), and that `a = a + b - c` and `a += b - c` give different
+results on a system, which ABAP-FIX-006 takes from the documented interim
+results.
