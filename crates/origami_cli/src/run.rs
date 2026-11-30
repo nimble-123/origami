@@ -5,7 +5,7 @@ use crate::config::{self, ConfigIssue, FileConfig, Resolver};
 use crate::report::{self, FileReport, Run};
 use origami_core::detect::LanguageHint;
 use origami_core::{
-    Code, Edition, Explained, FixRule, Fixed, FormatResult, Language, Options, Reported,
+    Code, Edition, Explained, FixRule, Fixed, FormatResult, Language, Note, Options, Reported,
     ReportedRange, Severity, Status,
 };
 use rayon::prelude::*;
@@ -306,10 +306,21 @@ pub(crate) fn fix_source(
     f
 }
 
-/// `fix` for one source and, with `--review`, its view. The explanation of
-/// the introduced line breaks is that of the plain run, so it holds only
-/// while no rewrite changed the source; in a file with rewrites the view
-/// has the notes of the rewrites alone.
+/// `fix_explained` of the core, with the diagnostics completed for users.
+fn fix_explained_source(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: &[FixRule],
+) -> (Fixed, Vec<Note>) {
+    let (mut f, notes) =
+        crate::panic::in_core(|| origami_core::fix_explained(input, hint, opts, rules));
+    complete(input, &mut f.result.diagnostics);
+    (f, notes)
+}
+
+/// `fix` for one source and, with `--review`, its view: the notes of the
+/// rewrites and those of the line breaks the formatter introduced.
 fn fix_with_view(
     args: &Args,
     path: &str,
@@ -318,28 +329,22 @@ fn fix_with_view(
     (opts, rules): (&Options, &[FixRule]),
     color: bool,
 ) -> (FormatResult, Option<String>) {
-    let fixed = fix_source(input, hint, opts, rules);
     if !args.review {
-        return (fixed.result, None);
+        return (fix_source(input, hint, opts, rules).result, None);
     }
-    let mut e = if fixed.rewrites.is_empty() {
-        explain_source(input, hint, opts, &[])
-    } else {
-        let text = |bytes: &[u8]| {
-            let text = String::from_utf8_lossy(bytes);
-            text.strip_prefix('\u{feff}')
-                .unwrap_or(&text)
-                .replace("\r\n", "\n")
-        };
-        Explained {
-            result: fixed.result.clone(),
-            notes: Vec::new(),
-            input_text: text(input),
-            output_text: fixed.result.output.as_deref().map(text).unwrap_or_default(),
-        }
+    let (fixed, notes) = fix_explained_source(input, hint, opts, rules);
+    let text = |bytes: &[u8]| {
+        let text = String::from_utf8_lossy(bytes);
+        text.strip_prefix('\u{feff}')
+            .unwrap_or(&text)
+            .replace("\r\n", "\n")
     };
-    // W005 is only in the result of `fix`.
-    e.result = fixed.result;
+    let e = Explained {
+        input_text: text(input),
+        output_text: fixed.result.output.as_deref().map(text).unwrap_or_default(),
+        result: fixed.result,
+        notes,
+    };
     let view = report::review::render(path, input, &e, &fixed.rewrites, color);
     (e.result, Some(view))
 }
@@ -637,4 +642,21 @@ fn write_diagnostics(
         DiagFormat::Sarif => report::sarif::write(&run, &mut err),
         DiagFormat::Agent => report::agent::write(&run, &mut err),
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// W005 is a warning: exit 0, and 5 with `--strict`; the change of the
+    /// file counts as in `--check`.
+    #[test]
+    fn w005_exits_0_and_5_with_strict() {
+        let f = report::file_with_w005();
+        assert_eq!(exit_code(&f, false, false), 0);
+        assert_eq!(exit_code(&f, false, true), 5);
+        assert_eq!(exit_code(&f, true, false), 1);
+        // 5 ranks above 1, as for every warning.
+        assert_eq!(exit_code(&f, true, true), 5);
+    }
 }

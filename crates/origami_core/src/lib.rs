@@ -61,23 +61,69 @@ pub fn format_lines(
 /// rule changes anything, in particular with no rules. Never panics: a
 /// panic inside becomes X002.
 pub fn fix(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Fixed {
-    guarded(|| fix_inner(input, hint, opts, rules)).unwrap_or_else(|d| Fixed {
-        result: error_result(None, &d, ""),
-        rewrites: Vec::new(),
-    })
+    guarded(|| fix_inner(input, hint, opts, rules, false).0).unwrap_or_else(fix_failed)
 }
 
-fn fix_inner(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Fixed {
-    let formatted = |result| Fixed {
-        result,
+/// Like [`fix`], and explains the line breaks the formatter introduced, as
+/// [`explain`] does for `format`: one [`Note`] per broken construct and
+/// cause. The formatter works on the rewritten source, so a break is
+/// introduced when that source did not have it; the lines of the notes are
+/// lines of the output, as are the places of the rewrites. Where the
+/// source is not rewritten (no rule, no edit, not ABAP) the notes are those
+/// of [`explain`]. None on error, and none when the formatter changes
+/// nothing in the rewritten source.
+pub fn fix_explained(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: &[FixRule],
+) -> (Fixed, Vec<Note>) {
+    guarded(|| fix_inner(input, hint, opts, rules, true))
+        .unwrap_or_else(|d| (fix_failed(d), Vec::new()))
+}
+
+fn fix_failed(d: Diagnostic) -> Fixed {
+    Fixed {
+        result: error_result(None, &d, ""),
         rewrites: Vec::new(),
+    }
+}
+
+/// `format` of `input` and, with `explain`, the notes of [`explain`].
+fn format_noted(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    explain: bool,
+) -> (FormatResult, Vec<Note>) {
+    if explain {
+        let e = self::explain(input, hint, opts, &[]);
+        (e.result, e.notes)
+    } else {
+        (format(input, hint, opts), Vec::new())
+    }
+}
+
+fn fix_inner(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: &[FixRule],
+    explain: bool,
+) -> (Fixed, Vec<Note>) {
+    let formatted = |(result, notes)| {
+        let fixed = Fixed {
+            result,
+            rewrites: Vec::new(),
+        };
+        (fixed, notes)
     };
     if rules.is_empty() || input.len() > MAX_INPUT_LEN || opts.validate().is_err() {
-        return formatted(format(input, hint, opts));
+        return formatted(format_noted(input, hint, opts, explain));
     }
     let src = match SourceText::decode(input) {
         Ok(src) if detect::detect(&src, hint) == Ok(Language::Abap) => src,
-        _ => return formatted(format(input, hint, opts)),
+        _ => return formatted(format_noted(input, hint, opts, explain)),
     };
     let rewritten = origami_fix::rewrite(src.text(), rules);
     let index = LineIndex::new(src.text());
@@ -86,19 +132,20 @@ fn fix_inner(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule
         .iter()
         .map(|d| Reported::from(d, &index));
     let Some(text) = rewritten.text else {
-        let mut result = format(input, hint, opts);
+        let (mut result, notes) = format_noted(input, hint, opts, explain);
         result.diagnostics.splice(0..0, warnings);
-        return formatted(result);
+        return formatted((result, notes));
     };
     // F.10: the formatter and its self-check see the rewritten source.
-    let mut result = format(
+    let (mut result, notes) = format_noted(
         &src.encode(&text),
         &LanguageHint::Explicit(Language::Abap),
         opts,
+        explain,
     );
     result.diagnostics.splice(0..0, warnings);
     let Some(output) = &result.output else {
-        return formatted(result);
+        return formatted((result, notes));
     };
     result.changed = output.as_slice() != input;
     result.status = if result.changed {
@@ -123,7 +170,7 @@ fn fix_inner(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule
         })
         .unwrap_or_default();
     rewrites.sort_by_key(|r| (r.at.offset, r.rule));
-    Fixed { result, rewrites }
+    (Fixed { result, rewrites }, notes)
 }
 
 /// Runs `f`; a panic inside becomes an X002 diagnostic.

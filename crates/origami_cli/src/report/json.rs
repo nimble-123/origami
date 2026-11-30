@@ -44,3 +44,29 @@ pub fn write(run: &Run, out: &mut dyn Write) -> std::io::Result<()> {
     serde_json::to_writer(&mut *out, &doc)?;
     writeln!(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn w005_is_a_warning_with_its_range() {
+        let files = [super::super::file_with_w005()];
+        let run = Run {
+            files: &files,
+            max_diagnostics: 200,
+            check: true,
+            fix: true,
+        };
+        let mut out = Vec::new();
+        write(&run, &mut out).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let d = &doc["files"][0]["diagnostics"][0];
+        assert_eq!(d["code"], "W005");
+        assert_eq!(d["severity"], "warning");
+        assert_eq!(d["message"], "ABAP-FIX-001 failed F.3; kept as written");
+        assert_eq!(d["range"]["start"]["line"], 3);
+        assert_eq!(d["range"]["end"]["column"], 20);
+        assert_eq!(doc["files"][0]["status"], "formatted");
+    }
+}

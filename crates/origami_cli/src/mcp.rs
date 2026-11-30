@@ -442,7 +442,7 @@ fn handle(msg: &Value, cancel: &AtomicBool) -> Option<Value> {
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "origami", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Layout-only formatter for ABAP and the CDS family. Use `format` for source text and `format_files` for files in the workspace. Formatting never changes tokens: it re-lexes its own output and refuses to write if anything but layout changed."
+                    "instructions": "Layout-only formatter for ABAP and the CDS family. Use `format` for source text and `format_files` for files in the workspace. Formatting never changes tokens: it re-lexes its own output and refuses to write if anything but layout changed. The experimental tools `fix` and `fix_files` additionally apply opt-in rewrite rules that change code, not only layout; `format` and `format_files` never change anything but layout."
                 }),
             )
         }
@@ -1135,6 +1135,38 @@ mod tests {
         assert_eq!(files["readOnlyHint"], false);
         assert_eq!(files["destructiveHint"], true);
         assert_eq!(annotations("format")["readOnlyHint"], true);
+    }
+
+    /// No rule that ships can fail its check, so the diagnostic is built.
+    #[test]
+    fn the_summary_counts_the_statements_kept_as_written() {
+        let kept = crate::report::file_with_w005().diagnostics;
+        let fixed = |rewrites| FixInfo {
+            rules: vec!["ABAP-FIX-001"],
+            rewrites,
+        };
+        let at = origami_core::Position {
+            line: 1,
+            column: 1,
+            offset: 0,
+        };
+        let one = Rewrite {
+            rule: "ABAP-FIX-001",
+            at,
+        };
+        let mut tally = Tally::default();
+        tally.add(&fixed(vec![one]), &kept);
+        assert_eq!(
+            tally.summary(),
+            "1 rewrite: ABAP-FIX-001 ×1; 1 statement(s) kept as written (W005)"
+        );
+        let mut tally = Tally::default();
+        tally.add(&fixed(Vec::new()), &kept);
+        tally.add(&fixed(vec![one, one]), &[kept[0].clone(), kept[0].clone()]);
+        assert_eq!(
+            tally.summary(),
+            "2 rewrites: ABAP-FIX-001 ×2; 3 statement(s) kept as written (W005)"
+        );
     }
 
     #[test]

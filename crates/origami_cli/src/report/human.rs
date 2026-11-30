@@ -254,7 +254,11 @@ pub fn write(run: &Run, out: &mut dyn Write) -> std::io::Result<()> {
         st.dim(&format!("({tail})"))
     )?;
     let hint = if errors > 0 {
-        Some("files with errors were left unchanged; fix them and run origami again")
+        Some(if run.fix {
+            "files with errors were left unchanged; fix them and run `origami fix` again"
+        } else {
+            "files with errors were left unchanged; fix them and run origami again"
+        })
     } else if run.check && changed > 0 {
         Some(if run.fix {
             "run `origami fix` to format, or `origami fix --review` to see the changes"
@@ -268,4 +272,49 @@ pub fn write(run: &Run, out: &mut dyn Write) -> std::io::Result<()> {
         writeln!(out, "{}", st.dim(&format!("→ {h}")))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The text without color codes: stderr may be a terminal.
+    fn render(fix: bool, check: bool) -> String {
+        let files = [super::super::file_with_w005()];
+        let run = Run {
+            files: &files,
+            max_diagnostics: 200,
+            check,
+            fix,
+        };
+        let mut out = Vec::new();
+        write(&run, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let mut plain = String::new();
+        let mut in_code = false;
+        for c in text.chars() {
+            match (in_code, c) {
+                (_, '\x1b') => in_code = true,
+                (true, 'm') => in_code = false,
+                (false, c) => plain.push(c),
+                _ => {}
+            }
+        }
+        plain
+    }
+
+    #[test]
+    fn w005_is_listed_under_its_file_and_counted_as_a_warning() {
+        assert_eq!(
+            render(true, true),
+            "✎ src/z.prog.abap  would change\n    W005 3:1  ABAP-FIX-001 failed F.3; kept as written\n\n\
+             ✎ 1 would change · ! 1 warning  (1 file)\n\
+             → run `origami fix` to format, or `origami fix --review` to see the changes\n"
+        );
+    }
+
+    #[test]
+    fn the_hint_names_the_command_that_ran() {
+        assert!(render(false, true).contains("→ run `origami` to format, or `origami --review`"));
+    }
 }
