@@ -3,11 +3,14 @@
 //!
 //! * `format`: source text in, formatted text and diagnostics out;
 //! * `format_files`: check (default) or rewrite files and directories,
-//!   optionally only the lines changed against a git revision.
+//!   optionally only the lines changed against a git revision;
+//! * `fix` and `fix_files`: the same two for `origami fix` (experimental):
+//!   named, opt-in rewrite rules, then formatting. The rules are those of
+//!   the `[fix]` section of `origami.toml`, or the `rules` argument.
 //!
 //! Formatting, configuration discovery and the self-check are the same as
-//! on the command line. Nothing is written unless `format_files` gets
-//! `"write": true`.
+//! on the command line. Nothing is written unless `format_files` or
+//! `fix_files` gets `"write": true`.
 //!
 //! Tool calls run one at a time on a worker thread, each with a deadline
 //! (30 s, `ORIGAMI_MCP_TIMEOUT` seconds); other requests are answered while
@@ -17,12 +20,13 @@
 //! `MAX_QUEUE` calls wait. A message may be at most 16 MiB long.
 
 use crate::args::Args;
+use crate::config::known_rules;
 use crate::report::diff::unified;
-use crate::run::{Configs, format_source};
+use crate::run::{Configs, fix_source, format_source};
 use origami_core::detect::LanguageHint;
-use origami_core::{Language, Status};
+use origami_core::{Code, FixRule, FormatResult, Language, Options, Rewrite, Status};
 use serde_json::{Value, json};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -70,6 +74,8 @@ struct Running {
     cancel: Arc<AtomicBool>,
     deadline: Instant,
     writes: bool,
+    /// The tool the timeout message names for seeing what is left.
+    files_tool: &'static str,
 }
 
 /// A call that was cancelled or timed out whose worker has not stopped yet.
@@ -82,6 +88,15 @@ struct Lingering {
 
 fn writes_in(msg: &Value) -> bool {
     msg["params"]["arguments"]["write"] == true
+}
+
+/// The tool that shows what is left of a timed-out call of `msg`.
+fn files_tool_of(msg: &Value) -> &'static str {
+    if msg["params"]["name"] == "fix_files" {
+        "fix_files"
+    } else {
+        "format_files"
+    }
 }
 
 /// If `msg` must wait for a lingering worker (either of them writes): when
@@ -267,6 +282,7 @@ fn start(
         cancel: Arc::clone(&cancel),
         deadline: Instant::now() + timeout,
         writes: writes_in(&msg),
+        files_tool: files_tool_of(&msg),
     };
     let tx = tx.clone();
     let worker = move || {
@@ -312,7 +328,10 @@ fn timed_out(r: &Running, timeout: Duration) -> Value {
         timeout.as_secs_f64()
     );
     if r.writes {
-        message.push_str(" Files rewritten before the deadline stay rewritten; call format_files without write to see what is left.");
+        message.push_str(&format!(
+            " Files rewritten before the deadline stay rewritten; call {} without write to see what is left.",
+            r.files_tool
+        ));
     }
     json!({"jsonrpc": "2.0", "id": r.id, "error": {"code": TIMED_OUT, "message": message}})
 }
@@ -433,8 +452,10 @@ fn handle(msg: &Value, cancel: &AtomicBool) -> Option<Value> {
             let name = params["name"].as_str().unwrap_or("");
             let a = &params["arguments"];
             let result = match name {
-                "format" => format_tool(a),
-                "format_files" => files_tool(a, cancel),
+                "format" => source_tool(a, false),
+                "format_files" => files_tool(a, false, cancel),
+                "fix" => source_tool(a, true),
+                "fix_files" => files_tool(a, true, cancel),
                 _ => Err(format!("Unknown tool: {name}")),
             };
             match result {
@@ -474,6 +495,36 @@ fn tools() -> Value {
                     "paths": {"type": "array", "items": {"type": "string"}, "description": "Files or directories; default: the working directory."},
                     "write": {"type": "boolean", "description": "Rewrite changed files in place. Default false."},
                     "changed": {"type": "string", "description": "Git revision, e.g. HEAD or main: only format lines changed against it."}
+                }
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "fix",
+            "title": "Rewrite and format ABAP source (experimental)",
+            "description": "Experimental. Rewrites ABAP source with named rules and then formats it. Unlike `format`, this changes code, not only layout: tokens are replaced, added or removed. Each rewrite is verified against the rule's specification (docs/REWRITES.md); a statement whose rewrite fails the check is kept as written and reported as W005. Rules are opt-in: they come from the [fix] section of origami.toml or from `rules`, and without any rule the tool only formats and says that no rule was enabled. Other languages are only formatted. Returns the source, the applied rewrites (rule ID and line in the result) and diagnostics. Review the result like any code change.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "description": "The ABAP source text."},
+                    "filename": {"type": "string", "description": "abapGit-style name used to detect the language and find origami.toml, e.g. zcl_foo.clas.abap."},
+                    "language": {"type": "string", "enum": ["abap", "ddls", "ddlx", "dcl", "bdef", "srvd", "cds"], "description": "Overrides detection from the filename."},
+                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."}
+                },
+                "required": ["source"]
+            },
+            "annotations": {"readOnlyHint": true, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "fix_files",
+            "title": "Check or rewrite and format files (experimental)",
+            "description": "Experimental. Checks (default) or rewrites ABAP files and directories below the server's working directory with named rules, then formats them. Unlike `format_files`, this changes code, not only layout: tokens are replaced, added or removed. Each rewrite is verified against the rule's specification (docs/REWRITES.md); a statement whose rewrite fails the check is kept as written and reported as W005. Rules are opt-in: they come from the [fix] section of the origami.toml found for each file or from `rules`, and without any rule the tool only formats and says that no rule was enabled. Without write, returns which files would change, the rewrites and a unified diff for each. A large result is shortened (truncated: true); call again with fewer paths for the rest.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "paths": {"type": "array", "items": {"type": "string"}, "description": "Files or directories; default: the working directory."},
+                    "write": {"type": "boolean", "description": "Rewrite changed files in place. Default false."},
+                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."}
                 }
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
@@ -560,11 +611,163 @@ fn line_ranges(v: &Value) -> Result<Vec<(u32, u32)>, String> {
         .collect()
 }
 
-fn format_tool(a: &Value) -> Result<Value, String> {
+/// The `rules` argument of `fix` and `fix_files`: the rules of the call,
+/// each once and in ID order, or `None` to use those of the configuration.
+fn rules_arg(a: &Value) -> Result<Option<Vec<FixRule>>, String> {
+    let ids = optional(a, "rules", "an array of strings", |v| {
+        v.as_array()?
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()
+    })?;
+    ids.map(|ids| {
+        known_rules(&ids, "rules")
+            .map(|ids| ids.iter().filter_map(|id| origami_fix::rule(id)).collect())
+    })
+    .transpose()
+}
+
+/// `fix` does not take the arguments that select parts of a source, as
+/// `origami fix` does not take `--lines` and `--changed`.
+fn reject_partial(a: &Value, key: &str) -> Result<(), String> {
+    if a[key].is_null() {
+        Ok(())
+    } else {
+        Err(format!("`{key}` is not supported by the fix tools"))
+    }
+}
+
+/// What a tool call does with a source.
+#[derive(Clone, Copy)]
+enum Mode<'a> {
+    Format,
+    /// `origami fix`; `rules` is the `rules` argument, which replaces the
+    /// rules of the configuration.
+    Fix {
+        rules: Option<&'a [FixRule]>,
+    },
+}
+
+/// The rules of a `fix` call and its rewrites.
+struct FixInfo {
+    rules: Vec<&'static str>,
+    rewrites: Vec<Rewrite>,
+}
+
+impl Mode<'_> {
+    /// The arguments the configuration is read with: `[fix]` only for `fix`.
+    fn args(self) -> Args {
+        Args {
+            fix: matches!(self, Mode::Fix { .. }),
+            ..Args::default()
+        }
+    }
+
+    /// Formats or fixes `input`; `configured` are the rules of the config.
+    fn run(
+        self,
+        input: &[u8],
+        hint: &LanguageHint,
+        opts: &Options,
+        configured: Vec<FixRule>,
+        lines: &[(u32, u32)],
+    ) -> (FormatResult, Option<FixInfo>) {
+        match self {
+            Mode::Format => (format_source(input, hint, opts, lines), None),
+            Mode::Fix { rules } => {
+                let rules = rules.map_or(configured, <[FixRule]>::to_vec);
+                let f = fix_source(input, hint, opts, &rules);
+                let fixed = FixInfo {
+                    rules: rules.iter().map(|r| r.id).collect(),
+                    rewrites: f.rewrites,
+                };
+                (f.result, Some(fixed))
+            }
+        }
+    }
+}
+
+impl FixInfo {
+    /// The rewrites as `[{rule, line}]`, `line` in the result.
+    fn rewrites_json(&self) -> Value {
+        self.rewrites
+            .iter()
+            .map(|r| json!({"rule": r.rule, "line": r.at.line}))
+            .collect()
+    }
+}
+
+/// The rules and rewrites of one or more `fix` results, for the summary.
+#[derive(Default)]
+struct Tally {
+    rules: BTreeSet<&'static str>,
+    rewrites: BTreeMap<&'static str, usize>,
+    /// Statements kept as written (W005).
+    kept: usize,
+}
+
+impl Tally {
+    fn add(&mut self, fixed: &FixInfo, diags: &[origami_core::Reported]) {
+        self.rules.extend(fixed.rules.iter().copied());
+        for r in &fixed.rewrites {
+            *self.rewrites.entry(r.rule).or_default() += 1;
+        }
+        self.kept += diags.iter().filter(|d| d.code == Code::W005).count();
+    }
+
+    fn total(&self) -> usize {
+        self.rewrites.values().sum()
+    }
+
+    /// E.g. "3 rewrites: ABAP-FIX-001 ×2, ABAP-FIX-003 ×1".
+    fn summary(&self) -> String {
+        if self.rules.is_empty() {
+            return "No rule was enabled: the source was only formatted. Enable rules in the [fix] section of origami.toml or pass `rules`.".into();
+        }
+        let n = self.total();
+        let mut s = if n == 0 {
+            "No rewrites".to_string()
+        } else {
+            let by_rule: Vec<String> = self
+                .rewrites
+                .iter()
+                .map(|(rule, n)| format!("{rule} ×{n}"))
+                .collect();
+            format!(
+                "{n} rewrite{}: {}",
+                if n == 1 { "" } else { "s" },
+                by_rule.join(", ")
+            )
+        };
+        if self.kept > 0 {
+            s.push_str(&format!(
+                "; {} statement(s) kept as written (W005)",
+                self.kept
+            ));
+        }
+        s
+    }
+}
+
+/// The tool `format` (`fix` false) or `fix`.
+fn source_tool(a: &Value, fix: bool) -> Result<Value, String> {
     check_object(a)?;
     let source = optional(a, "source", "a string", Value::as_str)?;
     let filename = optional(a, "filename", "a string", Value::as_str)?;
     let language = optional(a, "language", "a string", Value::as_str)?;
+    let rules = if fix {
+        reject_partial(a, "lines")?;
+        rules_arg(a)?
+    } else {
+        None
+    };
+    let mode = if fix {
+        Mode::Fix {
+            rules: rules.as_deref(),
+        }
+    } else {
+        Mode::Format
+    };
     let lines = line_ranges(&a["lines"])?;
     let Some(source) = source else {
         return Ok(tool_error("`source` is required".into(), json!({})));
@@ -584,25 +787,33 @@ fn format_tool(a: &Value) -> Result<Value, String> {
         .and_then(|n| Path::new(n).parent().map(Path::to_path_buf))
         .filter(|d| !d.as_os_str().is_empty() && d.is_dir())
         .unwrap_or_else(|| PathBuf::from("."));
-    let args = Args::default();
-    let opts = match Configs::new(&args).for_dir(&dir) {
-        Ok((o, _)) => o,
+    let args = mode.args();
+    let (opts, configured) = match Configs::new(&args).resolve(&dir) {
+        Ok((o, rules, _)) => (o, rules),
         Err(issue) => return Ok(tool_error(issue.message, json!({}))),
     };
-    let r = format_source(source.as_bytes(), &hint, &opts, &lines);
+    let (r, fixed) = mode.run(source.as_bytes(), &hint, &opts, configured, &lines);
     let diags = diagnostics_json(&r.diagnostics);
     Ok(match (&r.status, r.output) {
         (Status::Formatted | Status::Unchanged, Some(out)) => {
             let text = String::from_utf8_lossy(&out).into_owned();
-            json!({
-                "content": [{"type": "text", "text": text.clone()}],
-                "structuredContent": {"source": text, "changed": r.changed, "status": r.status, "diagnostics": diags},
-                "isError": false
-            })
+            let mut content = vec![json!({"type": "text", "text": text.clone()})];
+            let mut structured = json!({"source": text, "changed": r.changed, "status": r.status, "diagnostics": diags});
+            if let Some(f) = &fixed {
+                let mut tally = Tally::default();
+                tally.add(f, &r.diagnostics);
+                let summary = tally.summary();
+                content.push(json!({"type": "text", "text": summary.clone()}));
+                structured["rules"] = json!(f.rules);
+                structured["rewrites"] = f.rewrites_json();
+                structured["summary"] = json!(summary);
+            }
+            json!({"content": content, "structuredContent": structured, "isError": false})
         }
         _ => tool_error(
             format!(
-                "origami could not format the source (left unchanged):\n{}",
+                "origami could not {} the source (left unchanged):\n{}",
+                if fixed.is_some() { "fix" } else { "format" },
                 summary(&r.diagnostics)
             ),
             json!({"changed": false, "status": r.status, "diagnostics": diags}),
@@ -654,7 +865,8 @@ fn outside_cwd<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Vec<String> {
         .collect()
 }
 
-fn files_tool(a: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+/// The tool `format_files` (`fix` false) or `fix_files`.
+fn files_tool(a: &Value, fix: bool, cancel: &AtomicBool) -> Result<Value, String> {
     check_object(a)?;
     let paths: Vec<PathBuf> = optional(a, "paths", "an array of strings", |v| {
         v.as_array()?
@@ -664,11 +876,30 @@ fn files_tool(a: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     })?
     .unwrap_or_default();
     let write = optional(a, "write", "a boolean", Value::as_bool)?.unwrap_or(false);
+    let rules = if fix {
+        reject_partial(a, "changed")?;
+        rules_arg(a)?
+    } else {
+        None
+    };
+    let mode = if fix {
+        Mode::Fix {
+            rules: rules.as_deref(),
+        }
+    } else {
+        Mode::Format
+    };
     let changed = optional(a, "changed", "a string", Value::as_str)?;
-    Ok(files_run(&paths, write, changed, cancel))
+    Ok(files_run(&paths, write, changed, mode, cancel))
 }
 
-fn files_run(paths: &[PathBuf], write: bool, changed: Option<&str>, cancel: &AtomicBool) -> Value {
+fn files_run(
+    paths: &[PathBuf],
+    write: bool,
+    changed: Option<&str>,
+    mode: Mode,
+    cancel: &AtomicBool,
+) -> Value {
     // The tool works only below the server's working directory.
     let outside = outside_cwd(paths.iter());
     if !outside.is_empty() {
@@ -709,8 +940,9 @@ fn files_run(paths: &[PathBuf], write: bool, changed: Option<&str>, cancel: &Ato
         );
     }
     let cancelled = || tool_error("Cancelled".into(), json!({}));
-    let args = Args::default();
+    let args = mode.args();
     let configs = Configs::new(&args);
+    let mut tally = Tally::default();
     // Per file: the entry, its diff, and the text for errors.
     let mut results: Vec<(Value, Option<String>, String)> = Vec::new();
     let (mut n_changed, mut n_error) = (0, 0);
@@ -724,8 +956,8 @@ fn files_run(paths: &[PathBuf], write: bool, changed: Option<&str>, cancel: &Ato
             .filter(|d| !d.as_os_str().is_empty())
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
-        let opts = match configs.for_dir(&dir) {
-            Ok((o, _)) => o,
+        let (opts, configured) = match configs.resolve(&dir) {
+            Ok((o, rules, _)) => (o, rules),
             Err(issue) => return tool_error(issue.message, json!({})),
         };
         let input = match std::fs::read(path) {
@@ -737,13 +969,18 @@ fn files_run(paths: &[PathBuf], write: bool, changed: Option<&str>, cancel: &Ato
                 continue;
             }
         };
-        let r = format_source(
+        let (r, fixed) = mode.run(
             &input,
             &LanguageHint::Path(display.clone()),
             &opts,
+            configured,
             ranges.as_deref().unwrap_or(&[]),
         );
         let mut entry = json!({"path": display, "status": r.status, "changed": r.changed, "diagnostics": diagnostics_json(&r.diagnostics)});
+        if let Some(f) = &fixed {
+            tally.add(f, &r.diagnostics);
+            entry["rewrites"] = f.rewrites_json();
+        }
         let mut note = String::new();
         let mut diff = None;
         if r.status == Status::Error {
@@ -779,8 +1016,16 @@ fn files_run(paths: &[PathBuf], write: bool, changed: Option<&str>, cancel: &Ato
     text.insert_str(0, &format!("{head}\n"));
     let mut structured =
         json!({"files": files, "changed": n_changed, "errors": n_error, "written": write});
+    if matches!(mode, Mode::Fix { .. }) {
+        let summary = tally.summary();
+        // The counts cover every file, as `changed` and `errors` do.
+        text.insert_str(head.len() + 1, &format!("{summary}\n"));
+        structured["rules"] = json!(tally.rules);
+        structured["rewrites"] = json!(tally.total());
+        structured["summary"] = json!(summary);
+    }
     if let Some(t) = truncated {
-        text.push_str(&t.note());
+        text.push_str(&t.note(mode));
         structured["truncated"] = json!(true);
         structured["omitted"] = json!(t.omitted);
     }
@@ -800,7 +1045,7 @@ struct Truncated {
 }
 
 impl Truncated {
-    fn note(&self) -> String {
+    fn note(&self, mode: Mode) -> String {
         const SHOWN: usize = 20;
         let mut s = format!("\nResult shortened to about {} KB:", RESPONSE_BUDGET / 1024);
         if !self.no_diff.is_empty() {
@@ -818,7 +1063,13 @@ impl Truncated {
         if self.omitted > 0 {
             s.push_str(&format!(" {} more file(s) not listed;", self.omitted));
         }
-        s.push_str(" the counts above cover all files. To see the rest, call format_files again with `paths` set to fewer files or directories.\n");
+        s.push_str(&format!(
+            " the counts above cover all files. To see the rest, call {} again with `paths` set to fewer files or directories.\n",
+            match mode {
+                Mode::Format => "format_files",
+                Mode::Fix { .. } => "fix_files",
+            }
+        ));
         s
     }
 }

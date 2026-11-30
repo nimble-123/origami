@@ -192,13 +192,8 @@ impl<'a> Configs<'a> {
         }
     }
 
-    /// Options for files in `dir`, plus the config file used.
-    pub(crate) fn for_dir(&self, dir: &Path) -> Result<(Options, Option<PathBuf>), ConfigIssue> {
-        self.resolve(dir).map(|(o, _, p)| (o, p))
-    }
-
-    /// Like `for_dir`, with the fix rules of the config (empty unless the
-    /// run is `origami fix`).
+    /// Options for files in `dir`, the fix rules of the config (empty unless
+    /// the run is `origami fix`) and the config file used.
     pub(crate) fn resolve(
         &self,
         dir: &Path,
@@ -300,7 +295,12 @@ pub(crate) fn format_source(
 }
 
 /// `fix` of the core, with the diagnostics completed for users.
-fn fix_source(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Fixed {
+pub(crate) fn fix_source(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: &[FixRule],
+) -> Fixed {
     let mut f = crate::panic::in_core(|| origami_core::fix(input, hint, opts, rules));
     complete(input, &mut f.result.diagnostics);
     f

@@ -113,15 +113,21 @@ fn fix_rules(v: &toml::Value) -> Result<Vec<String>, String> {
                 .collect::<Option<Vec<_>>>()
         })
         .ok_or("`fix.rules` must be a list of strings")?;
+    known_rules(&ids, "fix.rules")
+}
+
+/// `ids` each once and in ID order; an ID that is not registered is an error
+/// naming `key`, the setting or argument it came from.
+pub(crate) fn known_rules(ids: &[&str], key: &str) -> Result<Vec<String>, String> {
     let mut set = BTreeSet::new();
     for id in ids {
         if origami_fix::rule(id).is_none() {
             let known: Vec<&str> = origami_fix::rule_ids().collect();
             return Err(if known.is_empty() {
-                format!("Unknown rule `{id}` in `fix.rules`; this version has no rules")
+                format!("Unknown rule `{id}` in `{key}`; this version has no rules")
             } else {
                 format!(
-                    "Unknown rule `{id}` in `fix.rules`; known rules: {}",
+                    "Unknown rule `{id}` in `{key}`; known rules: {}",
                     known.join(", ")
                 )
             });
