@@ -72,9 +72,6 @@ const COMPARISON: &[&str] = &[
     "=", "<>", "<", ">", "<=", ">=", "><", "=<", "=>", "EQ", "NE", "LT", "GT", "LE", "GE",
 ];
 
-/// The keywords of declarations that can hold `BEGIN OF … END OF`.
-const DECLARATIONS: &[&str] = &["TYPES", "DATA", "CONSTANTS", "STATICS", "CLASS-DATA"];
-
 const UNEXPLAINED: &str = "unexplained";
 
 /// The reserved words of docs/REWRITES.md ("Terms").
@@ -418,36 +415,56 @@ fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
     if changed { "macro-body" } else { UNEXPLAINED }
 }
 
-/// For ABAP-FIX-003: per statement, whether it opens, closes or lies inside
-/// a structure declared over several statements (`BEGIN OF` and `END OF` of
-/// declarations in different statements).
-fn structure_statements(s: &[Stmt]) -> Vec<bool> {
-    let mut depth = 0usize;
-    let mut out = Vec::new();
-    for st in s {
-        let t = &st.tokens;
-        let (mut begins, mut ends) = (0, 0);
-        if t.first()
-            .is_some_and(|k| DECLARATIONS.contains(&k.0.as_str()))
-        {
-            for w in t.windows(2).filter(|w| w[1].0 == "OF") {
-                match w[0].0.as_str() {
-                    "BEGIN" => begins += 1,
-                    "END" => ends += 1,
-                    _ => {}
+/// Whether the body of a macro, upper case, holds a `BEGIN OF` or an `END OF`
+/// outside comments (lines with `*` in the first column, and the rest of a
+/// line from a `"` outside literals).
+fn body_has_structure(body: &str) -> bool {
+    let mut words: Vec<String> = Vec::new();
+    for line in body.lines().filter(|l| !l.starts_with('*')) {
+        let mut quote = None;
+        let code: String = line
+            .chars()
+            .take_while(|&ch| match (quote, ch) {
+                (None, '"') => false,
+                (None, '\'' | '`' | '|') => {
+                    quote = Some(ch);
+                    true
                 }
-            }
-        }
-        out.push(depth > 0 || begins > ends);
-        depth = (depth + begins).saturating_sub(ends);
+                (Some(q), _) if q == ch => {
+                    quote = None;
+                    true
+                }
+                _ => true,
+            })
+            .collect();
+        words.extend(
+            code.split(|ch: char| ch.is_whitespace() || matches!(ch, ':' | ',' | '.'))
+                .filter(|w| !w.is_empty())
+                .map(str::to_string),
+        );
     }
-    out
+    words
+        .windows(2)
+        .any(|w| matches!(w[0].as_str(), "BEGIN" | "END") && w[1] == "OF")
+}
+
+/// For ABAP-FIX-003: per statement, whether a macro body in front of it
+/// holds a `BEGIN OF` or an `END OF` outside comments.
+fn after_macro_structure(s: &[Stmt]) -> Vec<bool> {
+    let mut seen = false;
+    (0..s.len())
+        .map(|k| {
+            let before = seen;
+            seen |= macro_body(s, k) && body_has_structure(&s[k].tokens[0].0);
+            before
+        })
+        .collect()
 }
 
 /// ABAP-FIX-003: the key of one statement that differs; `input` is the
-/// statement as written, `structure` whether it belongs to a structure
-/// declared over several statements.
-fn classify_003(input: &Stmt, o: &Stmt, c: &Stmt, structure: bool) -> &'static str {
+/// statement as written, `macro_structure` whether a macro body in front of
+/// it holds a `BEGIN OF` or an `END OF`.
+fn classify_003(input: &Stmt, o: &Stmt, c: &Stmt, macro_structure: bool) -> &'static str {
     let texts = |s: &Stmt| s.tokens.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
     let (ot, ct) = (texts(o), texts(c));
     if ot == ct {
@@ -479,7 +496,7 @@ fn classify_003(input: &Stmt, o: &Stmt, c: &Stmt, structure: bool) -> &'static s
     if let Some(j) = (0..ct.len()).find(|&j| ct[j] == ":") {
         let mut without = ct.clone();
         without.remove(j);
-        return if without == ot && o.comments == c.comments && structure {
+        return if without == ot && o.comments == c.comments && macro_structure {
             "structure-statement"
         } else {
             UNEXPLAINED
@@ -586,7 +603,7 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         r.diffs.push(diff(UNEXPLAINED, 0, "(file)", &counts, ""));
         return r;
     }
-    let structure = structure_statements(&si);
+    let macro_structure = after_macro_structure(&si);
     for (k, ((i, o), c)) in si.iter().zip(&so).zip(&sc).enumerate() {
         if norm(&o.text) == norm(&c.text) {
             continue;
@@ -597,7 +614,7 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
             _ if macro_body(&so, k) => classify_macro(id, o, c),
             "ABAP-FIX-001" => classify_001(o, c),
             "ABAP-FIX-002" => classify_002(o, c),
-            _ => classify_003(i, o, c, structure[k]),
+            _ => classify_003(i, o, c, macro_structure[k]),
         };
         r.diffs.push(diff(key, i.line, &i.text, &o.text, &c.text));
     }
@@ -746,5 +763,23 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         ))
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn structure_in_macro_bodies() {
+        assert!(body_has_structure("\n  DATA: BEGIN OF &1.\n"));
+        assert!(body_has_structure("TYPES BEGIN OF X.\n"));
+        assert!(body_has_structure("DATA: END OF &1.\n"));
+        assert!(!body_has_structure(
+            "* BEGIN OF change\n  CLEAR A. \" BEGIN OF X\n"
+        ));
+        assert!(!body_has_structure("WRITE 'BEGIN OF'.\n"));
+        let src = "DEFINE m.\n  DATA: BEGIN OF &1.\nEND-OF-DEFINITION.\nDATA: a TYPE i.\n";
+        let s = statements(src).unwrap();
+        assert_eq!(after_macro_structure(&s), [false, false, true]);
     }
 }

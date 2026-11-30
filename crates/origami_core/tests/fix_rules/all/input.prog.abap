@@ -61,3 +61,9 @@ CLASS lcl_demo IMPLEMENTATION.
     SUBMIT zreport WITH p_flag EQ abap_true AND RETURN.
   ENDMETHOD.
 ENDCLASS.
+
+" a structure over several statements: the colons inside stay
+TYPES: BEGIN OF ty_row.
+TYPES: count TYPE i.
+TYPES: END OF ty_row.
+DATA: gs_row TYPE ty_row.
