@@ -2,4 +2,4 @@
 rule	abap_cleaner	cleaner_files	origami_files	identical_files	cleaner_failed	origami_failed	differing_statements	unexplained	differences
 ABAP-FIX-001	COMPARISON_OPERATOR	92	92	1887	29	0	5	0	bool-eq 3, reserved-name 0, glued-or-sign 0, read-key 0, macro-body 2, obsolete-in-class 0
 ABAP-FIX-002	NOT_IS	84	84	1889	29	0	2	0	not-case 0, realign 0, reserved-name 1, macro-body 1
-ABAP-FIX-003	CHAIN_OF_ONE	672	674	1848	29	0	79	0	colon-comment 12, pragma-colon 0, glued-bracket 0, structure-statement 66, macro-body 1
+ABAP-FIX-003	CHAIN_OF_ONE	672	672	1881	29	0	13	0	colon-comment 12, pragma-colon 0, glued-bracket 0, structure-statement 0, macro-body 1

@@ -9,6 +9,7 @@ use crate::RuleFn;
 mod abap_fix_001;
 mod abap_fix_002;
 mod abap_fix_003;
+mod structure_level;
 mod terms;
 
 #[cfg(test)]
