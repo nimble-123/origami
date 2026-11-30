@@ -596,3 +596,180 @@ fn fix_003_rejects_wrong_reports_and_results() {
         rejected(&run(R3, src, plan), R3);
     }
 }
+
+// ---- ABAP-FIX-003, condition 6: the structure level ---------------------------
+
+/// Removes the colons at `nths` (counted from 0), each naming it and the
+/// token after it.
+fn colons(nths: &[usize]) -> impl Fn(&Step) -> Vec<Edit> + 'static {
+    let nths = nths.to_vec();
+    move |step| {
+        let all: Vec<usize> = (0..step.tokens().len())
+            .filter(|&i| step.tokens()[i].kind == COLON)
+            .collect();
+        nths.iter()
+            .map(|&n| edit(R3, all[n], Change::Remove, &[all[n], all[n] + 1]))
+            .collect()
+    }
+}
+
+fn rejected_by_6(r: &Rewritten) {
+    rejected_by(r, R3, "F.3 (Pattern 6");
+}
+
+#[test]
+fn fix_003_structure_examples_pass() {
+    let cases: [(&str, &[usize], &str); 7] = [
+        // The specification's examples.
+        (
+            "TYPES: BEGIN OF ty_s.\nTYPES: comp TYPE i.\nTYPES: END OF ty_s.\nTYPES: ty_t TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.\n",
+            &[0, 3],
+            "TYPES BEGIN OF ty_s.\nTYPES: comp TYPE i.\nTYPES: END OF ty_s.\nTYPES ty_t TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.\n",
+        ),
+        (
+            "DATA: BEGIN OF status_ztab.  \"state vector\n  INCLUDE STRUCTURE vimstatus.\nDATA: END OF status_ztab.\n",
+            &[0],
+            "DATA BEGIN OF status_ztab.  \"state vector\n  INCLUDE STRUCTURE vimstatus.\nDATA: END OF status_ztab.\n",
+        ),
+        // Before and after a complete structure, a chained one included.
+        (
+            "DATA: a TYPE i.\nTYPES BEGIN OF t.\nTYPES c TYPE i.\nTYPES END OF t.\nDATA: BEGIN OF s, x TYPE i, END OF s.\nDATA: b TYPE t.\n",
+            &[0, 2],
+            "DATA a TYPE i.\nTYPES BEGIN OF t.\nTYPES c TYPE i.\nTYPES END OF t.\nDATA: BEGIN OF s, x TYPE i, END OF s.\nDATA b TYPE t.\n",
+        ),
+        // A pragma in front of `TYPES`: no exception for `INCLUDE`.
+        (
+            "##NEEDED TYPES: BEGIN OF t.\n  INCLUDE TYPE x.\nTYPES END OF t.\n",
+            &[0],
+            "##NEEDED TYPES BEGIN OF t.\n  INCLUDE TYPE x.\nTYPES END OF t.\n",
+        ),
+        // An `END OF` without a `BEGIN OF`, balanced by a later declaration:
+        // a running sum, not a pairing.
+        (
+            "TYPES END OF t.\nTYPES BEGIN OF u.\nDATA: a TYPE i.\n",
+            &[0],
+            "TYPES END OF t.\nTYPES BEGIN OF u.\nDATA a TYPE i.\n",
+        ),
+        // The statement's own balance does not count: `TYPES: END OF` at
+        // level 0, after a statement that is no `INCLUDE`.
+        (
+            "DATA a TYPE i.\nTYPES: END OF t.\n",
+            &[0],
+            "DATA a TYPE i.\nTYPES END OF t.\n",
+        ),
+        // `TYPES: BEGIN OF` in front of a statement that is no `INCLUDE`.
+        (
+            "TYPES: BEGIN OF t.\nTYPES c TYPE i.\nTYPES END OF t.\n",
+            &[0],
+            "TYPES BEGIN OF t.\nTYPES c TYPE i.\nTYPES END OF t.\n",
+        ),
+    ];
+    for (src, nths, expected) in cases {
+        accepted(&run(R3, src, colons(nths)), expected);
+    }
+}
+
+#[test]
+fn fix_003_statements_that_do_not_change_the_level() {
+    let cases = [
+        // Not declarations, whatever their words.
+        "SELECTION-SCREEN BEGIN OF BLOCK b1.\nDATA: a TYPE i.\n",
+        "LOOP AT t INTO s.\n  AT END OF f.\n    DATA: a TYPE i.\n  ENDAT.\nENDLOOP.\n",
+        "begin = of.\nDATA: a TYPE i.\n",
+        // `BEGIN OF` inside brackets.
+        "DATA x TYPE c LENGTH ( begin of ).\nDATA: a TYPE i.\n",
+        "DATA x TYPE string VALUE |{ begin OF }|.\nDATA: a TYPE i.\n",
+        // A macro body: its verbatim token is not read.
+        "DEFINE m.\n  DATA: BEGIN OF &1.\nEND-OF-DEFINITION.\nDATA: a TYPE i.\n",
+    ];
+    // Removes the last colon (a colon in a macro body is no `COLON` token).
+    let last = |step: &Step| {
+        let c = (0..step.tokens().len())
+            .rfind(|&i| step.tokens()[i].kind == COLON)
+            .expect("a colon");
+        vec![edit(R3, c, Change::Remove, &[c, c + 1])]
+    };
+    for src in cases {
+        let expected = src.replacen("DATA: a", "DATA a", 1);
+        accepted(&run(R3, src, last), &expected);
+    }
+}
+
+#[test]
+fn fix_003_rejects_statements_at_another_structure_level() {
+    let cases = [
+        // The specification's "Not rewritten": a component and the
+        // `END OF` at level 1.
+        (
+            "TYPES BEGIN OF t.\nTYPES: comp TYPE i.\nTYPES END OF t.\n",
+            0,
+        ),
+        (
+            "TYPES BEGIN OF t.\nTYPES comp TYPE i.\nTYPES: END OF t.\n",
+            0,
+        ),
+        ("DATA BEGIN OF s.\nDATA comp TYPE i.\nDATA: END OF s.\n", 0),
+        // `TYPES: END OF` after an `INCLUDE`, at level 1 as well.
+        (
+            "TYPES BEGIN OF t.\n  INCLUDE TYPE x.\nTYPES: END OF t.\n",
+            0,
+        ),
+        // Every statement after a `BEGIN OF` that is never closed.
+        (
+            "TYPES BEGIN OF t.\nDATA: a TYPE i.\nWRITE: b.\nx = : 1.\n",
+            0,
+        ),
+        (
+            "TYPES BEGIN OF t.\nDATA: a TYPE i.\nWRITE: b.\nx = : 1.\n",
+            1,
+        ),
+        (
+            "TYPES BEGIN OF t.\nDATA: a TYPE i.\nWRITE: b.\nx = : 1.\n",
+            2,
+        ),
+        // After an `END OF` without a `BEGIN OF` (level -1), which
+        // `ENDFORM` does not reset.
+        ("TYPES END OF t.\nDATA: a TYPE i.\n", 0),
+        ("FORM f.\n  TYPES END OF t.\nENDFORM.\nDATA: a TYPE i.\n", 0),
+        // Nesting: level 2.
+        (
+            "TYPES BEGIN OF a.\nTYPES BEGIN OF b.\nTYPES: c TYPE i.\nTYPES END OF b.\nTYPES END OF a.\n",
+            0,
+        ),
+        // `BEGIN OF ENUM`.
+        (
+            "TYPES BEGIN OF ENUM e.\nTYPES: a.\nTYPES END OF ENUM e.\n",
+            0,
+        ),
+        // A chain that leaves a structure open, glued and in lower case.
+        (
+            "types:begin of t, a type i.\nTYPES: b TYPE i.\nTYPES END OF t.\n",
+            1,
+        ),
+        // A pragma between `BEGIN` and `OF`, and in front of the lead word.
+        ("TYPES BEGIN ##P OF t.\nTYPES: a TYPE i.\n", 0),
+        ("##NEEDED TYPES BEGIN OF t.\nTYPES: a TYPE i.\n", 0),
+        // The other declarations open structures too.
+        ("CONSTANTS BEGIN OF c.\nCONSTANTS: a TYPE i VALUE 1.\n", 0),
+        ("STATICS BEGIN OF s.\nSTATICS: a TYPE i.\n", 0),
+        ("CLASS-DATA BEGIN OF s.\nCLASS-DATA: a TYPE i.\n", 0),
+    ];
+    for (src, nth) in cases {
+        rejected_by_6(&run(R3, src, colons(&[nth])));
+    }
+}
+
+#[test]
+fn fix_003_rejects_types_begin_and_end_next_to_an_include() {
+    let cases = [
+        "TYPES: BEGIN OF t.\n  INCLUDE TYPE x.\nTYPES END OF t.\n",
+        "TYPES: BEGIN OF t.\n  INCLUDE STRUCTURE x.\nTYPES END OF t.\n",
+        "TYPES: BEGIN OF t.\nINCLUDE zprogram.\n",
+        // At level 0, rejected by the exception alone.
+        "INCLUDE zprogram.\nTYPES: END OF t.\n",
+        "TYPES BEGIN OF t.\nTYPES END OF t.\nINCLUDE TYPE x.\ntypes:end of u.\n",
+    ];
+    for src in cases {
+        rejected_by_6(&run(R3, src, colons(&[0])));
+    }
+}
