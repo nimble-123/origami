@@ -891,25 +891,74 @@ fn fix_015_rejects_what_the_specification_does_not_rewrite() {
 }
 
 #[test]
-fn fix_015_rejects_the_chain_example_as_written() {
-    // The specification's example `DATA: lv_a, lv_b(3) TYPE x, lv_c TYPE
-    // i.` contradicts conditions 2 and 5: the comma after `lv_a` and after
-    // `x` is glued. The check takes the conditions as written.
-    let src = "DATA: lv_a, lv_b(3) TYPE x, lv_c TYPE i.\n";
-    rejected_for(
-        &run(
-            R15,
-            src,
-            rows(&[("lv_a", 0, 1, &["lv_a", "TYPE", "c", "LENGTH", "1"])]),
+fn fix_015_chains_pass_with_glued_and_spaced_commas() {
+    type Row = (&'static str, usize, usize, &'static [&'static str]);
+    let cases: Vec<(&str, Vec<Row>, &str)> = vec![
+        // The specification's example as written: a comma glued to N and
+        // to t.
+        (
+            "DATA: lv_a, lv_b(3) TYPE x, lv_c TYPE i.\n",
+            vec![
+                ("lv_a", 0, 1, &["lv_a", "TYPE", "c", "LENGTH", "1"]),
+                ("lv_b", 0, 6, &["lv_b", "TYPE", "x", "LENGTH", "3"]),
+            ],
+            "DATA: lv_a TYPE c LENGTH 1, lv_b TYPE x LENGTH 3, lv_c TYPE i.\n",
         ),
-        R15,
-        "Pattern 2",
-    );
+        // Every row in a chain, each comma glued or spaced.
+        (
+            "DATA: lv_a, lv_b LENGTH 5 , lv_c(4).\n",
+            vec![
+                ("lv_a", 0, 1, &["lv_a", "TYPE", "c", "LENGTH", "1"]),
+                ("lv_b", 0, 1, &["lv_b", "TYPE", "c"]),
+                ("lv_c", 0, 4, &["lv_c", "TYPE", "c", "LENGTH", "4"]),
+            ],
+            "DATA: lv_a TYPE c LENGTH 1, lv_b TYPE c LENGTH 5 , lv_c TYPE c LENGTH 4.\n",
+        ),
+        (
+            "DATA: lv_a(2) TYPE n, lv_b(3) TYPE p DECIMALS 1 , lv_c(4) TYPE p.\n",
+            vec![
+                ("lv_a", 0, 6, &["lv_a", "TYPE", "n", "LENGTH", "2"]),
+                ("lv_b", 0, 6, &["lv_b", "TYPE", "p", "LENGTH", "3"]),
+                (
+                    "lv_c",
+                    0,
+                    6,
+                    &["lv_c", "TYPE", "p", "LENGTH", "4", "DECIMALS", "0"],
+                ),
+            ],
+            "DATA: lv_a TYPE n LENGTH 2, lv_b TYPE p LENGTH 3 DECIMALS 1 , lv_c TYPE p LENGTH 4 DECIMALS 0.\n",
+        ),
+        (
+            "DATA: lv_a TYPE x, lv_b TYPE p , lv_c TYPE p DECIMALS 2, lv_d TYPE p LENGTH 6.\n",
+            vec![
+                ("x", 0, 1, &["x", "LENGTH", "1"]),
+                ("p", 0, 1, &["p", "LENGTH", "8", "DECIMALS", "0"]),
+                ("p", 1, 1, &["p", "LENGTH", "8"]),
+                ("6", 0, 1, &["6", "DECIMALS", "0"]),
+            ],
+            "DATA: lv_a TYPE x LENGTH 1, lv_b TYPE p LENGTH 8 DECIMALS 0 , lv_c TYPE p LENGTH 8 DECIMALS 2, lv_d TYPE p LENGTH 6 DECIMALS 0.\n",
+        ),
+        // A comma glued to the `)` of the length and to len.
+        (
+            "TYPES: ty_a(4), ty_b TYPE p LENGTH 3, ty_c.\n",
+            vec![
+                ("ty_a", 0, 4, &["ty_a", "TYPE", "c", "LENGTH", "4"]),
+                ("3", 0, 1, &["3", "DECIMALS", "0"]),
+                ("ty_c", 0, 1, &["ty_c", "TYPE", "c", "LENGTH", "1"]),
+            ],
+            "TYPES: ty_a TYPE c LENGTH 4, ty_b TYPE p LENGTH 3 DECIMALS 0, ty_c TYPE c LENGTH 1.\n",
+        ),
+    ];
+    for (src, spec, expected) in cases {
+        accepted(&run(R15, src, rows(&spec)), expected);
+    }
+    // A glued token other than a comma after t still fails (after N: the
+    // case `DATA lv[ 1 ].` above).
     rejected_for(
         &run(
             R15,
-            src,
-            rows(&[("lv_b", 0, 6, &["lv_b", "TYPE", "x", "LENGTH", "3"])]),
+            "DATA: lv_a TYPE x[ 1 ], lv_b.\n",
+            rows(&[("x", 0, 1, &["x", "LENGTH", "1"])]),
         ),
         R15,
         "Pattern 5",

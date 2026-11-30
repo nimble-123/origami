@@ -6,7 +6,7 @@ use super::terms::{
     output_kind, text, word_in,
 };
 use crate::{Edit, Item, Step, Transition, Violation};
-use origami_abap::kinds::{COLON, LPAREN, PERIOD, PRAGMA, RPAREN, WORD};
+use origami_abap::kinds::{COLON, COMMA, LPAREN, PERIOD, PRAGMA, RPAREN, WORD};
 use std::ops::Range;
 
 /// The lead words of the declaration statements of this rule.
@@ -75,7 +75,8 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     let glued_at = |k: usize, want: u16| inside(k) && kind(step, k) == want && glued(step, k);
     let length = (glued_at(n + 1, LPAREN) && glued_at(n + 2, WORD) && glued_at(n + 3, RPAREN))
         .then_some(n + 2);
-    let blank_after = |k: usize| kind(step, k + 1) == PERIOD || !glued(step, k + 1);
+    // Followed by the period, a comma or a token that is not glued.
+    let blank_after = |k: usize| matches!(kind(step, k + 1), PERIOD | COMMA) || !glued(step, k + 1);
     if length.is_none() && !blank_after(n) {
         return Err(fail(format!(
             "Pattern 2: `{}` after the name `{}` is glued",
@@ -168,8 +169,8 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     };
     // The rows read only the start of the rest, so a pragma in front of a
     // `TYPE`, `LENGTH` or `DECIMALS` hides it (`DATA lv ##P LENGTH 5.`). A
-    // row must not add a word the element already has (stricter reading,
-    // reported against the specification).
+    // row must not add a word the element already has at depth 0 outside
+    // the range.
     let row = first..=last;
     for w in ["TYPE", "LENGTH", "DECIMALS"] {
         let adds = sequence
