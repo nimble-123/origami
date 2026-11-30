@@ -1,5 +1,11 @@
 # origami invariants
 
+These invariants describe the formatter. They hold unchanged for every
+`origami` format run. `origami fix` runs its rewrite rules first, under the
+invariants of [REWRITES.md](REWRITES.md) (F.1 to F.10), and then the formatter
+under the invariants below, with the rewritten tokens in the place of the
+input.
+
 origami changes layout only. This document defines exactly what "layout only"
 means and how it is enforced. Every rule names the test that covers it.
 

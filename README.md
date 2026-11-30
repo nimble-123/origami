@@ -34,7 +34,7 @@ A formatter for ABAP and CDS that changes layout and nothing else, checks its ow
 
 ## Why origami
 
-- **Layout only.** Whitespace, line breaks, indentation and letter case in ABAP: keywords in upper case, identifiers without a lower-case letter in lower case, and aligned assignments, test methods, aliases, ABAP Doc, `COND` branches and `SELECT` lists, as ABAP Cleaner does. origami never renames, reorders or rewrites a statement, so a formatted diff is easy to review.
+- **Layout only.** Whitespace, line breaks, indentation and letter case in ABAP: keywords in upper case, identifiers without a lower-case letter in lower case, and aligned assignments, test methods, aliases, ABAP Doc, `COND` branches and `SELECT` lists, as ABAP Cleaner does. The formatter never renames, reorders or rewrites a statement, so a formatted diff is easy to review. Rewriting code is a separate, opt-in command: [`origami fix`](#origami-fix-experimental).
 - **Checked, every time.** After formatting, origami lexes its own output and compares every token and comment with your file. If anything but layout differs, that statement is left as written. A file with a structural error is never touched, and very deep nesting (over 100 levels) or a file over 8 MB is left as written too (W004), so time and memory stay bounded.
 - **Explained.** `origami --review` shows the changes before anything is written, with a note on every line break origami adds: which rule, and at which column the line would have ended.
 - **Fast.** A median file takes 0.08 ms in process and 2.2 ms as a new process, start-up included; 99 % of files take under 5 ms. The whole 2,100-file test corpus takes 0.2 s. Fast enough for format-on-save, pre-commit hooks and agents ([benchmark](docs/benchmark.md)).
@@ -50,7 +50,8 @@ A formatter for ABAP and CDS that changes layout and nothing else, checks its ow
 | **Partial formatting** | `--changed [REF]` formats only the lines you touched; `--lines 40:75` only those lines. In VS Code: *Format Selection* and format-on-save for modified lines. |
 | **VS Code** | Formatter for files and ADT documents, problems in the Problems panel, *origami: Preview Changes* in the diff view with *Apply*. |
 | **CI** | GitHub Action with code-scanning annotations (SARIF), templates for GitLab and Azure Pipelines, pre-commit hooks. |
-| **AI agents** | `origami --mcp` (tools `format` and `format_files`), and a compact agent output with a next step. |
+| **Rewrites** | `origami fix` (experimental): three opt-in rules that change code, each rewrite checked, then the formatter. See [below](#origami-fix-experimental). |
+| **AI agents** | `origami --mcp` (tools `format` and `format_files`, and the experimental `fix` and `fix_files`), and a compact agent output with a next step. |
 | **Configuration** | `origami.toml`: line width, indentation, keyword case, required version. Nothing else to tune: the style is written down rule by rule in [STYLE.md](docs/STYLE.md). |
 
 ## Install
@@ -92,6 +93,43 @@ keyword_case = "upper"
 ```
 
 Flags, exit codes, diagnostic codes and the JSON schema: [docs/CLI.md](docs/CLI.md).
+
+## origami fix (experimental)
+
+`origami fix` is a second command, separate from formatting. It rewrites code
+with rules that you switch on by ID in `origami.toml`, and then formats the
+result. Plain `origami` never rewrites, and without a `[fix]` list neither
+does `origami fix`. The behaviour of a rule may change in a minor version.
+
+| Rule | Rewrite |
+| --- | --- |
+| ABAP-FIX-001 | comparison operators as symbols: `EQ` becomes `=`, `NE` becomes `<>`, `GE` becomes `>=` |
+| ABAP-FIX-002 | `NOT a IS INITIAL` becomes `a IS NOT INITIAL` |
+| ABAP-FIX-003 | `DATA: a TYPE i.` becomes `DATA a TYPE i.` (a chain of one element) |
+
+```toml
+# origami.toml
+[fix]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002"]
+```
+
+```diff
+-IF NOT lo_item IS BOUND AND lv_count GE 10.
++IF lo_item IS NOT BOUND AND lv_count >= 10.
+```
+
+Every rewrite is verified. At run time, code written independently of the
+rule checks the edit against the rule's specification; a statement that fails
+the check stays as written and is reported (W005). On the test corpus, the
+rewritten statements are parsed by abaplint and the output of each rule is
+compared with ABAP Cleaner's. The rewrites are not verified against the ABAP
+compiler, so review them like any other change: `origami fix --review` shows
+one note per rewrite.
+
+Specification of the rules: [docs/REWRITES.md](docs/REWRITES.md). The
+decision, and which ABAP Cleaner rules are planned and which are not:
+[ADR 0001](docs/adr/0001-rewrite-mode.md). Options, configuration and exit
+codes: [docs/CLI.md](docs/CLI.md#origami-fix).
 
 <details>
 <summary><strong>VS Code</strong></summary>
@@ -138,7 +176,7 @@ repos:
     rev: v0.5.0
     hooks:
       - id: origami        # check only
-      # - id: origami-fix  # rewrite files
+      # - id: origami-fix  # format files in place (origami --write); not `origami fix`
 ```
 
 GitLab CI and Azure Pipelines: [docs/ci.md](docs/ci.md). Rolling origami out
@@ -156,7 +194,9 @@ claude mcp add origami -- origami --mcp
 
 The MCP server offers `format` (source text in, formatted text and
 diagnostics out) and `format_files` (check or rewrite files below the working
-directory, optionally only changed lines). Without MCP, pipe source through
+directory, optionally only changed lines). The experimental `fix` and
+`fix_files` do the same for [`origami fix`](#origami-fix-experimental) and
+change code only with the rules you enable. Without MCP, pipe source through
 stdin: on any error stdout stays empty, so an agent never writes an empty
 object back. When `CLAUDECODE` is set, diagnostics come in a compact agent
 format that ends with a `NEXT:` line.
@@ -194,7 +234,7 @@ format that ends with a `NEXT:` line.
 Measured on 2026-11-23 on the 1,920 ABAP files of the test corpus. In a running program (an editor, a server) origami formats a statement, a method or a file 12 to 37 times faster than ABAP Cleaner; as a new process per call (a pre-commit hook, an agent) 140 to 180 times faster, because a JVM needs a quarter of a second to start. Cold and warm, per statement, method, file and project: [docs/benchmark-abap-cleaner.md](docs/benchmark-abap-cleaner.md).
 
 ABAP Cleaner applies about 100 cleanup rules, several of which change code;
-origami only changes layout. The numbers compare the time to process the same
+the origami formatter only changes layout. The numbers compare the time to process the same
 files, not the same work. Per-file latencies (p50, p95, p99), cold and warm starts, MCP, WebAssembly and thread scaling: [docs/benchmark.md](docs/benchmark.md).
 The layout itself, the same code formatted by ABAP Cleaner's layout rules and
 by origami, and every ABAP Cleaner rule next to origami's:
@@ -216,8 +256,9 @@ by origami, and every ABAP Cleaner rule next to origami's:
 ## Documentation
 
 - [Style](docs/STYLE.md): every output rule, with examples and line-break explanations
-- [Invariants](docs/INVARIANTS.md): what "layout only" means and how it is checked
-- [Command line](docs/CLI.md): flags, exit codes, diagnostics, configuration
+- [Invariants](docs/INVARIANTS.md): what "layout only" means for the formatter and how it is checked
+- [Command line](docs/CLI.md): flags, exit codes, diagnostics, configuration, `origami fix`
+- [Rewrite rules](docs/REWRITES.md) of `origami fix` and [ADR 0001](docs/adr/0001-rewrite-mode.md), the decision behind them
 - [CI](docs/ci.md) and [adopting origami in a team](docs/adoption.md)
 - [Releasing](docs/releasing.md): how a release is built, signed and published, and how to verify a download
 - [Security policy](SECURITY.md) and [contributing](CONTRIBUTING.md)

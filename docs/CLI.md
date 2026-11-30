@@ -42,7 +42,16 @@ origami [OPTIONS] [PATHS...]
   -j, --jobs N          worker threads for directory mode (default: CPU count)
   --mcp                 run as an MCP server on stdin/stdout
   --version [--json] [--config FILE]
+
+origami fix [OPTIONS] [PATHS...]
+                        rewrite code with the rules enabled in [fix] of
+                        origami.toml, then format; experimental, see
+                        "origami fix" below
 ```
+
+This document describes `origami`, the formatter, which changes layout only.
+`origami fix` is a second command that also rewrites code; it is described in
+its own section and is off unless you run it.
 
 ## Partial formatting
 
@@ -91,10 +100,29 @@ write `--changed=REF path…` or put the paths first (`origami src/
 |---|---|---|
 | `format` | `source`, optional `filename`, `language`, `lines` (`[[start, end]]`) | formatted text; `structuredContent`: `source`, `changed`, `status`, `diagnostics`. A structural error returns `isError: true` and the diagnostics. |
 | `format_files` | optional `paths`, `write` (default false), `changed` (git revision) | summary and unified diffs; `structuredContent.files`: per file `path`, `status`, `changed`, `diagnostics`, `diff` (or `diff_omitted: true`); `truncated` and `omitted` when the result was shortened |
+| `fix` (experimental) | `source`, optional `filename`, `language`, `rules` (rule IDs) | as `format`, plus the summary as a second text item; `structuredContent` adds `rules` (the IDs in effect), `rewrites` (`[{rule, line}]`, `line` in the result) and `summary` |
+| `fix_files` (experimental) | optional `paths`, `write` (default false), `rules` (rule IDs) | as `format_files`, plus the summary after the first line of the text; `structuredContent` adds `rules`, `rewrites` (the number of rewrites in all files) and `summary`, and each entry of `files` has `rewrites` (`[{rule, line}]`) |
 
 Configuration discovery, the self-check and the diagnostic codes are the same
-as on the command line. Nothing is written unless `format_files` gets
-`"write": true`.
+as on the command line. Nothing is written unless `format_files` or
+`fix_files` gets `"write": true`.
+
+`fix` and `fix_files` are the tools of [`origami fix`](#origami-fix): they
+rewrite code with the rules of [REWRITES.md](REWRITES.md) and then format,
+`format` and `format_files` never rewrite. The rules come from the `[fix]`
+section of the `origami.toml` found for the file; the `rules` argument
+replaces that list for the call, and `"rules": []` enables none. Without any
+rule, the tools only format, and the summary says that no rule was enabled
+(`"No rule was enabled: the source was only formatted. …"`); otherwise it
+reads like `"3 rewrites: ABAP-FIX-001 ×1, ABAP-FIX-002 ×1, ABAP-FIX-003 ×1"`,
+with `"; N statement(s) kept as written (W005)"` appended when a rewrite
+failed its check. An unknown rule ID in `rules` is the JSON-RPC error -32602
+(a configuration error in `origami.toml` is a tool error). `lines` (for
+`fix`) and `changed` (for `fix_files`) are not supported and give -32602, as
+`--lines` and `--changed` are rejected by `origami fix`. The `fix` tool
+declares itself read-only (it returns text, nothing is written); `fix_files`
+declares itself destructive, like `format_files`. Other languages than ABAP
+are only formatted.
 
 Limits:
 
@@ -160,6 +188,147 @@ zcl_travel.clas.abap  (1 change, 1 note)
   stays a plain unified diff. A colored diff of that output is also
   available through a diff viewer: `origami --check --diff | delta`.
 
+## `origami fix`
+
+`origami fix` rewrites ABAP code with rules that change tokens, not only
+layout, and then formats the result. Plain `origami` never rewrites, and no
+setting makes it do so. The rules are specified in
+[REWRITES.md](REWRITES.md); the decision is recorded in
+[ADR 0001](adr/0001-rewrite-mode.md).
+
+* **Opt-in.** Every rule is off until its ID is listed in `origami.toml`.
+  Without a list, `origami fix` rewrites nothing and only formats.
+* **Experimental.** The behaviour of a rule may change in a minor version.
+* **Verified, but not against the compiler.** Every rewrite is checked when
+  it runs, by code written independently of the rule, against the rule's
+  specification. On the test corpus the rules' output is parsed by abaplint
+  and compared with ABAP Cleaner's. Equivalence is shown against these two
+  tools, not against the ABAP compiler: review a rewrite like any code
+  change, for example with `--review`.
+
+### Order of work
+
+1. The configuration is read, `[fix]` included. An error in it ends the run
+   before any file is touched (E020, exit 3).
+2. A file with a structural error (E001 to E005) is neither rewritten nor
+   formatted.
+3. The enabled rules run on the tokens of the file in the order of their IDs,
+   each on the output of the one before. The pass over the rules is repeated
+   until a pass makes no edit, at most four times, because one rule can make
+   room for another.
+4. A checker verifies every edit against the rule's specification. If an edit
+   of a statement fails, all rewrites of that statement are discarded and
+   W005 is reported (see below).
+5. The formatter runs on the rewritten tokens. Its self-check
+   ([INVARIANTS.md](INVARIANTS.md)) compares its output with the rewritten
+   tokens, not with the input.
+6. As with the plain command, the file is written, or with `--check` and
+   `--review` only reported.
+
+Run on its own output, `origami fix` changes nothing. Files that are not ABAP
+(the CDS family) are only formatted.
+
+### Configuration
+
+```toml
+[fix]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
+```
+
+| ID | Rule | Example |
+|---|---|---|
+| [ABAP-FIX-001](REWRITES.md#abap-fix-001-comparison-operators-as-symbols) | comparison operators as symbols (`EQ` `NE` `LT` `GT` `LE` `GE` and the obsolete `><` `=<` `=>`) | `IF a EQ b.` becomes `IF a = b.` |
+| [ABAP-FIX-002](REWRITES.md#abap-fix-002-is-not-instead-of-not--is) | `IS NOT` instead of `NOT … IS` | `IF NOT a IS INITIAL.` becomes `IF a IS NOT INITIAL.` |
+| [ABAP-FIX-003](REWRITES.md#abap-fix-003-chain-of-one-without-the-colon) | chain of one element without the colon | `DATA: a TYPE i.` becomes `DATA a TYPE i.` |
+
+* `rules` is a list of rule IDs; the first version has no per-rule options.
+  The order in the list does not matter, and an ID listed twice runs once.
+* An ID that is not in the table is E020 and ends the run before any file is
+  touched (exit 3):
+  ``Unknown rule `ABAP-FIX-009` in `fix.rules`; known rules: ABAP-FIX-001,
+  ABAP-FIX-002, ABAP-FIX-003``. So is a `rules` value that is not a list of
+  strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
+  not a table.
+* An unknown key in `[fix]` is W101 (``Unknown config key `fix.foo` ``), as
+  in every other section.
+* The plain command does not read `[fix]` at all: the section is neither an
+  error nor a W101 there, so one `origami.toml` serves both commands.
+* The discovery of the file and the precedence of flags are the same as for
+  the plain command (see "Configuration" below).
+
+### Options
+
+`origami fix` takes the options of the plain command, with the same meaning
+(`--check`, `--diff`, `--review`, `--write`, `--stdin`, `--stdin-filepath`,
+`--language`, `--strict`, `--diagnostics`, `--config`, `--line-width` and the
+others), except:
+
+* `--lines` and `--changed` are rejected with E021 and exit 3, before any
+  file is read: `` `origami fix` does not support --lines `` (or `--changed`).
+  Partial formatting ("Partial formatting" above) does not apply to rewrites.
+* `--check` exits 1 also when only a rule would change the file.
+* `--mcp` and `--version` ignore the word `fix`.
+
+`origami fix --help` lists the options without those two. `origami --help`
+shows the command in a "Commands" paragraph after the options.
+
+`fix` is the command only as the **first** argument. Anywhere else, and after
+`--`, it is a path as before: `origami --check fix` and `origami src fix`
+check a file or directory named `fix`, and so does the second word in
+`origami fix fix`. To give the plain command a directory named `fix` as its
+first path, write `./fix`: `origami ./fix`.
+
+### Review
+
+`origami fix --review` shows the rewrites in the view of the plain
+`--review`: the same diff of the file as it is and as it would be written,
+and below the line where a rewrite ends one note for that rewrite, next to
+the notes on line breaks the formatter introduced. The header counts all
+notes.
+
+```text
+z_check.prog.abap  (1 change, 3 notes)
+1   │-[-DATA:-] lv_count TYPE i.
+2   │-IF [-NOT -]lo_item IS BOUND OR lv_count [-GE-] 10.
+  1 │+{+DATA+} lv_count TYPE i.
+    │   ↳ ABAP-FIX-003: colon of a chain of one removed
+  2 │+
+  3 │+IF lo_item IS {+NOT +}BOUND OR lv_count {+>=+} 10.
+    │   ↳ ABAP-FIX-002: NOT moved behind IS
+    │   ↳ ABAP-FIX-001: comparison operator replaced
+3 4 │   lv_count = 0.
+4 5 │ ENDIF.
+```
+
+The file had this `origami.toml` next to it, with all three rules:
+`[fix] rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]`. The blank
+line added after the `DATA` statement is layout, not a rewrite. Everything
+else about `--review` (colors, exit codes, stdin, escaping) is as in "Review
+view" above; the wording of the notes may change in any release.
+
+### Diagnostics and exit codes
+
+The exit codes are those of the plain command, in the same order of
+precedence:
+
+* 0: nothing to report, or the rewrites were written.
+* 1: with `--check` or `--review`, a rule or the formatter would change a
+  file.
+* 3: E020 (configuration, including an unknown rule ID) or E021 (`--lines`,
+  `--changed`, other usage errors).
+* 5: with `--strict`, any warning, W005 included.
+
+**W005** is the one code that belongs to `origami fix`. It means that a
+rewrite did not pass its check, so origami kept the statement (or, if the
+difference could not be traced to a statement, the whole file) as it was
+written, only formatted. The message names the rule and the check that
+failed, for example ``Rewrites of this statement discarded: ABAP-FIX-001
+failed check F.3 (…)``. The run goes on and the exit code is 0 (5 with
+`--strict`). The statement still gets its layout; only the rewrite is
+missing. A rule that ships is not expected to trigger W005: if it appears,
+it is a bug in that rule, and the statement that caused it is worth an
+issue.
+
 ## Streams
 
 * **stdout** carries only formatted text (stdin mode), the diff (`--diff`) or
@@ -210,15 +379,15 @@ for the path `<internal>`.
 | E005 | error | input is not valid UTF-8 | 2 | file | yes |
 | E010 | error | language not detected | 2 | file | yes |
 | E011 | error | file named explicitly but not a supported type | 3 | file | yes |
-| E020 | error | invalid config file or value, or `required_version` mismatch | 3 | run | no |
-| E021 | error | invalid command-line usage | 3 | run | no |
+| E020 | error | invalid config file or value (for `origami fix` also an unknown rule ID in `[fix]`), or `required_version` mismatch | 3 | run | no |
+| E021 | error | invalid command-line usage (for `origami fix` also `--lines` and `--changed`) | 3 | run | no |
 | E030 | error | file cannot be read | 4 | file | yes |
 | E031 | error | file cannot be written (a read-only file is not replaced) | 4 | file | yes |
 | W001 | warning | unit quarantined by the self-check | 0 / 5 | file | yes |
 | W002 | warning | unit, comment line or file left as written because of the 255-character limit (a comment line may be indented less) | 0 / 5 | file | yes |
 | W003 | warning | unknown statement formatted generically | 0 / 5 | file | yes |
 | W004 | warning | nesting-depth or size limit reached; the affected units, or the whole file, are left as written | 0 / 5 | file | yes |
-| W005 | warning | `fix`: a rewrite failed its check; the rewrites of the statement, or of the whole file, are discarded and it is only formatted ([REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
+| W005 | warning | `origami fix` only: a rewrite failed its check; the rewrites of the statement (of the whole file, if the failure cannot be traced to a statement) are discarded and it is only formatted ([`origami fix`](#origami-fix), [REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
 | W101 | warning | unknown config key | 0 / 5 | run | yes |
 | X001 | internal | self-check failed after quarantine | 70 | file | yes |
 | X002 | internal | panic caught | 70 | file | yes |
@@ -271,6 +440,9 @@ preview          = false
 
 [abap]
 keyword_case = "upper"          # "upper" | "lower"
+
+[fix]                           # read only by `origami fix`
+rules = []                      # rule IDs, e.g. ["ABAP-FIX-001"]; none by default
 ```
 
 * **Discovery:** from each file's directory upwards, including the directory
