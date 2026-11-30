@@ -1,14 +1,12 @@
 //! ABAP-FIX-003: chain of one without the colon.
 
-use super::terms::{
-    Statement, fail, glued, has_trailing_comment, kind, lead_word, neighbours, text, word_in,
-};
-use crate::{Edit, Item, Step, Transition, Violation};
+use super::context::{balance, of_after};
+use super::terms::{Statement, fail, glued, has_trailing_comment, kind, lead_word, text, word_in};
+use crate::{Edit, Item, Transition, Violation};
 use origami_abap::kinds::{
     CHAR_LITERAL, COLON, COMMA, PRAGMA, STRING_LITERAL, TEMPLATE_FULL, TEMPLATE_HEAD, WORD,
 };
 use origami_syntax::TokenIndex;
-use std::ops::Range;
 
 pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     let step = t.before;
@@ -98,41 +96,6 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
         )));
     }
     Ok(())
-}
-
-/// The lead words of the declarations.
-const DECLARATIONS: &[&str] = &[
-    "TYPES",
-    "DATA",
-    "CONSTANTS",
-    "STATICS",
-    "CLASS-DATA",
-    "FIELD-SYMBOLS",
-    "RANGES",
-];
-
-/// A `WORD` `word` whose next token, pragmas skipped, is the `WORD` `OF`:
-/// a `BEGIN OF` or an `END OF`, brackets not considered.
-fn of_after(step: &Step, i: usize, word: &str) -> bool {
-    word_in(step, i, &[word])
-        && neighbours(step, i)
-            .1
-            .is_some_and(|n| word_in(step, n, &["OF"]))
-}
-
-/// The number of `BEGIN OF` minus the number of `END OF` outside brackets
-/// in a declaration; 0 for every other statement.
-fn balance(step: &Step, r: &Range<usize>) -> i64 {
-    if !lead_word(step, r).is_some_and(|w| DECLARATIONS.contains(&w.as_str())) {
-        return 0;
-    }
-    let Some(st) = Statement::of(step, r.start) else {
-        return 0;
-    };
-    r.clone()
-        .filter(|&i| !st.in_bracket(i))
-        .map(|i| i64::from(of_after(step, i, "BEGIN")) - i64::from(of_after(step, i, "END")))
-        .sum()
 }
 
 #[cfg(test)]

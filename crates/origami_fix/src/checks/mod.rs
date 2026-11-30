@@ -10,9 +10,17 @@ mod abap_fix_002;
 mod abap_fix_003;
 mod abap_fix_004;
 mod abap_fix_005;
+mod abap_fix_006;
 mod abap_fix_007;
 mod abap_fix_008;
 mod abap_fix_009;
+mod abap_fix_010;
+mod abap_fix_011;
+mod abap_fix_012;
+mod abap_fix_013;
+mod abap_fix_014;
+mod abap_fix_015;
+mod context;
 mod terms;
 
 use crate::CheckFn;
@@ -24,7 +32,14 @@ pub static CHECKS: &[(&str, CheckFn)] = &[
     ("ABAP-FIX-003", abap_fix_003::check),
     ("ABAP-FIX-004", abap_fix_004::check),
     ("ABAP-FIX-005", abap_fix_005::check),
+    ("ABAP-FIX-006", abap_fix_006::check),
     ("ABAP-FIX-007", abap_fix_007::check),
     ("ABAP-FIX-008", abap_fix_008::check),
     ("ABAP-FIX-009", abap_fix_009::check),
+    ("ABAP-FIX-010", abap_fix_010::check),
+    ("ABAP-FIX-011", abap_fix_011::check),
+    ("ABAP-FIX-012", abap_fix_012::check),
+    ("ABAP-FIX-013", abap_fix_013::check),
+    ("ABAP-FIX-014", abap_fix_014::check),
+    ("ABAP-FIX-015", abap_fix_015::check),
 ];
