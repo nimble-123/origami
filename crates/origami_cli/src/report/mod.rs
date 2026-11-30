@@ -141,6 +141,34 @@ pub(crate) fn shell_quote(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// A changed file with the W005 of a discarded rewrite, at 3:1 to 3:20. No
+/// rule that ships can fail its check, so the tests of the report formats
+/// build the diagnostic.
+#[cfg(test)]
+pub(crate) fn file_with_w005() -> FileReport {
+    let at = |column| Position {
+        line: 3,
+        column,
+        offset: column - 1,
+    };
+    FileReport {
+        path: "src/z.prog.abap".into(),
+        language: Some(Language::Abap),
+        changed: true,
+        status: Status::Formatted,
+        diagnostics: vec![Reported {
+            code: origami_core::Code::W005,
+            severity: origami_core::Severity::Warning,
+            message: "ABAP-FIX-001 failed F.3; kept as written".into(),
+            range: origami_core::ReportedRange {
+                start: at(1),
+                end: at(20),
+            },
+        }],
+        source: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{position, shell_quote};

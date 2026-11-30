@@ -4,7 +4,10 @@
 //! (W005), so its output is what `format` makes of the input.
 
 use origami_abap::kinds::{COLON, COMMA, OPAQUE, WORD};
-use origami_core::{Code, FixRule, Fixed, Language, LanguageHint, Options, Status, fix, format};
+use origami_core::{
+    Code, FixRule, Fixed, Language, LanguageHint, Options, Status, explain, fix, fix_explained,
+    format,
+};
 use origami_fix::{Change, Edit, Step, Transition, Violation, rewrite};
 use origami_syntax::{SourceText, TokenIndex, TriviaPosition, equivalent};
 use std::path::Path;
@@ -677,6 +680,44 @@ fn a_panicking_rule_is_x002() {
     let f = run("IF a EQ b.\nENDIF.\n", &[PANICS]);
     assert_eq!(f.result.status, Status::Error);
     assert!(f.result.has(Code::X002));
+}
+
+#[test]
+fn fix_explained_reports_w005_and_explains_what_was_rewritten() {
+    let long = "IF lv_aaaaaaaaaaaaaaaaaaaa EQ lv_bbbbbbbbbbbbbbbbbbbbbbbb AND lv_c EQ lv_dddddddddddddddddddd OR lv_e EQ lv_f.\nENDIF.\n";
+    // The second statement fails F.2 and keeps its input; both are broken.
+    let src = format!("{long}{}", long.replace("lv_f", "zbad"));
+    let (f, notes) = fix_explained(src.as_bytes(), &abap(), &Options::default(), &[UNNAMED]);
+    assert_eq!(f, run(&src, &[UNNAMED]));
+    assert_eq!(w005(&f).len(), 1);
+    assert_eq!(f.rewrites.len(), 3);
+    let kept = f.result.diagnostics.iter().find(|d| d.code == Code::W005);
+    assert_eq!(kept.map(|d| d.range.start.line), Some(3));
+    let text = rewritten(&src, &[UNNAMED]);
+    let e = explain(text.as_bytes(), &abap(), &Options::default(), &[]);
+    assert_eq!(notes, e.notes);
+    let texts: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
+    assert_eq!(texts, ["ABAP-COND-001: condition split before AND, OR"; 2]);
+    // The notes are lines of the output, one construct each: the second
+    // starts at the second `IF`.
+    let out = output(&f);
+    let lines: Vec<&str> = out.lines().collect();
+    let second_if = lines.iter().rposition(|l| l.starts_with("IF")).unwrap();
+    assert_eq!(*notes[1].lines.start() as usize, second_if + 1);
+    assert!(notes[0].lines.end() < notes[1].lines.start());
+}
+
+#[test]
+fn fix_explained_of_a_panicking_rule_is_x002_without_notes() {
+    let (f, notes) = fix_explained(
+        b"IF a EQ b.\nENDIF.\n",
+        &abap(),
+        &Options::default(),
+        &[PANICS],
+    );
+    assert_eq!(f.result.status, Status::Error);
+    assert!(f.result.has(Code::X002));
+    assert!(f.rewrites.is_empty() && notes.is_empty());
 }
 
 #[test]

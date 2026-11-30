@@ -83,7 +83,7 @@ pub fn write(run: &Run, out: &mut dyn Write) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::uri;
+    use super::{Run, Value, uri, write};
 
     #[test]
     fn uri_encodes_per_rfc_3986() {
@@ -104,5 +104,38 @@ mod tests {
         for pseudo in ["<args>", "<stdin>", "<internal>"] {
             assert_eq!(uri(pseudo), None);
         }
+    }
+
+    #[test]
+    fn w005_is_a_warning_at_its_region() {
+        let files = [super::super::file_with_w005()];
+        let run = Run {
+            files: &files,
+            max_diagnostics: 200,
+            check: true,
+            fix: true,
+        };
+        let mut out = Vec::new();
+        write(&run, &mut out).unwrap();
+        let doc: Value = serde_json::from_slice(&out).unwrap();
+        let driver = &doc["runs"][0]["tool"]["driver"];
+        assert!(
+            driver["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == "W005")
+        );
+        let r = &doc["runs"][0]["results"][0];
+        assert_eq!(r["ruleId"], "W005");
+        assert_eq!(r["level"], "warning");
+        assert_eq!(
+            r["message"]["text"],
+            "ABAP-FIX-001 failed F.3; kept as written"
+        );
+        let loc = &r["locations"][0]["physicalLocation"];
+        assert_eq!(loc["artifactLocation"]["uri"], "src/z.prog.abap");
+        assert_eq!(loc["region"]["startLine"], 3);
+        assert_eq!(loc["region"]["endColumn"], 20);
     }
 }

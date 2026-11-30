@@ -750,6 +750,23 @@ fn mcp_server_formats_source() {
     );
 }
 
+#[test]
+fn mcp_instructions_say_that_only_the_fix_tools_change_code() {
+    let d = dir();
+    let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}"#;
+    let replies = mcp_session(d.path(), &[], &[init.to_string()]);
+    let text = replies[0]["result"]["instructions"].as_str().unwrap();
+    assert!(text.starts_with("Layout-only formatter for ABAP and the CDS family."));
+    assert!(
+        text.contains(
+            "The experimental tools `fix` and `fix_files` additionally apply opt-in rewrite rules \
+             that change code, not only layout; `format` and `format_files` never change anything \
+             but layout."
+        ),
+        "{text}"
+    );
+}
+
 fn project() -> tempfile::TempDir {
     let d = dir();
     write(
@@ -2393,50 +2410,885 @@ fn the_plain_command_ignores_the_fix_section() {
     }
 }
 
-// TODO(fix rules): once the first rules are on main, add:
-// - `--review` with a rewriting rule: one note per rewrite, text from the
-//   table (`ABAP-FIX-001: comparison operator replaced`), anchored below the
-//   rewritten output line; a rule missing from the table shows its bare ID;
-//   several rewrites in one line and in several lines; the header counts
-//   them; the break notes of a file with rewrites (the core cannot explain a
-//   rewritten source yet, see `fix_with_view`).
-// - W005 in the human, agent, json and sarif formats, with `--strict` (exit
-//   5), the agent hint, and the rest of the file keeping its rewrites.
-// - `--check`, `--diff` and `--write` with a rewriting rule: exit codes, the
-//   diff, the written file, stdin mode; `--check` of a file that the rules
-//   change but the formatter does not.
-// - the agent NEXT line and the human hint name `origami fix`.
-// - `fix.rules` with a duplicated ID runs the rule once; the order of the
-//   list does not matter; an ID from the registry is accepted; the message
-//   of an unknown ID lists the known ones.
-// - idempotence: a second `origami fix --check` exits 0.
+// ---- origami fix with the rewriting rules -----------------------------------
 
-// TODO(fix rules): once the first rules are on main, add MCP tests for:
-// - `fix` with a rewriting rule from `rules`: the source is rewritten and
-//   formatted, `structuredContent.rewrites` lists `{rule, line}` (lines in
-//   the result, in output order), `rules` lists the enabled IDs, the summary
-//   reads like "3 rewrites: ABAP-FIX-001 ×2, ABAP-FIX-003 ×1" (singular for
-//   one: "1 rewrite: ..."), and the second content item is that summary.
-// - the rules from `[fix] rules` of an origami.toml (found for `filename`
-//   and for the working directory), and `rules` replacing them: a rule
-//   listed in the config but not in `rules` does not run; `rules: []` turns
-//   the configured rules off; a duplicated ID and a different order give the
-//   same result.
-// - `fix` is idempotent: the source in the result, sent again, has no
-//   rewrites and `changed: false`.
-// - W005: a statement whose rewrite fails the check keeps its input, the
-//   diagnostic is in `diagnostics` (code W005, range in the input), the
-//   summary ends with "; 1 statement(s) kept as written (W005)", and the
-//   other statements keep their rewrites.
-// - a structural error (E001 to E005) with rules enabled: `isError: true`,
-//   nothing rewritten, same as `format`.
-// - a non-ABAP source (`language: "ddls"`) with rules enabled is only
-//   formatted.
-// - `fix_files` with a rewriting rule: per-file `rewrites`, the top-level
-//   `rules`, `rewrites` (the count over all files, also beyond `truncated`)
-//   and `summary`; without `write` the diff shows the rewrite, with `write`
-//   the file is rewritten and a second run changes nothing.
-// - `fix_files` with different `origami.toml` files in two directories: each
-//   file gets the rules of its own config, `rules` is the union.
-// - `fix_files` with a mixed result: one file rewritten, one with a W005,
-//   one with an error: the counts and the summary cover all three.
+const ALL_RULES: &str = "[fix]\nrules = [\"ABAP-FIX-001\", \"ABAP-FIX-002\", \"ABAP-FIX-003\"]\n";
+
+/// Formatted, so that only a rule changes it: ABAP-FIX-001 rewrites `EQ`.
+const REWRITABLE: &str = "IF a EQ b.\nENDIF.\n";
+const REWRITTEN: &str = "IF a = b.\nENDIF.\n";
+
+/// One rewrite of each rule, and a blank line that `format` adds.
+const THREE_RULES: &str = "DATA: lv_a TYPE i.\nIF NOT lv_a IS INITIAL AND lv_a EQ 1.\nENDIF.\n";
+const THREE_RULES_FIXED: &str =
+    "DATA lv_a TYPE i.\n\nIF lv_a IS NOT INITIAL AND lv_a = 1.\nENDIF.\n";
+
+/// A condition that the formatter breaks, with a rewrite on every line.
+const BROKEN: &str = "IF lv_aaaaaaaaaaaaaaaaaaaa EQ lv_bbbbbbbbbbbbbbbbbbbbbbbb AND lv_cccccccccccccccccccc EQ lv_dddddddddddddddddddddd AND lv_e EQ lv_f.\nENDIF.\n";
+
+const REWRITE_001: &str = "ABAP-FIX-001: comparison operator replaced";
+
+/// A project with this `origami.toml` and the file `z.prog.abap`.
+fn fix_project(config: &str, src: &str) -> tempfile::TempDir {
+    let d = dir();
+    write(d.path(), "origami.toml", config);
+    write(d.path(), "z.prog.abap", src);
+    d
+}
+
+/// `origami fix args` in `d`, with this stdin: exit code, stdout and stderr.
+fn fix_in(d: &Path, args: &[&str], stdin: Option<&str>) -> (Option<i32>, String, String) {
+    let mut c = origami();
+    c.current_dir(d).arg("fix").args(args);
+    if let Some(s) = stdin {
+        c.write_stdin(s);
+    }
+    let out = c.output().unwrap();
+    (
+        out.status.code(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+/// The notes of a review view, each with the line of the output it stands
+/// below.
+fn notes_below(view: &str) -> Vec<(u32, String)> {
+    let mut line = 0;
+    let mut notes = Vec::new();
+    for l in view.lines() {
+        match l.split_once('↳') {
+            Some((_, note)) => notes.push((line, note.trim().to_string())),
+            None => {
+                let (numbers, _) = l.split_once('│').unwrap_or_default();
+                line = numbers
+                    .split_whitespace()
+                    .last()
+                    .map_or(line, |n| n.parse().unwrap_or(line));
+            }
+        }
+    }
+    notes
+}
+
+fn same_notes(view: &str, expected: &[(u32, &str)]) {
+    let expected: Vec<(u32, String)> = expected.iter().map(|(l, n)| (*l, n.to_string())).collect();
+    assert_eq!(notes_below(view), expected, "{view}");
+}
+
+#[test]
+fn fix_review_notes_a_rewrite_below_its_output_line() {
+    let d = fix_project(ALL_RULES, REWRITABLE);
+    let (code, view, _) = fix_in(d.path(), &["--review", "z.prog.abap"], None);
+    assert_eq!(code, Some(1));
+    assert!(
+        view.starts_with("z.prog.abap  (1 change, 1 note)\n"),
+        "{view}"
+    );
+    assert!(view.contains("1   │-IF a [-EQ-] b.\n"), "{view}");
+    assert!(view.contains("  1 │+IF a {+=+} b.\n"), "{view}");
+    same_notes(&view, &[(1, REWRITE_001)]);
+    // Nothing is written.
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        REWRITABLE
+    );
+}
+
+#[test]
+fn fix_review_counts_and_places_several_rewrites() {
+    let d = fix_project(ALL_RULES, &format!("{THREE_RULES}IF b NE c.\nENDIF.\n"));
+    let (code, view, _) = fix_in(d.path(), &["--review", "z.prog.abap"], None);
+    assert_eq!(code, Some(1));
+    // Two rewrites in one line, and rewrites in several lines.
+    assert!(
+        view.starts_with("z.prog.abap  (1 change, 4 notes)\n"),
+        "{view}"
+    );
+    same_notes(
+        &view,
+        &[
+            (1, "ABAP-FIX-003: colon of a chain of one removed"),
+            (3, "ABAP-FIX-002: NOT moved behind IS"),
+            (3, REWRITE_001),
+            (5, REWRITE_001),
+        ],
+    );
+}
+
+#[test]
+fn fix_review_shows_the_break_notes_of_a_rewritten_file() {
+    let d = fix_project(ALL_RULES, BROKEN);
+    let (code, view, _) = fix_in(d.path(), &["--review", "z.prog.abap"], None);
+    assert_eq!(code, Some(1));
+    // Three rewrites and the break of the condition, which is explained for
+    // the rewritten source and noted below its last line, where the rewrite
+    // of that line has its note too.
+    assert!(
+        view.starts_with("z.prog.abap  (1 change, 4 notes)\n"),
+        "{view}"
+    );
+    same_notes(
+        &view,
+        &[
+            (1, REWRITE_001),
+            (2, REWRITE_001),
+            (3, "ABAP-COND-001: condition split before AND, OR"),
+            (3, REWRITE_001),
+        ],
+    );
+    // The plain command has the break note alone.
+    let out = origami()
+        .current_dir(d.path())
+        .args(["--review", "z.prog.abap"])
+        .output()
+        .unwrap();
+    let plain = String::from_utf8(out.stdout).unwrap();
+    same_notes(
+        &plain,
+        &[(3, "ABAP-COND-001: condition split before AND, OR")],
+    );
+}
+
+#[test]
+fn fix_review_anchors_notes_the_same_in_a_file_with_bom_and_crlf() {
+    let d = fix_project(ALL_RULES, "");
+    let crlf = format!("\u{feff}DATA: lv_b TYPE i.\n{BROKEN}").replace('\n', "\r\n");
+    fs::write(d.path().join("z.prog.abap"), crlf).unwrap();
+    let (code, view, _) = fix_in(d.path(), &["--review", "z.prog.abap"], None);
+    assert_eq!(code, Some(1));
+    assert!(
+        view.starts_with("z.prog.abap  (1 change, 5 notes, BOM, CRLF)\n"),
+        "{view}"
+    );
+    same_notes(
+        &view,
+        &[
+            (1, "ABAP-FIX-003: colon of a chain of one removed"),
+            (3, REWRITE_001),
+            (4, REWRITE_001),
+            (5, "ABAP-COND-001: condition split before AND, OR"),
+            (5, REWRITE_001),
+        ],
+    );
+}
+
+#[test]
+fn fix_review_in_stdin_mode_prints_the_view() {
+    let d = fix_project(ALL_RULES, "");
+    let (code, view, _) = fix_in(
+        d.path(),
+        &["--review", "--stdin-filepath", "z.prog.abap"],
+        Some(THREE_RULES),
+    );
+    assert_eq!(code, Some(1));
+    assert!(
+        view.starts_with("z.prog.abap  (1 change, 3 notes)\n"),
+        "{view}"
+    );
+    assert_eq!(notes_below(&view).len(), 3, "{view}");
+    // A file that is already fixed has no view.
+    let (code, view, _) = fix_in(
+        d.path(),
+        &["--review", "--stdin-filepath", "z.prog.abap"],
+        Some(THREE_RULES_FIXED),
+    );
+    assert_eq!((code, view.as_str()), (Some(0), ""));
+}
+
+#[test]
+fn fix_check_sees_a_change_that_only_the_rules_make() {
+    let d = fix_project(ALL_RULES, REWRITABLE);
+    // The plain command does not read `[fix]`: nothing to do.
+    origami()
+        .current_dir(d.path())
+        .args(["--check", "z.prog.abap"])
+        .assert()
+        .code(0);
+    let (code, out, err) = fix_in(d.path(), &["--check", "z.prog.abap"], None);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert!(err.contains("z.prog.abap  would change"), "{err}");
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        REWRITABLE
+    );
+}
+
+#[test]
+fn fix_check_diff_and_write_apply_the_rules() {
+    let d = fix_project(ALL_RULES, REWRITABLE);
+    let (code, diff, _) = fix_in(d.path(), &["--check", "--diff", "z.prog.abap"], None);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        diff,
+        "--- a/z.prog.abap\n+++ b/z.prog.abap\n@@ -1,2 +1,2 @@\n-IF a EQ b.\n+IF a = b.\n ENDIF.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        REWRITABLE
+    );
+    let (code, out, err) = fix_in(d.path(), &["--write", "z.prog.abap"], None);
+    assert_eq!((code, out.as_str(), err.as_str()), (Some(0), "", ""));
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        REWRITTEN
+    );
+}
+
+#[test]
+fn fix_writes_every_rule_and_the_formatting() {
+    let d = fix_project(ALL_RULES, THREE_RULES);
+    write(d.path(), "y.prog.abap", "lv_a   =   1.\n");
+    let (code, _, err) = fix_in(d.path(), &["--diagnostics", "json"], None);
+    assert_eq!(code, Some(0));
+    let doc: serde_json::Value = serde_json::from_str(&err).unwrap();
+    validate(&doc);
+    assert_eq!(doc["files"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        THREE_RULES_FIXED
+    );
+    // A file with no rewrite is only formatted.
+    assert_eq!(
+        fs::read_to_string(d.path().join("y.prog.abap")).unwrap(),
+        "lv_a = 1.\n"
+    );
+}
+
+#[test]
+fn fix_in_stdin_mode_applies_the_rules() {
+    let d = fix_project(ALL_RULES, "");
+    let stdin = |args: &[&str]| {
+        let args: Vec<&str> = ["--stdin-filepath", "z.prog.abap"]
+            .into_iter()
+            .chain(args.iter().copied())
+            .collect();
+        fix_in(d.path(), &args, Some(REWRITABLE))
+    };
+    assert_eq!(stdin(&[]), (Some(0), REWRITTEN.into(), String::new()));
+    let (code, out, _) = stdin(&["--check"]);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    let (code, diff, _) = stdin(&["--check", "--diff"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        diff,
+        "--- a/z.prog.abap\n+++ b/z.prog.abap\n@@ -1,2 +1,2 @@\n-IF a EQ b.\n+IF a = b.\n ENDIF.\n"
+    );
+    // The plain command echoes the source.
+    let out = origami()
+        .current_dir(d.path())
+        .args(["--stdin-filepath", "z.prog.abap"])
+        .write_stdin(REWRITABLE)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), REWRITABLE);
+}
+
+#[test]
+fn fix_hints_name_the_command_that_applies_the_rewrites() {
+    let d = fix_project(ALL_RULES, REWRITABLE);
+    let hints = |fix: bool, format: &str| {
+        let mut c = origami();
+        c.current_dir(d.path());
+        if fix {
+            c.arg("fix");
+        }
+        let out = c
+            .args(["--check", "--diagnostics", format, "z.prog.abap"])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let human = hints(true, "human");
+    assert!(
+        human.contains(
+            "→ run `origami fix` to format, or `origami fix --review` to see the changes"
+        ),
+        "{human}"
+    );
+    let agent = hints(true, "agent");
+    assert!(
+        agent.contains(
+            "NEXT: run `origami fix z.prog.abap` to apply the rewrites and the formatting.\n"
+        ),
+        "{agent}"
+    );
+    // The plain command names itself, for a file that it would change.
+    write(d.path(), "z.prog.abap", "lv_a   =   1.\n");
+    let human = hints(false, "human");
+    assert!(
+        human.contains("→ run `origami` to format, or `origami --review` to see the changes"),
+        "{human}"
+    );
+    let agent = hints(false, "agent");
+    assert!(
+        agent.contains("NEXT: run `origami z.prog.abap` to apply the formatting.\n"),
+        "{agent}"
+    );
+    // Also after errors.
+    write(d.path(), "z.prog.abap", "IF a EQ b\nENDIF.\n");
+    let human = hints(true, "human");
+    assert!(human.contains("and run `origami fix` again"), "{human}");
+    let agent = hints(true, "agent");
+    assert!(agent.contains("then run `origami fix` again."), "{agent}");
+    let human = hints(false, "human");
+    assert!(human.contains("and run origami again"), "{human}");
+}
+
+#[test]
+fn fix_rules_are_a_set_that_runs_in_id_order() {
+    let run = |rules: &str| {
+        let d = fix_project(&format!("[fix]\nrules = {rules}\n"), "");
+        let (code, out, err) = fix_in(
+            d.path(),
+            &["--stdin-filepath", "z.prog.abap"],
+            Some(THREE_RULES),
+        );
+        assert_eq!((code, err.as_str()), (Some(0), ""), "{rules}");
+        out
+    };
+    let all = [
+        r#"["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]"#,
+        r#"["ABAP-FIX-003", "ABAP-FIX-002", "ABAP-FIX-001"]"#,
+        r#"["ABAP-FIX-002", "ABAP-FIX-001", "ABAP-FIX-001", "ABAP-FIX-003", "ABAP-FIX-002"]"#,
+    ];
+    for rules in all {
+        assert_eq!(run(rules), THREE_RULES_FIXED, "{rules}");
+    }
+    // A rule that is not listed does not run.
+    assert_eq!(
+        run(r#"["ABAP-FIX-001"]"#),
+        "DATA: lv_a TYPE i.\n\nIF NOT lv_a IS INITIAL AND lv_a = 1.\nENDIF.\n"
+    );
+    assert_eq!(
+        run(r#"["ABAP-FIX-003", "ABAP-FIX-003"]"#),
+        "DATA lv_a TYPE i.\n\nIF NOT lv_a IS INITIAL AND lv_a EQ 1.\nENDIF.\n"
+    );
+    assert_eq!(
+        run("[]"),
+        "DATA: lv_a TYPE i.\n\nIF NOT lv_a IS INITIAL AND lv_a EQ 1.\nENDIF.\n"
+    );
+}
+
+#[test]
+fn fix_with_an_unknown_rule_lists_the_known_ones() {
+    for (config_id, shown) in [
+        ("ABAP-FIX-004", "ABAP-FIX-004"),
+        ("abap-fix-001", "abap-fix-001"),
+    ] {
+        let d = dir();
+        let (code, doc) = fix_diagnostics(
+            d.path(),
+            &format!("[fix]\nrules = [\"ABAP-FIX-001\", \"{config_id}\"]\n"),
+            &["z.prog.abap"],
+        );
+        assert_eq!(code, Some(3));
+        let d0 = &doc["files"][0]["diagnostics"][0];
+        assert_eq!(d0["code"], "E020");
+        assert_eq!(
+            d0["message"],
+            format!(
+                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003"
+            )
+        );
+    }
+}
+
+#[test]
+fn fix_is_idempotent() {
+    let d = fix_project(ALL_RULES, THREE_RULES);
+    fix_in(d.path(), &[], None);
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        THREE_RULES_FIXED
+    );
+    // The second run has nothing to do.
+    let (code, out, err) = fix_in(d.path(), &["--check", "--review"], None);
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (Some(0), "", "\n✓ 1 unchanged  (1 file)\n")
+    );
+    let (code, ..) = fix_in(d.path(), &["--check", "--strict"], None);
+    assert_eq!(code, Some(0));
+    fix_in(d.path(), &[], None);
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        THREE_RULES_FIXED
+    );
+}
+
+#[test]
+fn fix_only_formats_what_is_not_abap() {
+    let d = fix_project(ALL_RULES, "");
+    let cds = "define view entity Z as select from t {   a   }\n";
+    write(d.path(), "z.ddls.asddls", cds);
+    let (code, diff, _) = fix_in(d.path(), &["--check", "--diff", "z.ddls.asddls"], None);
+    assert_eq!(code, Some(1));
+    // The diff is that of the plain command.
+    let plain = origami()
+        .current_dir(d.path())
+        .args(["--check", "--diff", "z.ddls.asddls"])
+        .output()
+        .unwrap();
+    assert_eq!(diff, String::from_utf8(plain.stdout).unwrap());
+    fix_in(d.path(), &["z.ddls.asddls"], None);
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.ddls.asddls")).unwrap(),
+        "define view entity Z\n  as select from t { a }\n"
+    );
+    // The same in stdin mode, where the source has to say what it is.
+    let (code, out, _) = fix_in(d.path(), &["--stdin-filepath", "z.ddls.asddls"], Some(cds));
+    assert_eq!(code, Some(0));
+    assert_eq!(out, "define view entity Z\n  as select from t { a }\n");
+}
+
+#[test]
+fn fix_neither_rewrites_nor_formats_a_file_with_a_structural_error() {
+    let src = "IF a EQ b\nENDIF.\nDATA: lv_a   TYPE i.\n";
+    let d = fix_project(ALL_RULES, src);
+    let (code, out, err) = fix_in(d.path(), &["z.prog.abap"], None);
+    assert_eq!((code, out.as_str()), (Some(2), ""));
+    assert!(
+        err.contains("E004 1:1  Missing ENDIF for this block"),
+        "{err}"
+    );
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        src
+    );
+    let (code, out, _) = fix_in(d.path(), &["--stdin-filepath", "z.prog.abap"], Some(src));
+    assert_eq!((code, out.as_str()), (Some(2), ""));
+    let (code, view, _) = fix_in(d.path(), &["--review", "z.prog.abap"], None);
+    assert_eq!((code, view.as_str()), (Some(2), ""));
+    // The other files of the run are fixed.
+    write(d.path(), "y.prog.abap", REWRITABLE);
+    let (code, ..) = fix_in(d.path(), &[], None);
+    assert_eq!(code, Some(2));
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        src
+    );
+    assert_eq!(
+        fs::read_to_string(d.path().join("y.prog.abap")).unwrap(),
+        REWRITTEN
+    );
+}
+
+// ---- the MCP tools `fix` and `fix_files` with the rewriting rules -----------
+
+/// The structured result of the successful call `r`.
+fn structured(r: &serde_json::Value) -> &serde_json::Value {
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    &r["result"]["structuredContent"]
+}
+
+fn rewrites_of(s: &serde_json::Value) -> Vec<(String, u64)> {
+    s["rewrites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["rule"].as_str().unwrap().to_string(),
+                r["line"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn fix_args(source: &str, rules: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"source": source, "filename": "z.prog.abap", "rules": rules})
+}
+
+#[test]
+fn mcp_fix_rewrites_and_formats_with_the_rules_of_the_call() {
+    let d = dir();
+    let all = serde_json::json!(["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]);
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            tool_call(1, "fix", fix_args(THREE_RULES, all.clone())),
+            // Duplicates, and another order.
+            tool_call(
+                2,
+                "fix",
+                fix_args(
+                    THREE_RULES,
+                    serde_json::json!([
+                        "ABAP-FIX-003",
+                        "ABAP-FIX-001",
+                        "ABAP-FIX-002",
+                        "ABAP-FIX-001"
+                    ]),
+                ),
+            ),
+            tool_call(
+                3,
+                "fix",
+                fix_args(REWRITABLE, serde_json::json!(["ABAP-FIX-001"])),
+            ),
+            // Idempotent: the result, sent again, has no rewrite.
+            tool_call(4, "fix", fix_args(THREE_RULES_FIXED, all)),
+        ],
+    );
+    let s = structured(&replies[0]);
+    assert_eq!(s["source"], THREE_RULES_FIXED);
+    assert_eq!(s["changed"], true);
+    assert_eq!(s["status"], "formatted");
+    assert_eq!(s["diagnostics"], serde_json::json!([]));
+    assert_eq!(
+        s["rules"],
+        serde_json::json!(["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"])
+    );
+    // Lines of the result, in output order.
+    assert_eq!(
+        rewrites_of(s),
+        [
+            ("ABAP-FIX-003".to_string(), 1),
+            ("ABAP-FIX-002".to_string(), 3),
+            ("ABAP-FIX-001".to_string(), 3)
+        ]
+    );
+    let summary = "3 rewrites: ABAP-FIX-001 ×1, ABAP-FIX-002 ×1, ABAP-FIX-003 ×1";
+    assert_eq!(s["summary"], summary);
+    let content = replies[0]["result"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 2);
+    assert_eq!(content[0]["text"], THREE_RULES_FIXED);
+    assert_eq!(content[1]["text"], summary);
+    // Duplicates and the order of the list do not matter.
+    assert_eq!(structured(&replies[1]), s);
+    // One rewrite is singular.
+    let s = structured(&replies[2]);
+    assert_eq!(s["source"], REWRITTEN);
+    assert_eq!(s["summary"], "1 rewrite: ABAP-FIX-001 ×1");
+    assert_eq!(rewrites_of(s), [("ABAP-FIX-001".to_string(), 1)]);
+    // The second run.
+    let s = structured(&replies[3]);
+    assert_eq!(s["source"], THREE_RULES_FIXED);
+    assert_eq!(s["changed"], false);
+    assert_eq!(s["status"], "unchanged");
+    assert_eq!(s["rewrites"], serde_json::json!([]));
+    assert_eq!(s["summary"], "No rewrites");
+}
+
+#[test]
+fn mcp_fix_counts_two_rewrites_in_a_line_and_more_than_one_rule() {
+    let d = dir();
+    let src = "IF a EQ b AND c NE d.\nENDIF.\n";
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[tool_call(
+            1,
+            "fix",
+            fix_args(src, serde_json::json!(["ABAP-FIX-001"])),
+        )],
+    );
+    let s = structured(&replies[0]);
+    assert_eq!(s["source"], "IF a = b AND c <> d.\nENDIF.\n");
+    assert_eq!(
+        rewrites_of(s),
+        [
+            ("ABAP-FIX-001".to_string(), 1),
+            ("ABAP-FIX-001".to_string(), 1)
+        ]
+    );
+    assert_eq!(s["summary"], "2 rewrites: ABAP-FIX-001 ×2");
+}
+
+#[test]
+fn mcp_fix_uses_the_rules_of_the_config_and_the_rules_argument_replaces_them() {
+    let d = dir();
+    write(
+        d.path(),
+        "origami.toml",
+        "[fix]\nrules = [\"ABAP-FIX-001\", \"ABAP-FIX-003\"]\n",
+    );
+    write(
+        d.path(),
+        "sub/origami.toml",
+        "[fix]\nrules = [\"ABAP-FIX-002\"]\n",
+    );
+    let src = THREE_RULES;
+    let call = |id, args: serde_json::Value| tool_call(id, "fix", args);
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            // The working directory, and the directory of the filename.
+            call(1, serde_json::json!({"source": src, "language": "abap"})),
+            call(
+                2,
+                serde_json::json!({"source": src, "filename": "z.prog.abap"}),
+            ),
+            call(
+                3,
+                serde_json::json!({"source": src, "filename": "sub/z.prog.abap"}),
+            ),
+            // `rules` replaces the configured rules, also with `[]`.
+            call(4, fix_args(src, serde_json::json!(["ABAP-FIX-002"]))),
+            call(5, fix_args(src, serde_json::json!([]))),
+            call(
+                6,
+                serde_json::json!({"source": src, "filename": "sub/z.prog.abap", "rules": ["ABAP-FIX-001"]}),
+            ),
+        ],
+    );
+    let both = "DATA lv_a TYPE i.\n\nIF NOT lv_a IS INITIAL AND lv_a = 1.\nENDIF.\n";
+    let not_only = "DATA: lv_a TYPE i.\n\nIF lv_a IS NOT INITIAL AND lv_a EQ 1.\nENDIF.\n";
+    let none = "DATA: lv_a TYPE i.\n\nIF NOT lv_a IS INITIAL AND lv_a EQ 1.\nENDIF.\n";
+    let eq_only = "DATA: lv_a TYPE i.\n\nIF NOT lv_a IS INITIAL AND lv_a = 1.\nENDIF.\n";
+    let results: Vec<(&str, serde_json::Value)> = replies
+        .iter()
+        .map(|r| {
+            (
+                structured(r)["source"].as_str().unwrap(),
+                structured(r)["rules"].clone(),
+            )
+        })
+        .collect();
+    let expected = [
+        (both, serde_json::json!(["ABAP-FIX-001", "ABAP-FIX-003"])),
+        (both, serde_json::json!(["ABAP-FIX-001", "ABAP-FIX-003"])),
+        (not_only, serde_json::json!(["ABAP-FIX-002"])),
+        (not_only, serde_json::json!(["ABAP-FIX-002"])),
+        (none, serde_json::json!([])),
+        (eq_only, serde_json::json!(["ABAP-FIX-001"])),
+    ];
+    assert_eq!(results, expected);
+    assert!(
+        structured(&replies[4])["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("No rule was enabled")
+    );
+}
+
+#[test]
+fn mcp_fix_has_a_structural_error_and_other_languages_as_format_has() {
+    let d = dir();
+    let all = serde_json::json!(["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]);
+    let cds = "define view entity Z as select from t {   a   }\n";
+    let bad = "IF a EQ b\nENDIF.\n";
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            tool_call(1, "fix", fix_args(bad, all.clone())),
+            tool_call(
+                2,
+                "format",
+                serde_json::json!({"source": bad, "filename": "z.prog.abap"}),
+            ),
+            tool_call(
+                3,
+                "fix",
+                serde_json::json!({"source": cds, "language": "ddls", "rules": all}),
+            ),
+            tool_call(
+                4,
+                "format",
+                serde_json::json!({"source": cds, "language": "ddls"}),
+            ),
+        ],
+    );
+    let (fix, format) = (&replies[0]["result"], &replies[1]["result"]);
+    assert_eq!(fix["isError"], true, "{fix}");
+    assert_eq!(fix["structuredContent"], format["structuredContent"]);
+    assert_eq!(fix["structuredContent"]["diagnostics"][0]["code"], "E004");
+    assert!(fix["structuredContent"].get("rewrites").is_none());
+    // Only formatted, with the rules enabled and no rewrite.
+    let (fix, format) = (structured(&replies[2]), structured(&replies[3]));
+    for key in ["source", "changed", "status", "diagnostics"] {
+        assert_eq!(fix[key], format[key], "{key}");
+    }
+    assert_eq!(fix["rewrites"], serde_json::json!([]));
+    assert_eq!(fix["summary"], "No rewrites");
+}
+
+/// A project with two directories that have their own `[fix]` section, and
+/// a file in each.
+fn fix_files_project() -> tempfile::TempDir {
+    let d = dir();
+    write(
+        d.path(),
+        "eq/origami.toml",
+        "[fix]\nrules = [\"ABAP-FIX-001\"]\n",
+    );
+    write(
+        d.path(),
+        "colon/origami.toml",
+        "[fix]\nrules = [\"ABAP-FIX-003\", \"ABAP-FIX-001\"]\n",
+    );
+    write(
+        d.path(),
+        "eq/a.prog.abap",
+        "IF a EQ b AND c NE d.\nENDIF.\nDATA: x TYPE i.\n",
+    );
+    write(
+        d.path(),
+        "colon/b.prog.abap",
+        "DATA: y TYPE i.\nIF a EQ b.\nENDIF.\n",
+    );
+    write(d.path(), "none/c.prog.abap", "IF a EQ b.\nENDIF.\n");
+    d
+}
+
+#[test]
+fn mcp_fix_files_rewrites_each_file_with_the_rules_of_its_config() {
+    let d = fix_files_project();
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[tool_call(1, "fix_files", serde_json::json!({}))],
+    );
+    let s = structured(&replies[0]);
+    assert_eq!(
+        (s["changed"].as_u64(), s["errors"].as_u64()),
+        (Some(2), Some(0))
+    );
+    assert_eq!(s["written"], false);
+    assert_eq!(
+        s["rules"],
+        serde_json::json!(["ABAP-FIX-001", "ABAP-FIX-003"])
+    );
+    assert_eq!(s["rewrites"], 4);
+    assert_eq!(s["summary"], "4 rewrites: ABAP-FIX-001 ×3, ABAP-FIX-003 ×1");
+    let files = s["files"].as_array().unwrap();
+    let by_path = |p: &str| {
+        files
+            .iter()
+            .find(|f| f["path"].as_str().unwrap().replace('\\', "/") == p)
+            .unwrap_or_else(|| panic!("{p}: {files:?}"))
+    };
+    // Per file: the rewrites of its own rules, and a diff that shows them.
+    let a = by_path("eq/a.prog.abap");
+    assert_eq!(a["changed"], true);
+    assert_eq!(
+        rewrites_of(a),
+        [
+            ("ABAP-FIX-001".to_string(), 1),
+            ("ABAP-FIX-001".to_string(), 1)
+        ]
+    );
+    let diff = a["diff"].as_str().unwrap();
+    assert!(
+        diff.contains("-IF a EQ b AND c NE d.\n+IF a = b AND c <> d.\n"),
+        "{diff}"
+    );
+    // Not the colon: that directory has no ABAP-FIX-003.
+    assert!(!diff.contains("+DATA x"), "{diff}");
+    let b = by_path("colon/b.prog.abap");
+    assert_eq!(
+        rewrites_of(b),
+        [
+            ("ABAP-FIX-003".to_string(), 1),
+            ("ABAP-FIX-001".to_string(), 3)
+        ]
+    );
+    // No config: no rules, so the file is formatted and no rewrite is made.
+    let c = by_path("none/c.prog.abap");
+    assert_eq!(
+        (c["changed"].clone(), c["rewrites"].clone()),
+        (false.into(), serde_json::json!([]))
+    );
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with(
+            "3 file(s) processed, 2 would change, 0 with errors\n4 rewrites: ABAP-FIX-001 ×3, ABAP-FIX-003 ×1\n"
+        ),
+        "{text}"
+    );
+    // Nothing was written.
+    assert_eq!(
+        fs::read_to_string(d.path().join("eq/a.prog.abap")).unwrap(),
+        "IF a EQ b AND c NE d.\nENDIF.\nDATA: x TYPE i.\n"
+    );
+    // With write: the files are rewritten, and a second run has nothing to do.
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            tool_call(1, "fix_files", serde_json::json!({"write": true})),
+            tool_call(2, "fix_files", serde_json::json!({})),
+        ],
+    );
+    let s = structured(&replies[0]);
+    assert_eq!(s["written"], true);
+    assert_eq!(s["changed"], 2);
+    assert_eq!(s["rewrites"], 4);
+    assert!(s["files"][0].get("diff").is_none());
+    assert_eq!(
+        fs::read_to_string(d.path().join("eq/a.prog.abap")).unwrap(),
+        "IF a = b AND c <> d.\nENDIF.\nDATA: x TYPE i.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(d.path().join("colon/b.prog.abap")).unwrap(),
+        "DATA y TYPE i.\n\nIF a = b.\nENDIF.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(d.path().join("none/c.prog.abap")).unwrap(),
+        "IF a EQ b.\nENDIF.\n"
+    );
+    let s = structured(&replies[1]);
+    assert_eq!(
+        (s["changed"].as_u64(), s["rewrites"].as_u64()),
+        (Some(0), Some(0))
+    );
+    assert_eq!(s["summary"], "No rewrites");
+}
+
+#[test]
+fn mcp_fix_files_rules_replace_the_configs_and_the_counts_cover_every_file() {
+    let d = fix_files_project();
+    write(d.path(), "bad/d.prog.abap", "IF a EQ b\nENDIF.\n");
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            tool_call(
+                1,
+                "fix_files",
+                serde_json::json!({"rules": ["ABAP-FIX-002"]}),
+            ),
+            tool_call(2, "fix_files", serde_json::json!({"rules": []})),
+            tool_call(
+                3,
+                "fix_files",
+                serde_json::json!({"rules": ["ABAP-FIX-001"]}),
+            ),
+        ],
+    );
+    // A rule that no file needs.
+    let s = structured(&replies[0]);
+    assert_eq!(s["rules"], serde_json::json!(["ABAP-FIX-002"]));
+    assert_eq!(s["rewrites"], 0);
+    assert_eq!(s["summary"], "No rewrites");
+    assert_eq!(s["errors"], 1);
+    // `[]` turns the configured rules off.
+    let s = structured(&replies[1]);
+    assert_eq!(s["rules"], serde_json::json!([]));
+    assert!(
+        s["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("No rule was enabled")
+    );
+    // A mixed result: rewritten files, one that stays as it is, one error.
+    let s = structured(&replies[2]);
+    assert_eq!(
+        (s["changed"].as_u64(), s["errors"].as_u64()),
+        (Some(3), Some(1))
+    );
+    assert_eq!(s["rewrites"], 4);
+    assert_eq!(s["summary"], "4 rewrites: ABAP-FIX-001 ×4");
+    let text = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with(
+            "4 file(s) processed, 3 would change, 1 with errors\n4 rewrites: ABAP-FIX-001 ×4\n"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("d.prog.abap: not formatted\n"), "{text}");
+}

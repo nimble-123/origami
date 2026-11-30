@@ -225,6 +225,13 @@ mod tests {
     }
 
     #[test]
+    fn every_registered_rule_has_a_note_text() {
+        for id in origami_fix::rule_ids() {
+            assert!(rewrite_note(id).len() > id.len(), "{id}");
+        }
+    }
+
+    #[test]
     fn rewrites_get_a_note_below_their_output_line() {
         let (before, after) = ("IF a EQ b.\n", "IF a = b.\n");
         let e = Explained {

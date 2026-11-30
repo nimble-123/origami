@@ -133,8 +133,10 @@ pub fn write(run: &Run, out: &mut dyn Write) -> std::io::Result<()> {
         )?;
     }
     let next = if errors > 0 {
-        "NEXT: fix the errors above (those files were not changed), then run origami again."
-            .to_string()
+        format!(
+            "NEXT: fix the errors above (those files were not changed), then run {} again.",
+            if run.fix { "`origami fix`" } else { "origami" }
+        )
     } else if run.check && !changed.is_empty() {
         let shown: Vec<String> = changed
             .iter()
@@ -206,5 +208,53 @@ mod tests {
             text.contains("NEXT: run `origami z.prog.abap` to apply the formatting."),
             "{text}"
         );
+    }
+
+    #[test]
+    fn w005_is_a_warning_line_at_its_start() {
+        let files = [super::super::file_with_w005()];
+        let run = Run {
+            files: &files,
+            max_diagnostics: 200,
+            check: true,
+            fix: true,
+        };
+        let mut out = Vec::new();
+        write(&run, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.starts_with(
+                "origami: 1 file, 1 would change, 0 with errors, 1 warnings\n\
+                 WARN src/z.prog.abap:3:1 W005 ABAP-FIX-001 failed F.3; kept as written. A rewrite failed"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("\nCHANGE src/z.prog.abap\n"), "{text}");
+    }
+
+    #[test]
+    fn the_next_step_after_errors_names_the_command() {
+        let error = Reported::at_start(Code::E003, "Statement is not terminated by a period");
+        let files = [FileReport {
+            status: Status::Error,
+            changed: false,
+            diagnostics: vec![error],
+            ..super::super::file_with_w005()
+        }];
+        for (fix, command) in [(true, "`origami fix`"), (false, "origami")] {
+            let run = Run {
+                files: &files,
+                max_diagnostics: 200,
+                check: false,
+                fix,
+            };
+            let mut out = Vec::new();
+            write(&run, &mut out).unwrap();
+            let text = String::from_utf8(out).unwrap();
+            let next = format!(
+                "NEXT: fix the errors above (those files were not changed), then run {command} again.\n"
+            );
+            assert!(text.ends_with(&next), "{text}");
+        }
     }
 }
