@@ -14,18 +14,24 @@ use std::cell::RefCell;
 type Plan = Box<dyn Fn(&Step) -> Vec<Edit>>;
 
 thread_local! {
-    /// The edits the test-only rule reports, set per test.
-    static PLAN: RefCell<Option<Plan>> = RefCell::new(None);
+    /// The edits the test-only rule reports, set per test, with the source
+    /// they are planned for.
+    static PLAN: RefCell<Option<(String, Plan)>> = RefCell::new(None);
 }
 
 fn planned(step: &Step) -> Vec<Edit> {
-    PLAN.with(|p| (p.borrow().as_ref().expect("a plan"))(step))
+    // The plan is made for the input; in a later pass over the rewritten
+    // text (F.7) the test-only rule has nothing more to report.
+    PLAN.with(|p| match p.borrow().as_ref().expect("a plan") {
+        (src, plan) if *src == step.text => plan(step),
+        _ => Vec::new(),
+    })
 }
 
 /// Runs the pipeline with a rule `id` that reports `plan`, judged by the
 /// check registered for `id`.
 fn run(id: &'static str, src: &str, plan: impl Fn(&Step) -> Vec<Edit> + 'static) -> Rewritten {
-    PLAN.with(|p| *p.borrow_mut() = Some(Box::new(plan)));
+    PLAN.with(|p| *p.borrow_mut() = Some((src.to_string(), Box::new(plan))));
     let check = origami_fix::checks::CHECKS
         .iter()
         .find(|c| c.0 == id)

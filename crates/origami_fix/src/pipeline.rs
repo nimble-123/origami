@@ -91,8 +91,14 @@ pub fn rewrite(text: &str, rules: &[Rule]) -> Rewritten {
     }
 }
 
+/// The passes over the rules end when one makes no edit; a rule can make
+/// room for an earlier one (ABAP-FIX-003 removes a colon in front of a
+/// `NOT` that ABAP-FIX-002 then matches), and `fix` must not need a second
+/// run for that (F.8). Real rule sets settle in the second pass.
+const MAX_PASSES: usize = 4;
+
 /// One round: all rules from the input, without the edits in `discarded`
-/// statements. Fails with the rule whose step failed.
+/// statements, in passes until a pass makes no edit. Fails with the rule whose step failed.
 fn run(
     input: &Step,
     rules: &[Rule],
@@ -100,59 +106,66 @@ fn run(
 ) -> Result<(Step, Vec<Applied>), (&'static str, Failures)> {
     let mut step = input.clone();
     let mut applied: Vec<Applied> = Vec::new();
-    for rule in rules {
-        let mut edits = (rule.edits)(&step);
-        edits.retain(|e| {
-            step.statement_of(e.anchor)
-                .is_none_or(|s| !discarded.contains_key(&s))
-        });
-        if edits.is_empty() {
-            continue;
-        }
-        let failed = |failures| Err((rule.id, failures));
-        let file = |v| Failures::from([(None, v)]);
-        let failures = check::report(&step, rule.id, rule.check.is_some(), &edits);
-        if !failures.is_empty() {
-            return failed(failures);
-        }
-        let after = match Step::new(apply::apply(&step, &edits)) {
-            Ok(after) if after.statements.len() == step.statements.len() => after,
-            Ok(_) => {
-                return failed(file(Violation::new(
-                    "F.6",
-                    "the number of statements changed",
-                )));
+    for _ in 0..MAX_PASSES {
+        let mut edited = false;
+        for rule in rules {
+            let mut edits = (rule.edits)(&step);
+            edits.retain(|e| {
+                step.statement_of(e.anchor)
+                    .is_none_or(|s| !discarded.contains_key(&s))
+            });
+            if edits.is_empty() {
+                continue;
             }
-            Err(d) => {
-                return failed(file(Violation::new(
-                    "F.2",
-                    format!("the rewritten source has a structural error: {}", d.message),
-                )));
+            edited = true;
+            let failed = |failures| Err((rule.id, failures));
+            let file = |v| Failures::from([(None, v)]);
+            let failures = check::report(&step, rule.id, rule.check.is_some(), &edits);
+            if !failures.is_empty() {
+                return failed(failures);
             }
-        };
-        let (mut failures, map) = check::compare(&step, &after, &edits);
-        let t = Transition::new(&step, &after, &map);
-        if let Some(check) = rule.check {
-            for e in &edits {
-                let s = step.statement_of(e.anchor);
-                if !failures.contains_key(&s)
-                    && let Err(v) = check(&t, e)
-                {
-                    failures.insert(s, v);
+            let after = match Step::new(apply::apply(&step, &edits)) {
+                Ok(after) if after.statements.len() == step.statements.len() => after,
+                Ok(_) => {
+                    return failed(file(Violation::new(
+                        "F.6",
+                        "the number of statements changed",
+                    )));
+                }
+                Err(d) => {
+                    return failed(file(Violation::new(
+                        "F.2",
+                        format!("the rewritten source has a structural error: {}", d.message),
+                    )));
+                }
+            };
+            let (mut failures, map) = check::compare(&step, &after, &edits);
+            let t = Transition::new(&step, &after, &map);
+            if let Some(check) = rule.check {
+                for e in &edits {
+                    let s = step.statement_of(e.anchor);
+                    if !failures.contains_key(&s)
+                        && let Err(v) = check(&t, e)
+                    {
+                        failures.insert(s, v);
+                    }
                 }
             }
+            if !failures.is_empty() {
+                return failed(failures);
+            }
+            for a in &mut applied {
+                a.token = follow(&map, a.token);
+            }
+            applied.extend(edits.iter().map(|e| Applied {
+                rule: rule.id,
+                token: follow(&map, e.anchor),
+            }));
+            step = after;
         }
-        if !failures.is_empty() {
-            return failed(failures);
+        if !edited {
+            break;
         }
-        for a in &mut applied {
-            a.token = follow(&map, a.token);
-        }
-        applied.extend(edits.iter().map(|e| Applied {
-            rule: rule.id,
-            token: follow(&map, e.anchor),
-        }));
-        step = after;
     }
     Ok((step, applied))
 }
