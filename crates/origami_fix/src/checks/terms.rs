@@ -82,7 +82,7 @@ pub(super) fn glued(step: &Step, i: usize) -> bool {
 }
 
 /// A `WORD` whose text is one of `set`, in any letter case.
-fn word_in(step: &Step, i: usize, set: &[&str]) -> bool {
+pub(super) fn word_in(step: &Step, i: usize, set: &[&str]) -> bool {
     kind(step, i) == WORD && set.iter().any(|w| w.eq_ignore_ascii_case(text(step, i)))
 }
 
@@ -205,6 +205,11 @@ impl<'a> Statement<'a> {
 
     pub fn range(&self) -> Range<usize> {
         self.range.clone()
+    }
+
+    /// Whether token `i` stands inside a bracket.
+    pub fn in_bracket(&self, i: usize) -> bool {
+        self.inside[i - self.range.start].is_some()
     }
 
     fn period(&self) -> usize {

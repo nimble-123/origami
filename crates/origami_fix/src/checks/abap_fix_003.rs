@@ -1,11 +1,15 @@
 //! ABAP-FIX-003: chain of one without the colon.
 
-use super::terms::{Statement, fail, glued, has_trailing_comment, kind, names_exactly, text};
-use crate::{Change, Edit, Transition, Violation};
+use super::terms::{
+    Statement, fail, glued, has_trailing_comment, kind, names_exactly, neighbours, text, word_in,
+};
+use crate::{Change, Edit, Step, Transition, Violation};
 use origami_abap::kinds::{
     CHAR_LITERAL, COLON, COMMA, PRAGMA, STRING_LITERAL, TEMPLATE_FULL, TEMPLATE_HEAD, WORD,
 };
+use origami_abap::structure::keyword_position;
 use origami_syntax::TokenIndex;
+use std::ops::Range;
 
 pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     let step = t.before;
@@ -55,6 +59,30 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
             "Pattern 5: the colon and the token before it both have an end-of-line comment",
         ));
     }
+    // Pattern 6.
+    let s = step
+        .statement_of(edit.anchor)
+        .ok_or_else(|| fail("the anchor is in no statement"))?;
+    let level: i64 = step.statements[..s].iter().map(|r| balance(step, r)).sum();
+    if level != 0 {
+        return Err(fail(format!(
+            "Pattern 6: the statement has structure level {level}"
+        )));
+    }
+    let lead = |k: Option<usize>| {
+        k.and_then(|k| step.statements.get(k))
+            .and_then(|r| lead_word(step, r))
+    };
+    if c == range.start + 1 && word_in(step, range.start, &["TYPES"]) {
+        if of_after(step, a, "BEGIN") && lead(Some(s + 1)).as_deref() == Some("INCLUDE") {
+            return Err(fail(
+                "Pattern 6: `TYPES: BEGIN OF` in front of an `INCLUDE`",
+            ));
+        }
+        if of_after(step, a, "END") && lead(s.checked_sub(1)).as_deref() == Some("INCLUDE") {
+            return Err(fail("Pattern 6: `TYPES: END OF` after an `INCLUDE`"));
+        }
+    }
 
     // The report: remove the colon, name it and the token after it.
     if edit.change != Change::Remove {
@@ -85,6 +113,49 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
         return Err(fail(format!("`{word}` is still glued in the output")));
     }
     Ok(())
+}
+
+/// The lead words of the declarations.
+const DECLARATIONS: &[&str] = &[
+    "TYPES",
+    "DATA",
+    "CONSTANTS",
+    "STATICS",
+    "CLASS-DATA",
+    "FIELD-SYMBOLS",
+    "RANGES",
+];
+
+/// The first token of statement `r` that is not a pragma, upper case, when
+/// it is a word in keyword position.
+fn lead_word(step: &Step, r: &Range<usize>) -> Option<String> {
+    let p = r.clone().find(|&i| kind(step, i) != PRAGMA)?;
+    (kind(step, p) == WORD && keyword_position(&step.text, step.tokens(), p, r.end - 1))
+        .then(|| text(step, p).to_ascii_uppercase())
+}
+
+/// A `WORD` `word` whose next token, pragmas skipped, is the `WORD` `OF`:
+/// a `BEGIN OF` or an `END OF`, brackets not considered.
+fn of_after(step: &Step, i: usize, word: &str) -> bool {
+    word_in(step, i, &[word])
+        && neighbours(step, i)
+            .1
+            .is_some_and(|n| word_in(step, n, &["OF"]))
+}
+
+/// The number of `BEGIN OF` minus the number of `END OF` outside brackets
+/// in a declaration; 0 for every other statement.
+fn balance(step: &Step, r: &Range<usize>) -> i64 {
+    if !lead_word(step, r).is_some_and(|w| DECLARATIONS.contains(&w.as_str())) {
+        return 0;
+    }
+    let Some(st) = Statement::of(step, r.start) else {
+        return 0;
+    };
+    r.clone()
+        .filter(|&i| !st.in_bracket(i))
+        .map(|i| i64::from(of_after(step, i, "BEGIN")) - i64::from(of_after(step, i, "END")))
+        .sum()
 }
 
 #[cfg(test)]
