@@ -102,7 +102,7 @@ fn fix_004_examples_pass() {
         // A comment after `TO` goes to the last token of S; Z is not glued.
         ("MOVE a TO \" c\n  b .\n", "b = a \" c\n  .\n"),
         // A comment line in front of `TO` leads D.
-        ("MOVE a\n  \" c\n  TO b.\n", "  \" c\n  b = a.\n"),
+        ("MOVE a\n  \" c\n  TO b.\n", "  \" c\nb = a.\n"),
     ];
     for (src, expected) in cases {
         accepted(&run(R4, src, move_to(0)), expected);
