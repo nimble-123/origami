@@ -1,0 +1,70 @@
+//! Helpers of the rules' unit tests.
+
+use crate::{Change, Edit, Rule, RuleFn, Step, rewrite};
+
+/// One line per edit: its change, its anchor and the tokens it names.
+fn describe(step: &Step, e: &Edit) -> String {
+    let text = |i: origami_syntax::TokenIndex| step.token_text(i);
+    let names: Vec<&str> = e.names.iter().map(|&i| text(i)).collect();
+    let change = match &e.change {
+        Change::Replace(t) => format!("replace({} -> {t})", text(e.anchor)),
+        Change::MoveAfter(i) => format!("move({} after {})", text(e.anchor), text(*i)),
+        Change::Remove => format!("remove({})", text(e.anchor)),
+    };
+    format!("{change} [{}]", names.join(" "))
+}
+
+/// Checks `before` against the edits of one rule: the descriptions of the
+/// edits in token order, and the source the engine writes when it applies
+/// them with a check that accepts every edit (the generic checks still run,
+/// so a W005 fails the test).
+#[track_caller]
+pub fn case(id: &'static str, edits: RuleFn, before: &str, after: &str, expected: &[&str]) {
+    let step = Step::new(before.to_string()).expect("the test source is valid");
+    let reported = edits(&step);
+    assert!(
+        reported.iter().all(|e| e.rule == id),
+        "wrong rule in {before:?}"
+    );
+    let described: Vec<String> = reported.iter().map(|e| describe(&step, e)).collect();
+    assert_eq!(described, expected, "edits of {before:?}");
+    let rule = Rule {
+        id,
+        edits,
+        check: Some(|_, _| Ok(())),
+    };
+    let rewritten = rewrite(before, &[rule]);
+    assert_eq!(rewritten.diagnostics, [], "diagnostics for {before:?}");
+    assert_eq!(
+        rewritten.text.as_deref().unwrap_or(before),
+        after,
+        "rewrite of {before:?}"
+    );
+    assert_eq!(rewritten.text.is_some(), !expected.is_empty());
+    // the registered check agrees with every edit
+    registered(id, before, after);
+    // F.8: a second run changes nothing.
+    let again = Step::new(after.to_string()).expect("the rewritten source is valid");
+    assert!(edits(&again).is_empty(), "second run on {after:?}");
+}
+
+/// The registry's rule, with its real check, rewrites `before` to `after`
+/// without a W005.
+#[track_caller]
+pub fn registered(id: &'static str, before: &str, after: &str) {
+    let rule = crate::rule(id).expect("the rule is registered");
+    assert!(rule.check.is_some(), "{id} has no check");
+    let rewritten = rewrite(before, &[rule]);
+    assert_eq!(rewritten.diagnostics, [], "diagnostics for {before:?}");
+    assert_eq!(
+        rewritten.text.as_deref().unwrap_or(before),
+        after,
+        "rewrite of {before:?}"
+    );
+}
+
+/// `before` yields no edit.
+#[track_caller]
+pub fn none(id: &'static str, edits: RuleFn, before: &str) {
+    case(id, edits, before, before, &[]);
+}
