@@ -497,6 +497,57 @@ hold:
 4. If the token after C (call it A) is glued to C, A is a `WORD`, a
    character or string literal, a `TEMPLATE_FULL` or a `TEMPLATE_HEAD`.
 5. If C has a trailing comment, the token before C has none.
+6. The structure level of the statement (below) is 0, and the statement is
+   neither of these:
+   * its first token is the word `TYPES`, its second is C, and a `BEGIN OF`
+     starts at its third, and the next statement of the file has the lead
+     word `INCLUDE`;
+   * its first token is the word `TYPES`, its second is C, and an `END OF`
+     starts at its third, and the previous statement of the file has the
+     lead word `INCLUDE`.
+
+   A pragma in front of `TYPES` makes it not the first token
+   (`##NEEDED TYPES: BEGIN OF t.` is rewritten in front of an `INCLUDE`).
+
+**Structure level.** Condition 6 is the only one that reads other
+statements: all statements in front of the statement, and the one directly
+before and after it, in the order of the file and as they are in the input
+of the step. Comments are not statements and are not read.
+
+* The **lead word** of a statement is its first token that is not a
+  `PRAGMA`, if that token is a `WORD` in keyword position (see "Keyword
+  position", with this token in the place of the first token). Otherwise the
+  statement has no lead word: an assignment, a method call, a statement that
+  starts with a verbatim token (the `END-OF-DEFINITION` statement that holds
+  a macro body).
+* A **declaration** is a statement whose lead word is `TYPES`, `DATA`,
+  `CONSTANTS`, `STATICS`, `CLASS-DATA`, `FIELD-SYMBOLS` or `RANGES`.
+* A **`BEGIN OF`** is a `WORD` `BEGIN` whose next token, pragmas skipped, is
+  the `WORD` `OF`; an **`END OF`** likewise with `END`. Neither may be inside
+  a bracket. Glue and letter case do not matter (`types:begin of` counts),
+  nor what follows `OF` (`BEGIN OF ENUM`, `BEGIN OF MESH`, `BEGIN OF COMMON
+  PART`, `BEGIN OF s OCCURS 10` count once each).
+* The **balance** of a declaration is its number of `BEGIN OF` minus its
+  number of `END OF`, at any position in the statement, chained or not:
+  `TYPES BEGIN OF t.` has 1, `TYPES: a TYPE i, END OF t.` has -1, `DATA:
+  BEGIN OF s, a TYPE i, END OF s.` has 0. Every statement that is not a
+  declaration has balance 0, whatever its words: `INCLUDE TYPE`, `INCLUDE
+  STRUCTURE`, `SELECTION-SCREEN BEGIN OF BLOCK`, `AT END OF`, macro calls,
+  statements no grammar knows, and the statement that holds a macro body,
+  whose verbatim token is not read.
+* The **structure level** of a statement is the sum of the balances of all
+  statements in front of it in the file; its own balance does not count. In
+  `TYPES BEGIN OF t. TYPES a TYPE i. TYPES END OF t. TYPES u TYPE t.`, the
+  first statement has the level of the statements before it, usually 0, the
+  second and third have level 1, and the fourth has 0 again. Nesting adds
+  up (level 2 inside an inner structure). The level has no bound, and
+  nothing resets it, neither `ENDCLASS` nor `ENDMETHOD` nor `ENDFORM`. A
+  `BEGIN OF` whose `END OF` never comes leaves every later statement of the
+  file above 0, and an `END OF` without an earlier `BEGIN OF` leaves every
+  later statement below 0, unless later declarations balance it.
+
+No rule adds or removes a `BEGIN`, `END`, `OF`, `INCLUDE` or declaration
+keyword, so the levels are the same in every step and pass (F.7).
 
 **After.** C is removed. A is no longer glued (a blank separates it from the
 token before C). No other token changes. The edit names C and A.
@@ -519,6 +570,25 @@ statement without the colon does not allow. Condition 4 keeps
 `o->m:( 1 )` as written: without the colon it would be `o->m ( 1 )`, which
 is not a method call.
 
+Condition 6 is not needed for the meaning: `TYPES BEGIN OF t. INCLUDE TYPE
+x. TYPES END OF t.` is the regular form of the same statements. It makes
+origami leave what ABAP Cleaner 1.29.2 leaves (source at tag `v1.29.2`).
+`ChainOfOneRule` asks its base class to skip declarations inside a `BEGIN
+OF` block (`skipDeclarationsInsideBeginOf`). `RuleForCommands.executeOn`
+then runs the rule only on a statement whose running sum of the
+`blockLevelDiff` of all statements before it is 0, and `Command` sets that
+difference for the statements that start with a declaration keyword to the
+number of `BEGIN OF` minus the number of `END OF`. `ChainOfOneRule` itself
+also leaves `TYPES: BEGIN OF` in front of an `INCLUDE` and `TYPES: END OF`
+after one, for the layout its pretty printer would give them. The level is
+therefore a running count over the whole file, not a pairing of `BEGIN OF`
+with `END OF`, and it skips every kind of statement, not only declarations.
+The two readings differ only in a file whose `BEGIN OF` and `END OF` do not
+balance, such as an include that holds one half of a structure; there an
+unclosed `BEGIN OF` leaves every later colon of the file in place. That the
+exception for `INCLUDE` holds for `TYPES` only, so that `DATA: BEGIN OF s.`
+in front of `INCLUDE STRUCTURE` is rewritten, is ABAP Cleaner's too.
+
 **Excluded, and why:**
 
 * Chains of two or more elements, and chains with an empty element
@@ -531,6 +601,18 @@ is not a method call.
 * A bracket glued to the colon (`o->m:( 1 ).`): condition 4.
 * A trailing comment on the colon when the token before the colon has one
   too: condition 5.
+* Every statement whose structure level is not 0: condition 6. These are
+  the statements inside a structure declared over several statements, its
+  `END OF` statement included, whatever they are (`TYPES: comp TYPE i.`,
+  `TYPES: END OF t.`, `DATA: END OF s.`), and every statement after a
+  `BEGIN OF` that is never closed or after an `END OF` that was never
+  opened. The statement that opens a structure has the level of the
+  statements in front of it and is rewritten, unless the next exclusion
+  applies.
+* `TYPES: BEGIN OF t.` when the next statement is an `INCLUDE` (`INCLUDE
+  TYPE`, `INCLUDE STRUCTURE`, and a program `INCLUDE` as well), and `TYPES:
+  END OF t.` when the previous statement is one: condition 6. The other
+  declarations are rewritten in front of an `INCLUDE` (`DATA: BEGIN OF s.`).
 * Chains inside macro bodies: verbatim (F.5).
 
 **Examples.**
@@ -543,7 +625,20 @@ before: CLASS-METHODS: get_instance RETURNING VALUE(ro_instance) TYPE REF TO lcl
 after:  CLASS-METHODS get_instance RETURNING VALUE(ro_instance) TYPE REF TO lcl_buffer.
 
 before: TYPES: BEGIN OF ty_s.
+        TYPES: comp TYPE i.
+        TYPES: END OF ty_s.
+        TYPES: ty_t TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.
 after:  TYPES BEGIN OF ty_s.
+        TYPES: comp TYPE i.
+        TYPES: END OF ty_s.
+        TYPES ty_t TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.
+
+before: DATA: BEGIN OF status_ztab.  "state vector
+          INCLUDE STRUCTURE vimstatus.
+        DATA: END OF status_ztab.
+after:  DATA BEGIN OF status_ztab.   "state vector
+          INCLUDE STRUCTURE vimstatus.
+        DATA: END OF status_ztab.
 
 before: WRITE:/10 lv_text.
 after:  WRITE /10 lv_text.
@@ -568,6 +663,10 @@ DATA: lv_a TYPE i, .                 " an empty element
 DATA ##NEEDED: lv_a TYPE i.          " pragma in front of the colon
 lo_obj->meth:( 1 ).                  " bracket glued to the colon
 SELECT: a, b FROM t INTO TABLE @lt.  " commas
+TYPES: BEGIN OF ty_s.                " TYPES, and the next statement is an INCLUDE
+  INCLUDE TYPE ty_base.
+TYPES: comp TYPE i.                  " level 1
+TYPES: END OF ty_s.                  " level 1
 ```
 
 **Differences from ABAP Cleaner 1.29.2:**
@@ -587,35 +686,41 @@ SELECT: a, b FROM t INTO TABLE @lt.  " commas
   has none.
 * `glued-bracket`: ABAP Cleaner turns `o->m:( 1 )` into `o->m ( 1 )`;
   origami leaves it. abaplint parses neither.
-* `structure-statement`: a chain of one that opens, closes or lies inside
-  a structure declared over several statements, its `BEGIN OF` and `END
-  OF` in separate statements, typically around `INCLUDE TYPE` or `INCLUDE
-  STRUCTURE` (`TYPES: BEGIN OF t.`, `INCLUDE TYPE x.`, `TYPES: END OF
-  t.`). origami removes the colon: a chain of one stands for the same
-  statement without it, and `TYPES BEGIN OF t. INCLUDE TYPE x. TYPES END OF
-  t.` is the regular form, which abaplint reads as the same statements.
-  ABAP Cleaner mostly keeps the colon, but not uniformly: on the corpus it
-  keeps it in 66 statements (45 `END OF`, 20 `TYPES: BEGIN OF`, one
-  component between an `INCLUDE` and the `END OF`) and removes it in 37
-  (36 `DATA: BEGIN OF` in generated `*T00` includes, one `TYPES: BEGIN OF`
-  whose components are `TYPES` statements of their own).
+* `structure-statement`: a macro body that opens or closes a structure.
+  ABAP Cleaner reads the statements of a macro body and counts their `BEGIN
+  OF` and `END OF` into the structure level of the statements after the
+  macro; origami does not read a verbatim region, and the statement that
+  holds the body has balance 0. After `DEFINE m. DATA: BEGIN OF &1.
+  END-OF-DEFINITION.`, ABAP Cleaner keeps the colon of every later chain of
+  one in the file and origami removes it. The key is assigned when ABAP
+  Cleaner kept a colon that origami removed and a macro body in front of
+  the statement holds a `BEGIN OF` or `END OF` outside comments. Expected
+  on the corpus: 0 (its one macro body with "Begin of" has it in a
+  comment). Before condition 6 this key counted 66 statements, which
+  condition 6 now leaves as ABAP Cleaner does (see "Same in both").
 * `macro-body`: ABAP Cleaner rewrites inside macro bodies (`DEFINE …
   END-OF-DEFINITION`); origami never changes a verbatim region (F.5). The
   corpus has one such statement.
 * Same in both: every kind of statement, including `METHODS`, `INTERFACES`,
   `ALIASES`, `EVENTS`, `SET HANDLER`, `CALL METHOD`, `WRITE`, `CLEAR`,
   `PERFORM`, `CHECK`, `SELECT-OPTIONS`, `PARAMETERS`, `RANGES`, `TABLES`,
-  `INCLUDE`, `MESSAGE` and `METHOD`; `BEGIN OF` and `END OF` as single
-  elements only where ABAP Cleaner removes the colon too, which on the
-  corpus are the `DATA: BEGIN OF` of generated `*T00` includes and a
-  `TYPES: BEGIN OF` followed by `TYPES` components (see
-  `structure-statement`); a colon away from the keyword (`CALL METHOD o->m:
-  …`, `x = : 1`, `x := 1`); a colon glued on both sides (`DATA:j`); a
-  chain with an empty element left as written.
+  `INCLUDE`, `MESSAGE` and `METHOD`; chains of one in and around
+  structures declared over several statements (condition 6), which on the
+  corpus are 66 left as written (45 `END OF` and one component at level 1,
+  20 `TYPES: BEGIN OF` in front of an `INCLUDE TYPE`) and 37 rewritten (36
+  `DATA: BEGIN OF` in front of an `INCLUDE STRUCTURE` in generated `*T00`
+  includes, one `TYPES: BEGIN OF` in front of a `TYPES` component, whose
+  comment lines after the colon are a `colon-comment`); a colon away from
+  the keyword (`CALL METHOD o->m: …`, `x = : 1`, `x := 1`); a colon glued
+  on both sides (`DATA:j`); a chain with an empty element left as written.
 
 ## Verification
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
+
+The numbers below, and the assignment of `structure-statement`, predate
+condition 6 of ABAP-FIX-003; they will be regenerated with its
+implementation.
 
 **At run time.** The checker verifies F.1 to F.6 on every run (W005).
 
