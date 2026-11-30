@@ -19,6 +19,7 @@ fault-injection = []
 origami_syntax.workspace = true
 origami_abap.workspace = true
 origami_cds.workspace = true
+origami_fix.workspace = true
 serde.workspace = true
 similar.workspace = true
 

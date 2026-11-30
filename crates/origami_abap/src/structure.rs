@@ -22,8 +22,9 @@ pub struct Statement {
 }
 
 /// False when the statement's first word is used as a name: followed by a
-/// glued `(`, `[` or selector, or by an assignment operator.
-fn keyword_position(
+/// glued `(`, `[` or selector, or by an assignment operator. Public for the
+/// rewrite rules ("Keyword position" in docs/REWRITES.md).
+pub fn keyword_position(
     text: &str,
     tokens: &[origami_syntax::Token],
     start: usize,

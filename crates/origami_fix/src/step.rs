@@ -1,0 +1,80 @@
+//! The input of one pipeline step.
+
+use origami_abap::structure;
+use origami_syntax::{
+    Diagnostic, SourceText, Token, TokenIndex, TokenStream, Trivia, TriviaPosition,
+};
+use std::ops::Range;
+
+/// The tokens, comments and statements of one ABAP source at one step of
+/// the pipeline. Each step is lexed from text, so a rule sees exactly what
+/// the next rule and the formatter see.
+#[derive(Debug, Clone)]
+pub struct Step {
+    /// Normalized source text (LF line breaks, no BOM).
+    pub text: String,
+    pub stream: TokenStream,
+    /// Token ranges of the statements, each up to and including its period
+    /// (the structural pass, `origami_abap::structure`).
+    pub statements: Vec<Range<usize>>,
+    /// Indices into `stream.trivia` of the comments. Their anchors ascend,
+    /// which those of all trivia do not (whitespace before an end-of-line
+    /// comment leads the next token).
+    comments: Vec<usize>,
+}
+
+impl Step {
+    /// Lexes `text` and runs the structural pass; an error there is E001 to
+    /// E004.
+    pub fn new(text: String) -> Result<Step, Diagnostic> {
+        let stream = origami_abap::lex(&SourceText::from_normalized(text.as_str()))?;
+        let statements = structure::check(&text, &stream)?
+            .into_iter()
+            .map(|s| s.tokens)
+            .collect();
+        let comments = (0..stream.trivia.len())
+            .filter(|&k| stream.trivia[k].is_comment())
+            .collect();
+        Ok(Step {
+            text,
+            stream,
+            statements,
+            comments,
+        })
+    }
+
+    pub fn tokens(&self) -> &[Token] {
+        &self.stream.tokens
+    }
+
+    pub fn token(&self, i: TokenIndex) -> &Token {
+        &self.stream.tokens[i.0 as usize]
+    }
+
+    pub fn token_text(&self, i: TokenIndex) -> &str {
+        self.token(i).text(&self.text)
+    }
+
+    /// The statement that contains token `i`.
+    pub fn statement_of(&self, i: TokenIndex) -> Option<usize> {
+        let i = i.0 as usize;
+        let k = self.statements.partition_point(|s| s.end <= i);
+        self.statements.get(k).filter(|s| s.contains(&i)).map(|_| k)
+    }
+
+    /// The comments attached to token `i` in `position`, in source order.
+    /// `i` may be the end-of-file anchor.
+    pub fn comments(
+        &self,
+        i: TokenIndex,
+        position: TriviaPosition,
+    ) -> impl Iterator<Item = &Trivia> + '_ {
+        let trivia = &self.stream.trivia;
+        let from = self.comments.partition_point(|&k| trivia[k].anchor < i);
+        self.comments[from..]
+            .iter()
+            .map(move |&k| &trivia[k])
+            .take_while(move |c| c.anchor == i)
+            .filter(move |c| c.position == position)
+    }
+}
