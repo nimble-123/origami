@@ -4,7 +4,7 @@ CLASS lcl_grid DEFINITION.
   PUBLIC SECTION.
     EVENTS changed EXPORTING VALUE(!ev_p) TYPE i.
 
-    CLASS-EVENTS cleared EXPORTING value(!ev_q) TYPE i.
+    CLASS-EVENTS cleared EXPORTING VALUE(!ev_q) TYPE i.
 
     " the included forms
     METHODS m
@@ -23,7 +23,7 @@ CLASS lcl_grid DEFINITION.
                CHANGING  cv_d TYPE i.
 
     CLASS-METHODS m2
-      IMPORTING iv_a ##NEEDED type i.
+      IMPORTING iv_a ##NEEDED TYPE i.
 
     CLASS-METHODS get_instance
       IMPORTING io_parent      TYPE REF TO lcl_grid OPTIONAL
