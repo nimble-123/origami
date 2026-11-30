@@ -19,3 +19,9 @@ class-events e exporting value(p) type i.
 insert into t values @row.
 update t from table @it indicators set structure s.
 select a from t except select a from u into table @data(r).
+modify entity privileged zi_t update fields ( a ) with upd failed f.
+modify entities forwarding privileged operations op_tab failed failed.
+read entities in local mode operations op_tab result result.
+modify entity zi_t execute a from k request request result r.
+modify augmenting entity zi_t update from a relating to b by c.
+get permissions forwarding privileged entity zi_t from k result r.
