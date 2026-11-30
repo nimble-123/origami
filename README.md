@@ -106,6 +106,11 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-001 | comparison operators as symbols: `EQ` becomes `=`, `NE` becomes `<>`, `GE` becomes `>=` |
 | ABAP-FIX-002 | `NOT a IS INITIAL` becomes `a IS NOT INITIAL` |
 | ABAP-FIX-003 | `DATA: a TYPE i.` becomes `DATA a TYPE i.` (a chain of one element) |
+| ABAP-FIX-004 | `MOVE a TO b.` becomes `b = a.` |
+| ABAP-FIX-005 | `ADD 1 TO x.` becomes `x += 1.` with `abap_release` 7.54 or later, `x = x + 1.` below it (also `SUBTRACT`, `MULTIPLY`, `DIVIDE`) |
+| ABAP-FIX-007 | `IF ( a = b ).` becomes `IF a = b.` (brackets around the whole condition) |
+| ABAP-FIX-008 | `m( EXPORTING a = 1 ).` becomes `m( a = 1 ).` |
+| ABAP-FIX-009 | `METHODS m IMPORTING !iv_a TYPE i.` becomes `METHODS m IMPORTING iv_a TYPE i.` (names with an underscore) |
 
 ```toml
 # origami.toml

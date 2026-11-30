@@ -236,7 +236,7 @@ Run on its own output, `origami fix` changes nothing. Files that are not ABAP
 
 ```toml
 [fix]
-rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009"]
 abap_release = "7.54"
 ```
 
@@ -245,13 +245,19 @@ abap_release = "7.54"
 | [ABAP-FIX-001](REWRITES.md#abap-fix-001-comparison-operators-as-symbols) | comparison operators as symbols (`EQ` `NE` `LT` `GT` `LE` `GE` and the obsolete `><` `=<` `=>`) | `IF a EQ b.` becomes `IF a = b.` |
 | [ABAP-FIX-002](REWRITES.md#abap-fix-002-is-not-instead-of-not--is) | `IS NOT` instead of `NOT … IS` | `IF NOT a IS INITIAL.` becomes `IF a IS NOT INITIAL.` |
 | [ABAP-FIX-003](REWRITES.md#abap-fix-003-chain-of-one-without-the-colon) | chain of one element without the colon | `DATA: a TYPE i.` becomes `DATA a TYPE i.` |
+| [ABAP-FIX-004](REWRITES.md#abap-fix-004-assignment-instead-of-move--to) | assignment instead of `MOVE … TO` | `MOVE a TO b.` becomes `b = a.` |
+| [ABAP-FIX-005](REWRITES.md#abap-fix-005-calculation-assignment-instead-of-add-subtract-multiply-divide) | calculation assignment instead of `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`; from `abap_release` 7.54, below it or without it the long form | `ADD 1 TO x.` becomes `x += 1.` (long form `x = x + 1.`) |
+| [ABAP-FIX-007](REWRITES.md#abap-fix-007-no-brackets-around-a-whole-logical-expression) | no brackets around a whole logical expression | `IF ( a = b ).` becomes `IF a = b.` |
+| [ABAP-FIX-008](REWRITES.md#abap-fix-008-no-exporting-in-a-call-that-only-passes-inputs) | no `EXPORTING` in a call that only passes inputs | `m( EXPORTING a = 1 ).` becomes `m( a = 1 ).` |
+| [ABAP-FIX-009](REWRITES.md#abap-fix-009-no--before-parameter-names-that-cannot-be-abap-words) | no `!` before parameter names with an underscore, which cannot be ABAP words | `METHODS m IMPORTING !iv_a TYPE i.` becomes `METHODS m IMPORTING iv_a TYPE i.` |
 
 * `rules` is a list of rule IDs; the first version has no per-rule options.
   The order in the list does not matter, and an ID listed twice runs once.
 * An ID that is not in the table is E020 and ends the run before any file is
   touched (exit 3):
-  ``Unknown rule `ABAP-FIX-009` in `fix.rules`; known rules: ABAP-FIX-001,
-  ABAP-FIX-002, ABAP-FIX-003``. So is a `rules` value that is not a list of
+  ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
+  ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-007,
+  ABAP-FIX-008, ABAP-FIX-009``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
 * `abap_release` is the ABAP release the code must compile against:
@@ -261,7 +267,7 @@ abap_release = "7.54"
   such as "7.54" or "754", got `7.5` ``), and so is a value that is not a
   string. A rule with a minimum release runs only when `abap_release` is
   set and at least that release; the rules in the table have none, so they
-  run without it. A listed rule that does not run for this reason is
+  run without it (ABAP-FIX-005 writes the long form then). A listed rule that does not run for this reason is
   **W102**, once per configuration file and rule (`` `ABAP-FIX-0NN` in
   `fix.rules` does not run: it needs `abap_release` 7.54 or later, and
   `abap_release` is not set ``): a warning, exit 0 (5 with `--strict`); the

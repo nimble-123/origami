@@ -40,7 +40,7 @@ const FIX_AFTER_HELP: &str = "\
 Every rule is off until its ID is listed in origami.toml:
 
   [fix]
-  rules = [\"ABAP-FIX-001\", \"ABAP-FIX-002\", \"ABAP-FIX-003\"]
+  rules = [\"ABAP-FIX-001\"]    # the rule IDs: docs/REWRITES.md
 
 Without a list, `origami fix` only formats. A rewrite that fails its check is
 dropped and reported as W005. The options are those of `origami`, except
