@@ -49,3 +49,24 @@ ENDCLASS.
 FORM do_it.
   DATA: lv_in_form TYPE i.
 ENDFORM.
+
+" a structure over several statements: only the first and the last chain of one are rewritten
+TYPES: BEGIN OF ty_header.
+TYPES:   id   TYPE i.
+TYPES:   name TYPE string.
+TYPES: END OF ty_header.
+TYPES: ty_headers TYPE STANDARD TABLE OF ty_header WITH EMPTY KEY.
+
+" an include inside: TYPES: BEGIN OF and TYPES: END OF stay, DATA: BEGIN OF does not
+TYPES: BEGIN OF ty_item.
+  INCLUDE TYPE ty_header.
+TYPES: qty TYPE i.
+TYPES: END OF ty_item.
+
+DATA: BEGIN OF gs_status.  "state vector
+  INCLUDE STRUCTURE vimstatus.
+DATA: END OF gs_status.
+
+" a structure in one chain keeps the level at 0
+DATA: BEGIN OF gs_pair, a TYPE i, b TYPE i, END OF gs_pair.
+DATA: gv_after TYPE i.

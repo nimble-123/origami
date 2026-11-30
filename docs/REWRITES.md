@@ -718,10 +718,6 @@ TYPES: END OF ty_s.                  " level 1
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
 
-The numbers below, and the assignment of `structure-statement`, predate
-condition 6 of ABAP-FIX-003; they will be regenerated with its
-implementation.
-
 **At run time.** The checker verifies F.1 to F.6 on every run (W005).
 
 **In CI: abaplint.** `cargo xtask fix-oracle`, a step of the `corpus` job,
@@ -735,10 +731,10 @@ stress` also runs `fix` with all rules on each mutated ABAP input: no X001
 or X002, and a second run is stable.
 
 On the 1,920 ABAP files: 863 rewrites by ABAP-FIX-001, 208 by ABAP-FIX-002,
-3,026 by ABAP-FIX-003 (4,097 with all three together); abaplint compared 705
-files with 1,554 rewritten outputs and skipped one, a Web Dynpro view it
+2,960 by ABAP-FIX-003 (4,031 with all three together); abaplint compared 703
+files with 1,550 rewritten outputs and skipped one, a Web Dynpro view it
 does not read. No problem. The stress test (20,000 inputs, seed 1)
-rewrote 3,935 mutated inputs without a failure or W005.
+rewrote 3,909 mutated inputs without a failure or W005.
 
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
@@ -756,16 +752,16 @@ input and both outputs).
 |---|---:|---:|---:|---:|---|---:|
 | ABAP-FIX-001 | 92 | 92 | 1,887 | 5 | `bool-eq` 3, `macro-body` 2 | 0 |
 | ABAP-FIX-002 | 84 | 84 | 1,889 | 2 | `reserved-name` 1, `macro-body` 1 | 0 |
-| ABAP-FIX-003 | 672 | 674 | 1,848 | 79 | `structure-statement` 66, `colon-comment` 12, `macro-body` 1 | 0 |
+| ABAP-FIX-003 | 672 | 672 | 1,881 | 13 | `colon-comment` 12, `macro-body` 1 | 0 |
 
 The other keys count 0; `not-case` and `realign` are letter case and
 layout, which the comparison does not see. A key is assigned only when its
 condition holds in the statement: `macro-body` when the statement is the
 body between `DEFINE` and `END-OF-DEFINITION`, `reserved-name` when a
 reserved word stands as an operand in front of the first `NOT` that only
-ABAP Cleaner moved, `structure-statement` when the statement opens, closes
-or lies inside a structure whose `BEGIN OF` and `END OF` are in different
-declarations.
+ABAP Cleaner moved, `structure-statement` when ABAP Cleaner kept a colon
+that origami removed and a macro body in front of the statement holds a
+`BEGIN OF` or `END OF` outside comments (none on the corpus).
 
 ABAP Cleaner cannot parse 29 of the files; they are counted, not compared.
 The files are those of `corpus/manifest.toml`; `rules.tsv` counts every
