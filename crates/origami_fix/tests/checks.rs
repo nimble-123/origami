@@ -382,6 +382,16 @@ fn fix_002_examples_pass() {
             "lv = COND #( WHEN NOT a IS REQUESTED THEN 1 ).\n",
             "lv = COND #( WHEN a IS NOT REQUESTED THEN 1 ).\n",
         ),
+        // After a colon that is the first token of the region.
+        ("CHECK: NOT a IS INITIAL.\n", "CHECK: a IS NOT INITIAL.\n"),
+        (
+            "ASSERT: NOT <fs> IS ASSIGNED.\n",
+            "ASSERT: <fs> IS NOT ASSIGNED.\n",
+        ),
+        (
+            "IF: NOT a IS BOUND.\nENDIF.\n",
+            "IF: a IS NOT BOUND.\nENDIF.\n",
+        ),
     ];
     for (src, expected) in cases {
         accepted(&run(R2, src, not_is(0)), expected);
@@ -421,8 +431,10 @@ fn fix_002_rejects_what_the_specification_does_not_rewrite() {
         // scope.
         "DATA(x) = NOT a IS INITIAL.\n",
         "CASE x.\n  WHEN NOT a IS INITIAL.\nENDCASE.\n",
-        // After the colon of a chain: no first token of the region.
-        "CHECK: NOT a IS INITIAL.\n",
+        // After a comma of a chain, or after a colon that is not the
+        // region's first token.
+        "CHECK: a IS INITIAL, NOT b IS INITIAL.\n",
+        "CHECK a AND: NOT b IS INITIAL.\n",
     ];
     for src in cases {
         rejected(&run(R2, src, not_is(0)), R2);

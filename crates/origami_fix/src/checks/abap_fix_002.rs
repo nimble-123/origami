@@ -41,7 +41,8 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     let p = n - 1;
     let logical = region.start == n
         || free(step, p, &["AND", "OR", "EQUIV", "NOT"])
-        || (kind(step, p) == LPAREN && !st.nested(p) && region.contains(p));
+        || (kind(step, p) == LPAREN && !st.nested(p) && region.contains(p))
+        || (kind(step, p) == COLON && region.start == p);
     if !logical {
         return Err(fail(format!(
             "Pattern 2: `NOT` follows `{}`, so it is no logical `NOT`",
