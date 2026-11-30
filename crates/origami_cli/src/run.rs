@@ -5,8 +5,8 @@ use crate::config::{self, ConfigIssue, FileConfig, Resolver};
 use crate::report::{self, FileReport, Run};
 use origami_core::detect::LanguageHint;
 use origami_core::{
-    Code, Edition, Explained, FormatResult, Language, Options, Reported, ReportedRange, Severity,
-    Status,
+    Code, Edition, Explained, FixRule, Fixed, FormatResult, Language, Options, Reported,
+    ReportedRange, Severity, Status,
 };
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -61,6 +61,12 @@ pub fn run(args: &Args) -> i32 {
     {
         return usage_error(args, &format!("Unknown --language `{l}`"));
     }
+    if args.fix && !args.lines.is_empty() {
+        return usage_error(args, "`origami fix` does not support --lines");
+    }
+    if args.fix && args.changed.is_some() {
+        return usage_error(args, "`origami fix` does not support --changed");
+    }
     if let Err(message) = config::check_flags(args) {
         return config_error(
             args,
@@ -111,7 +117,13 @@ fn run_error(path: &str, code: Code, msg: &str) -> FileReport {
 
 /// E021 for a command line that clap rejected, in a format other than human.
 pub fn report_usage_error(format: DiagFormat, msg: &str) {
-    write_diagnostics(format, 200, false, &[run_error("<args>", Code::E021, msg)]);
+    write_diagnostics(
+        format,
+        200,
+        false,
+        false,
+        &[run_error("<args>", Code::E021, msg)],
+    );
 }
 
 /// A panic outside the core: X002 in the requested format, exit 70.
@@ -131,7 +143,7 @@ fn version(args: &Args) -> i32 {
     let (required, satisfies) = match &args.config {
         Some(p) => match std::fs::read_to_string(p)
             .map_err(|e| e.to_string())
-            .and_then(|t| config::parse(&t, p).map_err(|i| i.message))
+            .and_then(|t| config::parse(&t, p, args.fix).map_err(|i| i.message))
         {
             Ok(c) => {
                 let s = c.required_version.as_deref().map(config::satisfies);
@@ -182,6 +194,15 @@ impl<'a> Configs<'a> {
 
     /// Options for files in `dir`, plus the config file used.
     pub(crate) fn for_dir(&self, dir: &Path) -> Result<(Options, Option<PathBuf>), ConfigIssue> {
+        self.resolve(dir).map(|(o, _, p)| (o, p))
+    }
+
+    /// Like `for_dir`, with the fix rules of the config (empty unless the
+    /// run is `origami fix`).
+    pub(crate) fn resolve(
+        &self,
+        dir: &Path,
+    ) -> Result<(Options, Vec<FixRule>, Option<PathBuf>), ConfigIssue> {
         let path = if self.args.no_config {
             None
         } else if let Some(p) = &self.args.config {
@@ -199,7 +220,7 @@ impl<'a> Configs<'a> {
                 at: None,
                 source: None,
             })?;
-            return Ok((o, None));
+            return Ok((o, Vec::new(), None));
         };
         let mut cache = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = cache.entry(path.clone()).or_insert_with(|| {
@@ -210,11 +231,11 @@ impl<'a> Configs<'a> {
                 at: None,
                 source: None,
             })?;
-            let file = config::parse(&text, &path)?;
+            let file = config::parse(&text, &path, self.args.fix)?;
             let opts = config::options(&file, self.args, &path)?;
             Ok((opts, file))
         });
-        entry.clone().map(|(o, _)| (o, Some(path)))
+        entry.clone().map(|(o, f)| (o, f.rules(), Some(path)))
     }
 
     /// W101 reports for unknown keys, one per config file.
@@ -276,6 +297,51 @@ pub(crate) fn format_source(
     let mut r = crate::panic::in_core(|| origami_core::format_lines(input, hint, opts, lines));
     complete(input, &mut r.diagnostics);
     r
+}
+
+/// `fix` of the core, with the diagnostics completed for users.
+fn fix_source(input: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Fixed {
+    let mut f = crate::panic::in_core(|| origami_core::fix(input, hint, opts, rules));
+    complete(input, &mut f.result.diagnostics);
+    f
+}
+
+/// `fix` for one source and, with `--review`, its view. The explanation of
+/// the introduced line breaks is that of the plain run, so it holds only
+/// while no rewrite changed the source; in a file with rewrites the view
+/// has the notes of the rewrites alone.
+fn fix_with_view(
+    args: &Args,
+    path: &str,
+    input: &[u8],
+    hint: &LanguageHint,
+    (opts, rules): (&Options, &[FixRule]),
+    color: bool,
+) -> (FormatResult, Option<String>) {
+    let fixed = fix_source(input, hint, opts, rules);
+    if !args.review {
+        return (fixed.result, None);
+    }
+    let mut e = if fixed.rewrites.is_empty() {
+        explain_source(input, hint, opts, &[])
+    } else {
+        let text = |bytes: &[u8]| {
+            let text = String::from_utf8_lossy(bytes);
+            text.strip_prefix('\u{feff}')
+                .unwrap_or(&text)
+                .replace("\r\n", "\n")
+        };
+        Explained {
+            result: fixed.result.clone(),
+            notes: Vec::new(),
+            input_text: text(input),
+            output_text: fixed.result.output.as_deref().map(text).unwrap_or_default(),
+        }
+    };
+    // W005 is only in the result of `fix`.
+    e.result = fixed.result;
+    let view = report::review::render(path, input, &e, &fixed.rewrites, color);
+    (e.result, Some(view))
 }
 
 /// `explain` of the core, with the diagnostics completed for users.
@@ -354,7 +420,7 @@ fn stdin_mode(args: &Args) -> i32 {
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     let configs = Configs::new(args);
-    let (opts, _) = match configs.for_dir(&dir) {
+    let (opts, rules, _) = match configs.resolve(&dir) {
         Ok(o) => o,
         Err(issue) => return config_error(args, issue),
     };
@@ -362,11 +428,14 @@ fn stdin_mode(args: &Args) -> i32 {
         Some(n) => LanguageHint::StdinPath(n.clone()),
         None => LanguageHint::None,
     });
-    let (r, view) = if args.review {
+    let color = report::color_enabled(report::Stream::Stdout);
+    let (r, view) = if args.fix {
+        let path = name.as_deref().unwrap_or("<stdin>");
+        fix_with_view(args, path, &input, &hint, (&opts, &rules), color)
+    } else if args.review {
         let e = explain_source(&input, &hint, &opts, &ranges);
         let path = name.as_deref().unwrap_or("<stdin>");
-        let color = report::color_enabled(report::Stream::Stdout);
-        let view = report::review::render(path, &input, &e, color);
+        let view = report::review::render(path, &input, &e, &[], color);
         (e.result, Some(view))
     } else {
         (format_source(&input, &hint, &opts, &ranges), None)
@@ -450,9 +519,9 @@ fn path_mode(args: &Args) -> i32 {
     dirs.dedup();
     let mut opts_by_dir = HashMap::new();
     for d in dirs {
-        match configs.for_dir(&d) {
-            Ok((o, _)) => {
-                opts_by_dir.insert(d, o);
+        match configs.resolve(&d) {
+            Ok((o, rules, _)) => {
+                opts_by_dir.insert(d, (o, rules));
             }
             Err(issue) => return config_error(args, issue),
         }
@@ -475,13 +544,17 @@ fn path_mode(args: &Args) -> i32 {
             Ok(b) => b,
             Err(e) => return (fail(Code::E030, format!("Cannot read file: {e}")), None),
         };
-        let opts = &opts_by_dir[&dir_of(path)];
+        let (opts, rules) = &opts_by_dir[&dir_of(path)];
         let ranges = ranges_of[path].as_deref().unwrap_or(&[]);
         let hint = LanguageHint::Path(display.clone());
         let mut diff = None;
-        let r = if args.review {
+        let r = if args.fix {
+            let (r, view) = fix_with_view(args, &display, &input, &hint, (opts, rules), color);
+            diff = view.filter(|v| !v.is_empty());
+            r
+        } else if args.review {
             let e = explain_source(&input, &hint, opts, ranges);
-            let view = report::review::render(&display, &input, &e, color);
+            let view = report::review::render(&display, &input, &e, &[], color);
             diff = Some(view).filter(|v| !v.is_empty());
             e.result
         } else {
@@ -539,6 +612,7 @@ fn print_diagnostics(args: &Args, files: &[FileReport]) {
         args.diag_format(),
         args.max_diagnostics,
         args.check_mode(),
+        args.fix,
         files,
     );
 }
@@ -547,12 +621,14 @@ fn write_diagnostics(
     format: DiagFormat,
     max_diagnostics: usize,
     check: bool,
+    fix: bool,
     files: &[FileReport],
 ) {
     let run = Run {
         files,
         max_diagnostics,
         check,
+        fix,
     };
     let mut err = std::io::stderr().lock();
     let _ = match format {

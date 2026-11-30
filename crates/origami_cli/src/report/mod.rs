@@ -27,6 +27,8 @@ pub struct Run<'a> {
     pub files: &'a [FileReport],
     pub max_diagnostics: usize,
     pub check: bool,
+    /// The run is `origami fix`: hints name that command.
+    pub fix: bool,
 }
 
 impl Run<'_> {

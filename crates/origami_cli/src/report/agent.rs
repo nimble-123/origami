@@ -31,6 +31,9 @@ fn hint(code: Code) -> &'static str {
         Code::W001 => "The unit was kept as written; no action needed.",
         Code::W002 => "Kept as written (255-character limit); no action needed.",
         Code::W004 => "Kept as written (nesting-depth or size limit); no action needed.",
+        Code::W005 => {
+            "A rewrite failed its check, so the statement was kept as written; nothing to do except report it."
+        }
         Code::W101 => "Remove or fix the key in origami.toml.",
         Code::X001 | Code::X002 => {
             "Internal error; the file was not changed. Report it with the file."
@@ -141,11 +144,67 @@ pub fn write(run: &Run, out: &mut dyn Write) -> std::io::Result<()> {
         let more = if changed.len() > 10 { " …" } else { "" };
         // A name with control characters is shown escaped, not runnable.
         format!(
-            "NEXT: run `origami {}{more}` to apply the formatting.",
-            super::escape_controls(&shown.join(" "))
+            "NEXT: run `origami {}{}{more}` to apply the {}.",
+            if run.fix { "fix " } else { "" },
+            super::escape_controls(&shown.join(" ")),
+            if run.fix {
+                "rewrites and the formatting"
+            } else {
+                "formatting"
+            }
         )
     } else {
         "NEXT: nothing to do.".to_string()
     };
     writeln!(out, "{next}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn render(fix: bool, diagnostics: Vec<Reported>) -> String {
+        let files = [FileReport {
+            path: "z.prog.abap".into(),
+            language: None,
+            changed: true,
+            status: Status::Formatted,
+            diagnostics,
+            source: None,
+        }];
+        let run = Run {
+            files: &files,
+            max_diagnostics: 200,
+            check: true,
+            fix,
+        };
+        let mut out = Vec::new();
+        write(&run, &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn w005_has_a_hint_and_the_next_step_names_the_command() {
+        let w005 = Reported::at_start(Code::W005, "ABAP-FIX-001 failed F.3; kept as written");
+        let text = render(true, vec![w005]);
+        assert!(
+            text.contains(
+                "WARN z.prog.abap:1:1 W005 ABAP-FIX-001 failed F.3; kept as written. \
+                 A rewrite failed its check, so the statement was kept as written; \
+                 nothing to do except report it.\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "NEXT: run `origami fix z.prog.abap` to apply the rewrites and the formatting."
+            ),
+            "{text}"
+        );
+        let text = render(false, Vec::new());
+        assert!(
+            text.contains("NEXT: run `origami z.prog.abap` to apply the formatting."),
+            "{text}"
+        );
+    }
 }

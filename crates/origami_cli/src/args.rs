@@ -1,6 +1,7 @@
 //! Command-line arguments (see `docs/CLI.md`).
 
 use clap::{Parser, ValueEnum};
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -134,9 +135,37 @@ pub struct Args {
     /// With --version: print JSON.
     #[arg(long, requires = "version")]
     pub json: bool,
+
+    /// Set by `origami fix`, never by a flag (see [`Args::from_argv`]).
+    #[arg(skip)]
+    pub fix: bool,
 }
 
 impl Args {
+    /// Parses the command line of this process.
+    pub fn try_parse_cli() -> Result<Args, clap::Error> {
+        Args::from_argv(std::env::args_os())
+    }
+
+    /// Parses a command line. `fix` as the first argument is the hidden
+    /// subcommand `origami fix`: the rest is read like the plain command's
+    /// arguments, so the two share every option. Anywhere else, and after
+    /// `--`, `fix` is a path as before; a directory named `fix` is written
+    /// `./fix`.
+    pub fn from_argv<I>(argv: I) -> Result<Args, clap::Error>
+    where
+        I: IntoIterator<Item = OsString>,
+    {
+        let mut argv: Vec<OsString> = argv.into_iter().collect();
+        let fix = argv.get(1).is_some_and(|a| a == "fix");
+        if fix {
+            argv.remove(1);
+        }
+        let mut args = Args::try_parse_from(argv)?;
+        args.fix = fix;
+        Ok(args)
+    }
+
     /// The diagnostics format: as given, else agent output for AI agents,
     /// else human output.
     pub fn diag_format(&self) -> DiagFormat {
@@ -156,5 +185,47 @@ impl Args {
 
     pub fn stdin_mode(&self) -> bool {
         self.stdin || self.stdin_filepath.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Args;
+    use std::path::PathBuf;
+
+    fn parse(argv: &[&str]) -> Args {
+        Args::from_argv(argv.iter().map(Into::into)).unwrap()
+    }
+
+    #[test]
+    fn fix_as_the_first_argument_is_the_subcommand() {
+        let a = parse(&["origami", "fix"]);
+        assert!(a.fix && a.paths.is_empty());
+        let a = parse(&["origami", "fix", "--check", "--line-width", "100", "src"]);
+        assert!(a.fix && a.check && a.line_width == Some(100));
+        assert_eq!(a.paths, [PathBuf::from("src")]);
+    }
+
+    #[test]
+    fn fix_anywhere_else_is_a_path() {
+        for (argv, paths) in [
+            (&["origami", "./fix"][..], &["./fix"][..]),
+            (&["origami", "--check", "fix"], &["fix"]),
+            (&["origami", "--", "fix"], &["fix"]),
+            (&["origami", "src", "fix"], &["src", "fix"]),
+            (&["origami", "fix/a.abap"], &["fix/a.abap"]),
+            (&["origami", "fixes"], &["fixes"]),
+        ] {
+            let a = parse(argv);
+            assert!(!a.fix, "{argv:?}");
+            assert_eq!(a.paths, paths.iter().map(PathBuf::from).collect::<Vec<_>>());
+        }
+        assert!(!parse(&["origami"]).fix);
+    }
+
+    #[test]
+    fn the_subcommand_takes_the_options_of_the_plain_command() {
+        assert!(Args::from_argv(["origami", "fix", "--bogus"].map(Into::into)).is_err());
+        assert!(parse(&["origami", "fix", "--version"]).version);
     }
 }
