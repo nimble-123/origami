@@ -52,7 +52,7 @@ a directory named `fix`, write `origami ./fix`.";
 #[derive(Debug, Default, Parser)]
 #[command(
     name = "origami",
-    about = "Layout-only formatter for ABAP and the CDS family (DDLS, DDLX, DCL, BDEF, SRVD)",
+    about = "Formatter for ABAP and the CDS family (DDLS, DDLX, DCL, BDEF, SRVD): layout only by default, verified rewrites on request",
     after_help = PLAIN_AFTER_HELP,
     disable_version_flag = true
 )]

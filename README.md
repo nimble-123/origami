@@ -8,7 +8,7 @@
 </h1>
 
 **A long line of ABAP, folded into shape.**<br>
-A formatter for ABAP and CDS that changes layout and nothing else, checks its own output token by token, and tells you why it broke each line.
+A formatter for ABAP and CDS that changes nothing you didn't ask for: layout only by default, verified rewrites on request. It checks its own output token by token and tells you why it broke each line.
 
 [![Release](https://img.shields.io/github/v/release/nimble-123/origami?color=34548A&include_prereleases)](https://github.com/nimble-123/origami/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/nimble-123/origami/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/nimble-123/origami/actions/workflows/ci.yml)
@@ -34,7 +34,7 @@ A formatter for ABAP and CDS that changes layout and nothing else, checks its ow
 
 ## Why origami
 
-- **Layout only.** Whitespace, line breaks, indentation and letter case in ABAP: keywords in upper case, identifiers without a lower-case letter in lower case, and aligned assignments, test methods, aliases, ABAP Doc, `COND` branches and `SELECT` lists, as ABAP Cleaner does. The formatter never renames, reorders or rewrites a statement, so a formatted diff is easy to review. Rewriting code is a separate, opt-in command: [`origami fix`](#origami-fix-experimental).
+- **Layout only by default.** Whitespace, line breaks, indentation and letter case in ABAP: keywords in upper case, identifiers without a lower-case letter in lower case, and aligned assignments, test methods, aliases, ABAP Doc, `COND` branches and `SELECT` lists, as ABAP Cleaner does. The formatter never renames, reorders or rewrites a statement, so a formatted diff is easy to review. Rewriting code is a separate, opt-in command: [`origami fix`](#origami-fix-experimental).
 - **Checked, every time.** After formatting, origami lexes its own output and compares every token and comment with your file. If anything but layout differs, that statement is left as written. A file with a structural error is never touched, and very deep nesting (over 100 levels) or a file over 8 MB is left as written too (W004), so time and memory stay bounded.
 - **Explained.** `origami --review` shows the changes before anything is written, with a note on every line break origami adds: which rule, and at which column the line would have ended.
 - **Fast.** A median file takes 0.08 ms in process and 2.2 ms as a new process, start-up included; 99 % of files take under 5 ms. The whole 2,100-file test corpus takes 0.2 s. Fast enough for format-on-save, pre-commit hooks and agents ([benchmark](docs/benchmark.md)).

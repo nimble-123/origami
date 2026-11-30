@@ -442,7 +442,7 @@ fn handle(msg: &Value, cancel: &AtomicBool) -> Option<Value> {
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "origami", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Layout-only formatter for ABAP and the CDS family. Use `format` for source text and `format_files` for files in the workspace. Formatting never changes tokens: it re-lexes its own output and refuses to write if anything but layout changed. The experimental tools `fix` and `fix_files` additionally apply opt-in rewrite rules that change code, not only layout; `format` and `format_files` never change anything but layout."
+                    "instructions": "Formatter for ABAP and the CDS family: layout only by default, verified rewrites on request. Use `format` for source text and `format_files` for files in the workspace. Formatting never changes tokens: it re-lexes its own output and refuses to write if anything but layout changed. The experimental tools `fix` and `fix_files` additionally apply opt-in rewrite rules that change code, not only layout; `format` and `format_files` never change anything but layout."
                 }),
             )
         }

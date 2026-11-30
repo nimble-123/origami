@@ -57,7 +57,7 @@ Peak memory of a whole-corpus run with 10 threads: 66 MB.
 
 ## ABAP Cleaner
 
-ABAP Cleaner 1.29.2 with its default profile processes the ABAP files of the corpus in 11172 ms (sum of the per-file times, warm JVM, one thread). It applies about 100 cleanup rules, several of which change code; origami only changes layout, so the numbers compare the time to process the same files, not the same work. How it was run: [benchmark-abap-cleaner.md](benchmark-abap-cleaner.md).
+ABAP Cleaner 1.29.2 with its default profile processes the ABAP files of the corpus in 11172 ms (sum of the per-file times, warm JVM, one thread). It applies about 100 cleanup rules, several of which change code; the origami formatter only changes layout, so the numbers compare the time to process the same files, not the same work. How it was run: [benchmark-abap-cleaner.md](benchmark-abap-cleaner.md).
 
 The comparison with ABAP Cleaner's layout and default profile, cold and warm, for one statement, one method, one file and the whole project (`cargo xtask bench-compare`, all numbers in [benchmark-abap-cleaner.md](benchmark-abap-cleaner.md)):
 
