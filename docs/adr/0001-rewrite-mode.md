@@ -33,8 +33,8 @@ A rewrite rule is admitted only if its correctness can be checked mechanically
 from the tokens, without knowing types, visibility or other objects.
 
 Rules that need such knowledge are not planned: removing unused variables,
-`FINAL` for inline declarations, removing `me->`, omitting `EXPORTING`,
-`READ TABLE` to a table expression, and others of that kind. The reason:
+`FINAL` for inline declarations, removing `me->`, `READ TABLE` to a table
+expression, and others of that kind (see "Classification"). The reason:
 origami has no type system and reads one file at a time, so it could not tell
 when such a rewrite changes behaviour. Whoever needs these rules keeps ABAP
 Cleaner for them.
@@ -99,7 +99,48 @@ compiler.
 - ABAP Cleaner stays necessary for the rules that are not planned. origami
   will not be a complete replacement.
 
+## Classification
+
+The 53 ABAP Cleaner rules of issues #131 to #137, classified on 2026-11-30.
+"Planned" often means a restricted form (for example `CREATE_OBJECT` without
+`EXCEPTIONS` and without a dynamic type); `docs/REWRITES.md` will state the
+limits per rule.
+
+### Planned (38)
+
+| Issue | Rules |
+| --- | --- |
+| #131 | `COMPARISON_OPERATOR`, `NOT_IS`, `MOVE_TO`, `ADD_TO_ETC`, `CALCULATION_ASSIGNMENT`, `CREATE_OBJECT`, `RAISE_TYPE`, `CALL_METHOD`, `DESCRIBE_TABLE`, `EQUALS_SIGN_CHAIN`, `STRING_TEMPLATE`, `VALUE_STATEMENT` |
+| #132 | `CHECK_IN_LOOP`, `CHECK_OUTSIDE_LOOP`, `EXIT_OUTSIDE_LOOP`, `IF_BLOCK_AT_LOOP_END`, `IF_BLOCK_AT_METHOD_END` |
+| #133 | `CHAIN_OF_ONE`, `DECLARATION_CHAIN`, `ESCAPE_CHAR_FOR_PARAMS`, `EMPTY_SECTIONS`, `IMPLICIT_TYPE`, `NEEDLESS_CLEAR`, `CLASS_DEFINITION` |
+| #134 | `EMPTY_COMMAND`, `NEEDLESS_PARENTHESES`, `EXPORTING_KEYWORD`, `RECEIVING_KEYWORD` |
+| #135 | `COMMENT_TYPE`, `END_OF_COMMENT`, `PSEUDO_COMMENT`, `ABAP_DOC_LANG`, `ABAP_DOC_PARAMETERS`, `PRAGMA_POSITION` |
+| #136 | `ASSERT_PARAMETER_ORDER`, `ASSERT_EQUALS_BOOLEAN`, `ASSERT_EQUALS_SUBRC` |
+| #137 | `DDL_ANNO_NESTING` |
+
+`CLASS_DEFINITION` as a rewrite rule is the fixed order of the additions
+(`FINAL`, `FOR TESTING`, `RISK LEVEL`, `DURATION`, …), which ABAP Cleaner
+1.29.2 changes on the corpus; its line breaks are a matter for `format`.
+
+### Not planned: not provable from the tokens (9)
+
+| Rule | Reason |
+| --- | --- |
+| `READ_TABLE` | `sy-subrc` against an exception: the behaviour changes |
+| `UNUSED_VARIABLES`, `FINAL_VARIABLE` | macros, dynamic access, passing to `CHANGING` parameters of other objects |
+| `LOCAL_DECLARATION_ORDER` | moving a declaration changes from where a local name hides an attribute |
+| `SELF_REFERENCE_ME` | needs every attribute, inherited ones included |
+| `ASSERT_CLASS` | replaces `ASSERT` by a project's own class, with different behaviour |
+| `CONDENSE`, `TRANSLATE` | the statements accept flat structures, the functions do not; the type is not visible in the tokens |
+| `UNUSED_PARAMETERS` | a diagnostic without a change, declined above |
+
+### Not planned: scope, not proof (6)
+
+- `TYPO`, `DDL_TYPO`: need a maintained word list and change prose.
+- `DDL_CAMEL_CASE_NAME`, `CAMEL_CASE_NAME`, `CAMEL_CASE_IN_CDS_TEST`: need a
+  maintained list of released SAP names.
+- `CDS_TEST_CLASS_LINES`: concerns generated test classes only.
+
 ## Open
 
-- The classification of each of the 53 rules as planned or not planned.
 - The order of rules after the first three.
