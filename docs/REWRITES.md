@@ -2857,10 +2857,11 @@ The other half of ABAP Cleaner's default, adding `!` to names that are ABAP
 words (`text`, `value`, `out`), and the removal from names without an
 underscore (`!textid`, `!sender`) both need the list of all ABAP words,
 which grows with the releases ("ABAP words are not reserved names", topic
-`ABENABAP_STATEMENTS`, and new language elements bring new ones). ADR 0001
-keeps origami free of such lists. Adding is also harder to place: an
-unescaped parameter name can itself be a word such as `type`, so finding
-the names needs a parser of the signature.
+`ABENABAP_STATEMENTS`, and new language elements bring new ones). This rule
+takes on no such list; the lists of ABAP-FIX-038 and 039 are fixed by a tag of
+ABAP Cleaner, and their output does not depend on the release. Adding is
+also harder to place: an unescaped parameter name can itself be a word such
+as `type`, so finding the names needs a parser of the signature.
 
 **Excluded, and why:**
 
