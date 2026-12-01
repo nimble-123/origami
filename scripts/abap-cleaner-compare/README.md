@@ -20,7 +20,10 @@ and lists every ABAP Cleaner rule next to origami's rules.
   files of the corpus, written by `cargo xtask fix-compare` (see
   [REWRITES.md](../../docs/REWRITES.md#verification)): the counts per rule,
   and every statement in which the outputs differ, with the documented
-  difference it belongs to or "unexplained".
+  difference it belongs to or "unexplained". For CDS-FIX-001 the unit is a
+  scope of the DDLS, DDLX, DCL and SRVD files, and ABAP Cleaner runs twice:
+  with its defaults and with `SortOrder` "keep as is" (the rows
+  `CDS-FIX-001` and `CDS-FIX-001-keep`).
 
 ## Status of each rule
 

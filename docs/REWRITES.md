@@ -6544,16 +6544,15 @@ rule could make such a move without a new engine stage.
 ### CDS sources (E4)
 
 Engine stage **E4** lets `origami fix` rewrite files of the CDS family.
-Today it only formats them (CLI.md, "origami fix": "Files that are not ABAP
-(the CDS family) are only formatted"); with E4, a file of the CDS family
-gets the `CDS-FIX-…` rules listed in `rules` that are specified for its
+Without a CDS rule in `rules` it only formats them (CLI.md, "origami fix");
+with E4, a file of the CDS family gets the `CDS-FIX-…` rules listed in `rules` that are specified for its
 kind, then formatting. Each CDS rule states its file kinds. A rule ships
 only with all three proofs of ADR 0001, and the CI proof needs abaplint to
 parse the file, which its CDS parser does for DDLS and DDLX only; so no
 rule is specified for DCL, SRVD or BDEF (BDEF has no annotations either),
 and those files are only formatted. The IDs follow the layout rules of the CDS family in
-STYLE.md (`CDS-UNIT-001`, `CDS-ANNO-001`): `CDS-FIX-001`. CLI.md changes
-with the implementation.
+STYLE.md (`CDS-UNIT-001`, `CDS-ANNO-001`): `CDS-FIX-001`. CLI.md describes
+the behaviour.
 
 What carries over unchanged from the sections above, with the CDS tokens
 of `crates/origami_cds/src/lexer.rs` in the place of the ABAP ones: a
@@ -6892,7 +6891,8 @@ remove is a group of no statement (`RECLOSING`), and abaplint's block
 structure of the output must pair each `If` of such a group with the `EndIf`
 of the same group; the statements between a re-closed `If` and its removed
 `EndIf` keep their types. `cargo xtask stress` also runs `fix` with all rules
-on each mutated ABAP input: no X001 or X002, and a second run is stable.
+on each mutated ABAP input, and with the CDS rules on each mutated DDLS and
+DDLX input: no X001 or X002, and a second run is stable.
 With engine stage E3 the oracle takes ABAP-FIX-032 and 033 as rules that
 change only comments (`COMMENTS_ONLY`: in their runs the tokens of input and
 output are the same, so abaplint's statement types are compared one to one) and
@@ -6952,6 +6952,26 @@ those; the slowest file,
 these files, 527 need no pass with edits, 1,387 one and 50 two (F.7): no file
 needs a third, so the cap of four passes is not reached.
 
+**CDS-FIX-001 (engine stage E4), 2026-12-01.** The CDS part of
+`cargo xtask fix-oracle` (`xtask/src/fix_oracle_cds.rs`) runs `fix` with the
+rule alone and with all CDS rules (the same, there being one) on the DDLS and
+DDLX files of the corpus: 356 rewrites, 178 scopes in each of 30 files,
+abaplint's `CDSParser` reads input and output of all 30 files (60 outputs),
+and the ordered (introducer, path, value) leaves of abaplint's annotation
+trees are equal; no W005, X001 or X002, and a second run rewrites nothing
+and changes nothing (F.8): 0 problems. `fix-compare` is in the table above
+and in "CDS-FIX-001: ABAP Cleaner side". The stress test (20,000 inputs, seed
+1, now with `fix` on DDLS and DDLX inputs) rewrote 8,192 mutated inputs, 165
+of them more than before the CDS rule, with the same one W005 as before (the
+ABAP one) and 0 failures. Of the 159 DDLS and DDLX files of `corpus/repos`,
+30 need one pass with edits and 129 none (F.7); `origami fix --check` over
+`corpus/repos` with only CDS-FIX-001 gives no W005. Run time (release build,
+on a machine at a load average of about 17, so only the order of magnitude
+counts): `fix --check` over `corpus/repos` with the thirty-two ABAP rules
+takes a median of 1.43 s over five runs and 1.53 s with CDS-FIX-001 added;
+with no rule 0.34 s and with CDS-FIX-001 alone 0.30 s, which is within the
+noise.
+
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
 corresponding rule active and its default options, and `fix` with only the
@@ -6998,6 +7018,8 @@ input and both outputs).
 | ABAP-FIX-032 | 596 | 561 | 1,667 | 2,278 lines | `code-like` 2,210, `text-heuristic` 68 | 0 |
 | ABAP-FIX-033 | 54 | 53 | 1,890 | 2 comments | `far` 2 | 0 |
 | ABAP-FIX-034 | 61 | 58 | 1,886 | 8 pseudo comments | `mid-statement` 3, `several-blanks` 5 | 0 |
+| CDS-FIX-001 (190 CDS files) | 94 | 30 | 96 | 260 scopes | `sort` 257, `file-kind` 2, `array-element` 1 | 0 |
+| CDS-FIX-001, `SortOrder` kept | 31 | 30 | 187 | 2 scopes | `file-kind` 1, `array-element` 1 | 0 |
 
 The other keys count 0; `not-case` and `realign` are letter case and
 layout, which the comparison does not see. A key is assigned only when its
@@ -7651,9 +7673,9 @@ Not verified:
 
 ### CDS-FIX-001: ABAP Cleaner side
 
-CDS-FIX-001 is specified, not yet implemented; it needs engine stage E4
-(section "CDS sources (E4)"). What was run on 2026-12-01, for the
-specification:
+CDS-FIX-001 needs engine stage E4 (section "CDS sources (E4)"). What was
+run on 2026-12-01, for the specification (the counts are the simulation's;
+`fix-compare` has counted again, below, with the same numbers):
 
 * ABAP Cleaner 1.29.2, `DDL_ANNO_NESTING` alone with its default options,
   on the 226 CDS files of the corpus (all in the repositories and paths of
@@ -7668,7 +7690,6 @@ specification:
   ABAP Cleaner changes 304 scopes (162 in DDLS, 140 in DDLX, 2 in SRVD,
   none in DCL); the simulation, on DDLS and DDLX only, changes 178 in 30
   files (55 and 123); on SRVD it would change 1.
-  The counts are simulation numbers; `fix-compare` will count again.
 * abaplint 2.120.112's CDS parser (`CDSParser` of `@abaplint/core`, as
   installed in `tools/abaplint-oracle`) on the DDLS and DDLX files: it
   parses all 71 DDLS inputs and ABAP Cleaner's outputs, and the 30 DDLS and
@@ -7689,13 +7710,19 @@ specification:
   `ABENCDS_ANNOTATIONS_SYNTAX_ARRAY`, `ABENCDS_ANNOTATIONS_SYNTAX_VALUE`,
   `ABENCDS_ANNOTATIONS_SCOPES`.
 
-| Rule | ABAP Cleaner rule | Files it changes (226) | Scopes it changes | Same in origami | Expected differences |
+| Rule | ABAP Cleaner rule | Files it changes (190) | Scopes it changes | Same in origami | Differences |
 |---|---|---:|---:|---:|---|
 | CDS-FIX-001 | `DDL_ANNO_NESTING` | 94 | 304 | 44 | `sort` 257 (133 of them the same annotations in another order), `file-kind` 2, `array-element` 1 |
+| CDS-FIX-001 | `DDL_ANNO_NESTING`, `SortOrder` "keep as is" | 31 | 179 | 177 | `array-element` 1, `file-kind` 1 |
 
-The keys not listed are expected at 0. Every difference is a scope only
-ABAP Cleaner changes or changes further; origami changes no scope that ABAP
-Cleaner leaves.
+Measured by `cargo xtask fix-compare` on the 190 DDLS, DDLX, DCL and SRVD
+files (ABAP Cleaner parses 189 of them; the BDEF files are not compared):
+the same numbers as the simulation's, in both runs, and no unexplained scope.
+The keys not listed count 0. Every difference is a scope only ABAP Cleaner
+changes or changes further; origami changes no scope that ABAP Cleaner
+leaves. With `SortOrder` kept, ABAP Cleaner changes the 178 scopes origami
+changes (177 to the same text, one to the `array-element` text) and one scope
+of an SRVD file.
 
 What the CI proof can be, since abaplint reads no statement types in CDS:
 `cargo xtask fix-oracle` runs `fix` with CDS-FIX-001 on every DDLS and DDLX
@@ -7707,11 +7734,28 @@ keywords. This is a second implementation of the model check, independent
 of origami's reader. abaplint does not parse DCL and SRVD; that is why
 CDS-FIX-001 does not take them. `fix-compare` runs ABAP Cleaner's
 `DDL_ANNO_NESTING` twice: with its defaults, which gives the `sort` counts
-above, and with `SortOrder` "Keep as is (as far as nestings allows)", with
-which the `sort` key should fall to 0 and the remaining differences are
-the others listed above. The 1.29.2 binaries
-handle DDL through the same Java API (`Job.createForSingleCodeDocument`),
-which detects the language from the code.
+above, and with `SortOrder` "Keep as is (as far as nestings allows)"
+(`DDL_ANNO_NESTING+KEEP` of `Compare rule`), with which the `sort` key falls
+to 0 and the remaining differences are the others listed above. The 1.29.2
+binaries handle DDL through the same Java API
+(`Job.createForSingleCodeDocument`), which detects the language from the
+code.
+
+The comparison is by scope (`xtask/src/fix_compare_cds.rs`, with unit tests).
+It reads the scopes of the input and of the three outputs again from the
+tokens, with a reader of its own; neither tool adds or removes a scope, so
+the k-th scope of one text is that of the others. A scope is changed by a
+tool when its tokens, without whitespace and comments, differ from the
+input's. A scope where the two outputs differ gets the first of these keys
+whose condition holds, from the leaves read of both outputs: `file-kind`
+when it lies in an SRVD or DCL file and origami left it; `array-element`
+when the outputs are the same with each array replaced by `[...]` and the
+same in the leaves of the elements; `sort` when they hold the same leaves in
+another order; `comment` when the scope holds a comment. A scope that origami
+changes and ABAP Cleaner leaves is never explained. `blank-line` is layout,
+which the whitespace-free texts do not show. The listing
+`fix-compare-statements.tsv` has the scopes under the rule IDs
+`CDS-FIX-001` and `CDS-FIX-001-keep`, with the line of the scope.
 
 Not verified:
 
@@ -7720,5 +7764,5 @@ Not verified:
   does.
 * Whether annotation names are case-insensitive; the rule does not depend
   on it.
-* ABAP Cleaner's output with `SortOrder` "Keep as is" on the corpus; the
-  expectation above follows from the option's description.
+* ABAP Cleaner's output with `SortOrder` "Keep as is" on other sources than
+  the corpus.

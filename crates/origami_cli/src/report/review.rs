@@ -110,10 +110,6 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "long IF block at the end of a loop replaced by IF ... CONTINUE",
     ),
     (
-        "CDS-FIX-001",
-        "annotations from the third level on written as one structured annotation",
-    ),
-    (
         "ABAP-FIX-031",
         "long IF block at the end of a procedure replaced by IF ... RETURN",
     ),
@@ -123,6 +119,10 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "end-of comment that repeats its opener removed",
     ),
     ("ABAP-FIX-034", "pseudo comment replaced by a pragma"),
+    (
+        "CDS-FIX-001",
+        "annotations of the third level on written as one structured annotation",
+    ),
 ];
 
 /// The note of one rewrite.

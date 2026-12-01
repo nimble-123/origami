@@ -541,6 +541,21 @@ fn f3_the_rules_check_rejects_a_wrong_after() {
 }
 
 #[test]
+fn the_cds_registry_holds_cds_fix_001_for_ddls_and_ddlx_with_its_check() {
+    let ids: Vec<&str> = origami_fix::cds::rule_ids().collect();
+    assert_eq!(ids, ["CDS-FIX-001"]);
+    let r = origami_fix::cds::rule("CDS-FIX-001").unwrap();
+    assert!(r.check.is_some());
+    assert_eq!(
+        r.kinds,
+        [origami_core::Language::Ddls, origami_core::Language::Ddlx]
+    );
+    assert!(origami_fix::cds::rule("CDS-FIX-002").is_none());
+    // The ABAP registry does not hold it.
+    assert!(origami_fix::rule("CDS-FIX-001").is_none());
+}
+
+#[test]
 fn registry_holds_the_specified_rules() {
     let ids: Vec<&str> = origami_fix::rule_ids().collect();
     assert_eq!(

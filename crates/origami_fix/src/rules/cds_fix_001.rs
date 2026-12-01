@@ -368,13 +368,12 @@ impl Writer<'_> {
 fn common<'a>(r: &Reader, paths: impl Iterator<Item = &'a [usize]>) -> usize {
     let paths: Vec<&[usize]> = paths.collect();
     let mut q = 0;
-    'outer: loop {
-        let Some(first) = paths[0].get(q) else { break };
-        for p in &paths[1..] {
-            match p.get(q) {
-                Some(t) if r.text(*t) == r.text(*first) => {}
-                _ => break 'outer,
-            }
+    while let Some(first) = paths[0].get(q) {
+        if !paths[1..]
+            .iter()
+            .all(|p| p.get(q).is_some_and(|t| r.text(*t) == r.text(*first)))
+        {
+            break;
         }
         q += 1;
     }

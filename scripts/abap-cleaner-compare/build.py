@@ -388,9 +388,9 @@ def block(label, text, cls=""):
 def rewrite_anchors():
     """GitHub's anchors of the rule headings in docs/REWRITES.md."""
     anchors = {}
-    for h in re.findall(r"^### (ABAP-FIX-\d+: .*)$", (ROOT / "docs" / "REWRITES.md").read_text(), re.M):
+    for h in re.findall(r"^### ((?:ABAP|CDS)-FIX-\d+: .*)$", (ROOT / "docs" / "REWRITES.md").read_text(), re.M):
         slug = re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-")
-        anchors[h.split(":")[0]] = slug
+        anchors.setdefault(h.split(":")[0], slug)
     return anchors
 
 
@@ -399,7 +399,7 @@ REWRITE_ANCHORS = rewrite_anchors()
 
 def rule_links(ids):
     def link(i):
-        if i.startswith("ABAP-FIX-"):
+        if i.startswith(("ABAP-FIX-", "CDS-FIX-")):
             return f'<a href="{REWRITES}#{REWRITE_ANCHORS[i]}">{i}</a>'
         return f'<a href="{STYLE}#{i.lower()}">{i}</a>'
     return " ".join(link(i) for i in ids)
