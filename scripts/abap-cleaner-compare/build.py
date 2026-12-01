@@ -279,7 +279,7 @@ FIX = {
         "Adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings."),
     "PRAGMA_POSITION": ("unplanned", [],
         "Its default moves only wrongly placed pragmas, which have no effect, so the move gives them one."),
-    "DDL_TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
+    "DDL_TYPO": ("unplanned", [], "Changes prose in CDS sources, and the fix engine has no edit of CDS comments."),
     "DDL_CAMEL_CASE_NAME": ("unplanned", [], "Needs a maintained list of released SAP names."),
     "CAMEL_CASE_IN_CDS_TEST": ("unplanned", [], "Needs a maintained list of released SAP names."),
     "CDS_TEST_CLASS_LINES": ("unplanned", [], "Concerns generated test classes only."),

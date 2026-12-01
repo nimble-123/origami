@@ -227,7 +227,8 @@ a CDS name is meant.
 
 ### Not planned: scope, not proof (4)
 
-- `DDL_TYPO`: needs a maintained word list and changes prose.
+- `DDL_TYPO`: changes prose in CDS sources, and the fix engine has no edit of
+  CDS comments (`docs/REWRITES.md`, E3 and E4).
 - `DDL_CAMEL_CASE_NAME`, `CAMEL_CASE_IN_CDS_TEST`: need a maintained list
   of released SAP names.
 - `CDS_TEST_CLASS_LINES`: concerns generated test classes only.
