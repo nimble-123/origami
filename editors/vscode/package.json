@@ -73,6 +73,10 @@
         "title": "origami: Preview Changes"
       },
       {
+        "command": "origami.previewFix",
+        "title": "origami: Preview Fix"
+      },
+      {
         "command": "origami.applyPreview",
         "title": "origami: Apply Preview",
         "icon": "$(check)"
@@ -89,6 +93,10 @@
       "commandPalette": [
         {
           "command": "origami.previewChanges",
+          "when": "origami.formattable"
+        },
+        {
+          "command": "origami.previewFix",
           "when": "origami.formattable"
         },
         {

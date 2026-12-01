@@ -9,6 +9,7 @@ import * as os from "node:os";
 import { computeEdits } from "./edits";
 import { JsonRun, parseRun } from "./diagnosticsModel";
 import { Resolved } from "./binary";
+import { cliArgs } from "./fix";
 import { targetFor } from "./uri";
 
 /** Logs a line to the Output channel; `verbose` lines only with `origami.trace`. */
@@ -30,6 +31,8 @@ export interface TextOutcome {
   text?: string;
   run?: JsonRun;
   status: Status;
+  /** Exit code, if the process ran to its end. */
+  code?: number | null;
 }
 
 /** Timeout of a formatting request from the editor. */
@@ -71,7 +74,8 @@ export async function formatDocument(
 }
 
 /** Formats `text` as the content of `document` (its name, language and
- * configuration). */
+ * configuration); with `command` "fix" it runs `origami fix`, which also
+ * rewrites, and never takes `ranges`. */
 export function formatText(
   text: string,
   document: vscode.TextDocument,
@@ -80,17 +84,17 @@ export function formatText(
   log: Log,
   ranges: readonly vscode.Range[],
   timeoutMs: number,
+  command?: "fix",
 ): Promise<TextOutcome> {
   const target = targetFor(document);
-  const args = ["--stdin", "--stdin-filepath", target.name, "--diagnostics=json", ...linesArgs(ranges)];
-  if (target.language) {
-    args.push("--language", target.language);
-  }
-  if (!target.useConfig) {
-    args.push("--no-config");
-  } else if (resolved.configPath) {
-    args.push("--config", resolved.configPath);
-  }
+  const args = cliArgs({
+    command,
+    name: target.name,
+    language: target.language,
+    useConfig: target.useConfig,
+    configPath: resolved.configPath,
+    lines: linesArgs(ranges),
+  });
   const folder = vscode.workspace.getWorkspaceFolder(document.uri);
   const cwd = folder?.uri.scheme === "file" ? folder.uri.fsPath : os.tmpdir();
   log(`${resolved.binary} ${args.join(" ")}`, true);
@@ -132,16 +136,18 @@ export function formatText(
         log(stderr.trim(), code === 0 || code === 2 || code === 5);
       }
       if (code === 0 || code === 5) {
-        const changed = run?.files[0]?.changed ?? stdout !== text;
+        // A run with a warning about origami.toml (W101, W102) lists the
+        // configuration file first, so `fix` compares the texts instead.
+        const changed = command === "fix" ? stdout !== text : (run?.files[0]?.changed ?? stdout !== text);
         if (!changed || stdout.length === 0) {
-          finish({ run, status: "ok" });
+          finish({ run, status: "ok", code });
           return;
         }
-        finish({ text: stdout, run, status: "ok" });
+        finish({ text: stdout, run, status: "ok", code });
       } else if (code === 2) {
-        finish({ run, status: "error" });
+        finish({ run, status: "error", code });
       } else {
-        finish({ run, status: "failed" });
+        finish({ run, status: "failed", code });
       }
     });
     // The binary can exit before it has read all of stdin (an unknown flag, a

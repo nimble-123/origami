@@ -108,7 +108,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const unresolved = (u: Unresolved) => setStatus(u.status, u.message);
 
   const previews = new PreviewManager({ resolver, log, report: reportOutcome, unresolved });
-  // Enables "Preview Changes" in the command palette.
+  // Enables "Preview Changes" and "Preview Fix" in the command palette.
   const updateFormattable = () => {
     const doc = vscode.window.activeTextEditor?.document;
     const ok = doc !== undefined && doc.uri.scheme !== PREVIEW_SCHEME && vscode.languages.match(SELECTOR, doc) > 0;
@@ -142,6 +142,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("origami.showOutput", () => output.show()),
     previews,
     vscode.commands.registerCommand("origami.previewChanges", () => previews.previewChanges()),
+    vscode.commands.registerCommand("origami.previewFix", () => previews.previewFix()),
     vscode.commands.registerCommand("origami.applyPreview", (uri?: vscode.Uri) =>
       previews.applyPreview(uri instanceof vscode.Uri ? uri : undefined),
     ),
