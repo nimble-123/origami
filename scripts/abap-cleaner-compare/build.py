@@ -185,11 +185,13 @@ MAP = {
 PLANNED = """
 COMPARISON_OPERATOR NOT_IS MOVE_TO ADD_TO_ETC CALCULATION_ASSIGNMENT CREATE_OBJECT
 RAISE_TYPE CALL_METHOD DESCRIBE_TABLE EQUALS_SIGN_CHAIN STRING_TEMPLATE VALUE_STATEMENT
+CONDENSE TRANSLATE
 CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK_AT_METHOD_END
 CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
 NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
-RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
+RECEIVING_KEYWORD SELF_REFERENCE_ME COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
 ASSERT_PARAMETER_ORDER ASSERT_EQUALS_BOOLEAN ASSERT_EQUALS_SUBRC DDL_ANNO_NESTING
+CAMEL_CASE_NAME TYPO UNUSED_PARAMETERS UNUSED_VARIABLES
 """.split()
 
 FIX = {
@@ -261,20 +263,12 @@ FIX = {
         "Annotations from the third level on become one structured annotation, in DDLS and DDLX files; the order of the annotations is kept."),
     "READ_TABLE": ("unplanned", [],
         "sy-subrc against an exception: the behaviour changes."),
-    "UNUSED_VARIABLES": ("unplanned", [],
-        "Macros, dynamic access, passing to CHANGING parameters of other objects."),
     "FINAL_VARIABLE": ("unplanned", [],
         "Macros, dynamic access, passing to CHANGING parameters of other objects."),
     "LOCAL_DECLARATION_ORDER": ("unplanned", [],
         "Moving a declaration changes from where a local name hides an attribute."),
-    "SELF_REFERENCE_ME": ("unplanned", [],
-        "Needs every attribute, inherited ones included."),
     "ASSERT_CLASS": ("unplanned", [],
         "Replaces ASSERT by a project's own class, with different behaviour."),
-    "CONDENSE": ("unplanned", [],
-        "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
-    "TRANSLATE": ("unplanned", [],
-        "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
     "ASSERT_EQUALS_BOOLEAN": ("planned", ["ABAP-FIX-018"],
         "Proof basis: released SAP class. Rests on the behaviour of CL_ABAP_UNIT_ASSERT, documented or tested on a system; only a variable as act."),
     "ASSERT_EQUALS_SUBRC": ("planned", ["ABAP-FIX-019"],
@@ -285,12 +279,8 @@ FIX = {
         "Adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings."),
     "PRAGMA_POSITION": ("unplanned", [],
         "Its default moves only wrongly placed pragmas, which have no effect, so the move gives them one."),
-    "UNUSED_PARAMETERS": ("unplanned", [],
-        "A diagnostic without a change, declined for now."),
-    "TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
-    "DDL_TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
+    "DDL_TYPO": ("unplanned", [], "Changes prose in CDS sources, and the fix engine has no edit of CDS comments."),
     "DDL_CAMEL_CASE_NAME": ("unplanned", [], "Needs a maintained list of released SAP names."),
-    "CAMEL_CASE_NAME": ("unplanned", [], "Needs a maintained list of released SAP names."),
     "CAMEL_CASE_IN_CDS_TEST": ("unplanned", [], "Needs a maintained list of released SAP names."),
     "CDS_TEST_CLASS_LINES": ("unplanned", [], "Concerns generated test classes only."),
 }
