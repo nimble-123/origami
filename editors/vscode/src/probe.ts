@@ -38,3 +38,34 @@ export function classifyProbe(err: ProbeError | null, stdout: string, stderr: st
     return { kind: "unsatisfied" };
   }
 }
+
+export type FixSupport =
+  | { kind: "yes" }
+  /** The binary predates `origami fix`. */
+  | { kind: "no"; version: string }
+  /** The version could not be read: try `origami fix` anyway. */
+  | { kind: "unknown" };
+
+/** Reads the output of `origami --version --json` (or the plain `origami
+ * X.Y.Z …` line of a binary without `--json`) for `origami fix`, which exists
+ * from `minimum` ("0.6.0") on. */
+export function classifyFixSupport(stdout: string, minimum: string): FixSupport {
+  let version: string | undefined;
+  try {
+    const v = (JSON.parse(stdout) as { version?: unknown }).version;
+    version = typeof v === "string" ? v : undefined;
+  } catch {
+    version = /^origami (\S+)/.exec(stdout.trim())?.[1];
+  }
+  const found = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? "");
+  const need = /^(\d+)\.(\d+)\.(\d+)$/.exec(minimum);
+  if (!version || !found || !need) {
+    return { kind: "unknown" };
+  }
+  for (let i = 1; i <= 3; i++) {
+    if (Number(found[i]) !== Number(need[i])) {
+      return Number(found[i]) > Number(need[i]) ? { kind: "yes" } : { kind: "no", version };
+    }
+  }
+  return { kind: "yes" };
+}

@@ -6,12 +6,20 @@
 // "origami: Apply Preview" applies the result. If the document changed after
 // the snapshot, it formats the current text again, so later edits are never
 // overwritten. The document stays unsaved.
+//
+// "origami: Preview Fix" shows the same diff for `origami fix`, which also
+// rewrites code. Apply applies exactly the previewed text; if the document
+// changed after the snapshot, it applies nothing, because rewrites the user
+// has not seen must not be made.
 
 import * as vscode from "vscode";
+import { execFile } from "node:child_process";
 import * as path from "node:path";
 import { BinaryResolver, isUnresolved, Unresolved } from "./binary";
 import { computeEdits } from "./edits";
+import { classifyFix, documentRun, FIX_DOCS_URL, MIN_FIX_VERSION } from "./fix";
 import { formatText, Log, TextOutcome } from "./format";
+import { classifyFixSupport } from "./probe";
 import { decode, encode, SCHEME } from "./previewUri";
 
 /** Timeout of a preview request; longer than for format-on-save, since the
@@ -24,11 +32,20 @@ interface Preview {
   version: number;
   before: string;
   after: string;
+  kind: "format" | "fix";
 }
 
 /** Result of a command, returned for tests. */
-export type PreviewResult = "opened" | "unchanged" | "error" | "failed" | "mismatch" | "none";
-export type ApplyResult = "applied" | "unchanged" | "closed" | "failed" | "none";
+export type PreviewResult =
+  | "opened"
+  | "unchanged"
+  | "no-rewrite"
+  | "too-old"
+  | "error"
+  | "failed"
+  | "mismatch"
+  | "none";
+export type ApplyResult = "applied" | "unchanged" | "closed" | "failed" | "stale" | "none";
 
 export interface PreviewDeps {
   resolver: BinaryResolver;
@@ -157,14 +174,109 @@ export class PreviewManager implements vscode.TextDocumentContentProvider, vscod
       void vscode.window.showInformationMessage("origami: nothing to change.");
       return "unchanged";
     }
+    await this.openDiff(document, version, before, outcome.text, "format");
+    return "opened";
+  }
+
+  private async openDiff(
+    document: vscode.TextDocument,
+    version: number,
+    before: string,
+    after: string,
+    kind: Preview["kind"],
+  ): Promise<void> {
     const id = this.nextId++;
-    this.previews.set(id, { id, source: document.uri, version, before, after: outcome.text });
+    this.previews.set(id, { id, source: document.uri, version, before, after, kind });
     const name = nameOf(document.uri);
     const left = vscode.Uri.parse(encode({ id, side: "before", name }));
     const right = vscode.Uri.parse(encode({ id, side: "after", name }));
-    await vscode.commands.executeCommand("vscode.diff", left, right, `${name}: origami preview`);
+    const title = kind === "fix" ? `${name}: origami fix preview` : `${name}: origami preview`;
+    await vscode.commands.executeCommand("vscode.diff", left, right, title);
     this.updateContext();
-    return "opened";
+  }
+
+  /** Whether the binary has `origami fix` (0.6.0 or later); `origami.path`
+   * may point to any binary. */
+  private fixSupport(binary: string): Promise<ReturnType<typeof classifyFixSupport>> {
+    return new Promise((resolve) => {
+      execFile(binary, ["--version", "--json"], { timeout: 2000 }, (_err, stdout) => {
+        resolve(classifyFixSupport(stdout, MIN_FIX_VERSION));
+      });
+    });
+  }
+
+  /** "origami: Preview Fix": runs `origami fix` on the document and opens
+   * the diff; the document is not changed. */
+  async previewFix(): Promise<PreviewResult> {
+    const document = vscode.window.activeTextEditor?.document;
+    if (!document || document.uri.scheme === SCHEME) {
+      return "none";
+    }
+    const resolved = await this.deps.resolver.resolve(document);
+    if (isUnresolved(resolved)) {
+      this.deps.unresolved(resolved);
+      void vscode.window.showWarningMessage(`origami: ${resolved.message}`);
+      return "mismatch";
+    }
+    const support = await this.fixSupport(resolved.binary);
+    if (support.kind === "no") {
+      void vscode.window.showErrorMessage(
+        `origami: "origami fix" needs origami ${MIN_FIX_VERSION} or later; ${resolved.binary} is ${support.version}.`,
+      );
+      return "too-old";
+    }
+    const before = document.getText();
+    const version = document.version;
+    const cts = new vscode.CancellationTokenSource();
+    try {
+      // The plain formatter on the side tells a rewrite from formatting: the
+      // CLI does not report that no rule is enabled.
+      const [fixed, formatted] = await Promise.all([
+        formatText(before, document, resolved, cts.token, this.deps.log, [], PREVIEW_TIMEOUT_MS, "fix"),
+        formatText(before, document, resolved, cts.token, this.deps.log, [], PREVIEW_TIMEOUT_MS),
+      ]);
+      this.deps.report(document, { ...fixed, run: documentRun(fixed.run) }, PREVIEW_TIMEOUT_MS);
+      const result = classifyFix(
+        fixed,
+        before,
+        formatted.status === "ok" ? (formatted.text ?? before) : undefined,
+      );
+      switch (result.kind) {
+        case "structural":
+          void vscode.window.showWarningMessage(
+            "origami: not changed because of a structural error; see the Problems panel.",
+          );
+          return "error";
+        case "config":
+          void vscode.window.showErrorMessage(`origami: ${result.message}`);
+          return "failed";
+        case "failed":
+          void vscode.window.showErrorMessage("origami: fix failed; see Output.");
+          return "failed";
+        case "unchanged":
+          void vscode.window.showInformationMessage("origami: nothing to change.");
+          return "unchanged";
+        case "no-rewrite": {
+          const why = result.notes.map((n) => ` ${n}`).join("");
+          void vscode.window
+            .showInformationMessage(
+              `origami: nothing to fix. "origami fix" runs only the rules listed in [fix] rules of origami.toml.${why}`,
+              "Open documentation",
+            )
+            .then((choice) => {
+              if (choice) {
+                void vscode.env.openExternal(vscode.Uri.parse(FIX_DOCS_URL));
+              }
+            });
+          return "no-rewrite";
+        }
+        case "changed":
+          await this.openDiff(document, version, before, result.text, "fix");
+          return "opened";
+      }
+    } finally {
+      cts.dispose();
+    }
   }
 
   /** `uri` is the diff editor's resource when run from its title bar;
@@ -186,6 +298,11 @@ export class PreviewManager implements vscode.TextDocumentContentProvider, vscod
     let edits: vscode.TextEdit[];
     if (document.version === preview.version) {
       edits = toTextEdits(preview.before, preview.after);
+    } else if (preview.kind === "fix") {
+      void vscode.window.showWarningMessage(
+        "origami: the document changed after the preview; nothing was applied. Run Preview Fix again.",
+      );
+      return "stale";
     } else {
       // Edited after the snapshot: format the current text instead.
       const current = document.getText();

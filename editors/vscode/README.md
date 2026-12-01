@@ -7,9 +7,8 @@ behavior definitions (BDEF) and service definitions (SRVD).
 It works on abapGit files on disk and on the documents of SAP's ADT for VS Code.
 The extension only formats, and formatting changes layout only. After every run
 it checks that only whitespace, line breaks and letter case changed, and it
-never touches a document with a structural error. The opt-in command that
-rewrites code, `origami fix`, belongs to the command-line tool and is not part
-of this extension.
+never touches a document with a structural error. Code is rewritten only by
+the separate command "origami: Preview Fix" (below), which you run on purpose.
 
 ## Setup
 
@@ -41,6 +40,41 @@ later edits are kept.
 
 If the document has a structural error, no diff opens and the problem is
 shown in the Problems panel.
+
+## Preview Fix
+
+"origami: Preview Fix" (command palette) runs `origami fix` on the document and
+shows the result in the same diff view as Preview Changes: the document as it
+is on the left, the rewritten and formatted text on the right. Nothing is
+changed until you press "origami: Apply Preview". Apply writes exactly the
+text you saw; if you edited the document after the preview opened, it applies
+nothing and asks you to run Preview Fix again.
+
+`origami fix` rewrites code with rules (for example `IF a EQ b.` becomes
+`IF a = b.`), and every rule is off until it is listed in `origami.toml`:
+
+```toml
+[fix]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002"]
+abap_release = "7.54"   # only for the rules that need it
+```
+
+The rules come from `origami.toml` only, the same file the command line and CI
+read; the extension has no setting for them. The rules and their limits are
+in [docs/REWRITES.md](https://github.com/nimble-123/origami/blob/main/docs/REWRITES.md).
+Preview Fix works on ABAP and on the CDS kinds; a CDS kind without a rule in
+your list is only formatted.
+
+If no rule is listed, or none applies to the file, there is nothing to
+preview: the extension says that `origami fix` runs only the rules listed in
+`[fix] rules` and offers the documentation. A rule that cannot run without
+`abap_release` (W102) and a rewrite that was discarded because it failed its
+check (W005) appear in the Problems panel, like the other diagnostics. Preview
+Fix needs origami 0.6.0 or later; with an older binary (`origami.path`) it
+says so.
+
+`origami fix` is never part of formatting: not Format Document, not Format
+Selection, not format-on-save. There is no "fix on save".
 
 ## Binary
 
