@@ -1536,6 +1536,94 @@ fn fix_020_rejects_what_the_specification_does_not_rewrite() {
 }
 
 #[test]
+fn fix_020_rejects_a_run_of_one_operand() {
+    // The documented example: the run `lv_a && |\n|` is rewritten.
+    ok20(
+        "lv_x = lv_a && |\\n| && 'b'.\n",
+        "lv_x = |{ lv_a }\\n| && 'b'.\n",
+        ("lv_a", 0),
+        ("|\\n|", 0),
+    );
+    // A template on its own, kept apart from the `'b'` behind it: no run
+    // has two operands, so none is embedding.
+    no20(
+        "lv_x = |{ lv_a }\\n| && 'b'.\n",
+        "lv_x = |{ lv_a }\\n| && 'b'.\n",
+        ("|{", 0),
+        ("}\\n|", 0),
+        "Pattern 3",
+    );
+    // A template on its own behind an embedding run.
+    no20(
+        "lv_x = lv_a && |\\n| && |{ lv_b }|.\n",
+        "lv_x = lv_a && |\\n| && |{ lv_b }|.\n",
+        ("|{", 0),
+        ("}|", 0),
+        "not the first token of an embedding run",
+    );
+}
+
+#[test]
+fn fix_020_rejects_an_operand_that_starts_with_a_reserved_word_or_constructor() {
+    // A documented example is still accepted.
+    ok20(
+        "lv_x = 'a  ' && lv_b && `c `.\n",
+        "lv_x = |a{ lv_b }c |.\n",
+        ("'a  '", 0),
+        ("`c `", 0),
+    );
+    // The constructor operators, in either letter case.
+    let ops = [
+        "NEW",
+        "VALUE",
+        "CONV",
+        "CORRESPONDING",
+        "CAST",
+        "REF",
+        "EXACT",
+        "REDUCE",
+        "FILTER",
+        "COND",
+        "SWITCH",
+        "new",
+        "value",
+        "conv",
+        "corresponding",
+        "cast",
+        "ref",
+        "exact",
+        "reduce",
+        "filter",
+        "cond",
+        "switch",
+    ];
+    for op in ops {
+        no20(
+            &format!("lv_x = 'a' && {op} #( lv_b ).\n"),
+            &format!("lv_x = |a{{ {op} }}| #( lv_b ).\n"),
+            ("'a'", 0),
+            (op, 0),
+            "no chain",
+        );
+    }
+    // Reserved words.
+    no20(
+        "lv_x = 'a' && div.\n",
+        "lv_x = |a{ div }|.\n",
+        ("'a'", 0),
+        ("div", 0),
+        "no chain",
+    );
+    no20(
+        "lv_x = 'a' && lv_b && THEN.\n",
+        "lv_x = |a{ lv_b }{ THEN }|.\n",
+        ("'a'", 0),
+        ("THEN", 0),
+        "no chain",
+    );
+}
+
+#[test]
 fn fix_020_rejects_wrong_reports_and_results() {
     // Across two runs kept apart.
     no20(
