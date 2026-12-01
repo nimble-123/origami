@@ -656,6 +656,152 @@ impl<'a> Statement<'a> {
     }
 }
 
+/// The comparison operators of the table "Complements" ("Negated
+/// conditions"), each with its complement.
+const COMPLEMENTS: &[(&str, &str)] = &[
+    ("=", "<>"),
+    ("EQ", "<>"),
+    ("<>", "="),
+    ("NE", "="),
+    ("><", "="),
+    ("<", ">="),
+    ("LT", ">="),
+    (">=", "<"),
+    ("GE", "<"),
+    ("=>", "<"),
+    (">", "<="),
+    ("GT", "<="),
+    ("<=", ">"),
+    ("LE", ">"),
+    ("=<", ">"),
+    ("CO", "CN"),
+    ("CN", "CO"),
+    ("CA", "NA"),
+    ("NA", "CA"),
+    ("CS", "NS"),
+    ("NS", "CS"),
+    ("CP", "NP"),
+    ("NP", "CP"),
+];
+
+/// The words of the operator words of a condition besides the comparison
+/// operators.
+const OPERATOR_WORDS: &[&str] = &["AND", "OR", "EQUIV", "NOT", "IS", "IN", "BETWEEN"];
+
+/// The negation N(c) of a condition ("Negated conditions"): the line of the
+/// table that gives it and the items that stand in the place of c.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Negation {
+    pub line: u8,
+    pub items: Vec<Item>,
+}
+
+/// N(c) for the condition `c` (the tokens of an `IF` or `CHECK` statement
+/// after its first token, without the period), read on c alone. `None` when
+/// line 1 applies (c is one data object), and when c is empty or holds a
+/// `PRAGMA`, `COLON` or `COMMA`, which the section leaves out.
+pub(super) fn negation(step: &Step, c: Range<usize>) -> Option<Negation> {
+    if c.is_empty()
+        || c.clone()
+            .any(|k| matches!(kind(step, k), PRAGMA | COLON | COMMA))
+        || whole_data_object(step, &c)
+    {
+        return None;
+    }
+    let st = Statement::of(step, c.start)?;
+    // The operator words: free words at depth 0, nested brackets skipped.
+    let ops: Vec<usize> = st
+        .walk(c.start, c.end)
+        .into_iter()
+        .filter(|&(k, d)| {
+            d == 0
+                && (free(step, k, OPERATOR_WORDS)
+                    || COMPLEMENTS.iter().any(|(op, _)| free(step, k, &[*op])))
+        })
+        .map(|(k, _)| k)
+        .collect();
+    let words: Vec<String> = ops
+        .iter()
+        .map(|&k| text(step, k).to_ascii_uppercase())
+        .collect();
+    let count = |w: &str| words.iter().filter(|x| *x == w).count();
+    let keep = |r: Range<usize>| r.map(|k| Item::keep(step, k)).collect::<Vec<_>>();
+    let new = |t: &str| Item::New {
+        text: t.to_string(),
+        glued: false,
+    };
+    let done = |line: u8, items: Vec<Item>| Some(Negation { line, items });
+    // `c` without token `k`.
+    let without = |k: usize| [keep(c.start..k), keep(k + 1..c.end)].concat();
+    // `c` with a new `NOT` in front of token `k`.
+    let not_before = |k: usize| [keep(c.start..k), vec![new("NOT")], keep(k..c.end)].concat();
+
+    // Line 2: not one relational expression.
+    if count("OR") > 0 || count("EQUIV") > 0 || count("AND") > count("BETWEEN") {
+        return done(
+            2,
+            [vec![new("NOT"), new("(")], keep(c.clone()), vec![new(")")]].concat(),
+        );
+    }
+    // Line 3: starts with the operator word `NOT`.
+    if ops.first() == Some(&c.start) && words[0] == "NOT" {
+        return done(3, keep(c.start + 1..c.end));
+    }
+    let adjacent = |a: usize, b: usize| ops[b] == ops[a] + 1;
+    let ws: Vec<&str> = words.iter().map(String::as_str).collect();
+    match ws[..] {
+        // Line 4: one comparison operator with tokens in front and after.
+        [w] if ops[0] > c.start && ops[0] + 1 < c.end => {
+            if let Some((_, complement)) = COMPLEMENTS.iter().find(|(op, _)| *op == w) {
+                let k = ops[0];
+                let swapped = Item::New {
+                    text: complement.to_string(),
+                    glued: glued(step, k),
+                };
+                return done(
+                    4,
+                    [keep(c.start..k), vec![swapped], keep(k + 1..c.end)].concat(),
+                );
+            }
+        }
+        _ => {}
+    }
+    match ws[..] {
+        // Line 5.
+        ["IS"] => done(5, not_before(ops[0] + 1)),
+        ["IS", "NOT"] if adjacent(0, 1) => done(5, without(ops[1])),
+        // Line 6.
+        ["IN"] => done(6, not_before(ops[0])),
+        ["NOT", "IN"] if adjacent(0, 1) => done(6, without(ops[0])),
+        // Line 7.
+        ["BETWEEN", "AND"] => done(7, not_before(ops[0])),
+        ["NOT", "BETWEEN", "AND"] if adjacent(0, 1) => done(7, without(ops[0])),
+        // Line 8.
+        _ => done(8, [vec![new("NOT")], keep(c)].concat()),
+    }
+}
+
+/// Fails unless each new token of `edit`'s sequence lexes in the output
+/// as the kind its text means: `(`, `)` and `.` as brackets and a period,
+/// any other text as a `WORD`.
+pub(super) fn new_tokens_lex(t: &Transition, edit: &Edit) -> Result<(), Violation> {
+    for (k, x) in edit.with.iter().enumerate() {
+        let Item::New { text, .. } = x else { continue };
+        let want = match text.as_str() {
+            "(" => LPAREN,
+            ")" => RPAREN,
+            "." => PERIOD,
+            _ => WORD,
+        };
+        if output_kind(t, edit, k)? != want {
+            return Err(fail(format!(
+                "the new token `{text}` lexes as another kind"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Runs `check` on `src` with `edits` applied, as the pipeline would, but
 /// also when the generic checks fail: for preconditions the pipeline can
 /// never reach because a generic check rejects the edit first.
@@ -683,4 +829,193 @@ pub(super) fn check_directly_at(
     let (_, mapping) = crate::check::compare(&before, &after, &edits);
     let t = crate::Transition::new(&before, &after, &mapping);
     edits.iter().try_for_each(|e| check(&t, e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Item, Step, negation, text};
+
+    /// N(c) for `CHECK c.`: the line and the items as text, a glued item
+    /// written without a blank in front; `None` for no negation.
+    fn neg(c: &str) -> Option<(u8, String)> {
+        let step = Step::new(format!("CHECK {c}.\n")).unwrap();
+        let r = step.statements[0].clone();
+        let n = negation(&step, r.start + 1..r.end - 1)?;
+        let mut out = String::new();
+        for x in &n.items {
+            let (s, glued) = match x {
+                Item::Kept { token, glued } => (text(&step, token.0 as usize).to_string(), *glued),
+                Item::New { text, glued } => (text.clone(), *glued),
+                Item::Converted { .. } => panic!("a converted comma"),
+            };
+            if !out.is_empty() && !glued {
+                out.push(' ');
+            }
+            out.push_str(&s);
+        }
+        Some((n.line, out))
+    }
+
+    fn line(n: u8, c: &str, expected: &str) {
+        assert_eq!(neg(c), Some((n, expected.to_string())), "{c}");
+    }
+
+    #[test]
+    fn line_1_a_data_object_alone_has_no_negation() {
+        for c in [
+            "sel",
+            "s_bukrs",
+            "ls_s-comp",
+            "lo_obj->attr",
+            "zcl_c=>c_sel",
+            "eq",
+            "not",
+        ] {
+            assert_eq!(neg(c), None, "{c}");
+        }
+    }
+
+    #[test]
+    fn line_2_brackets_what_is_no_relational_expression() {
+        line(
+            2,
+            "lv_object <> 'SICF' AND lv_object <> 'CPUB'",
+            "NOT ( lv_object <> 'SICF' AND lv_object <> 'CPUB' )",
+        );
+        line(2, "a = 1 OR b = 2", "NOT ( a = 1 OR b = 2 )");
+        line(2, "a EQUIV b", "NOT ( a EQUIV b )");
+        line(2, "NOT a = 1 AND b = 2", "NOT ( NOT a = 1 AND b = 2 )");
+        // More `AND`s than `BETWEEN`s.
+        line(
+            2,
+            "a BETWEEN 1 AND 2 AND b = 3",
+            "NOT ( a BETWEEN 1 AND 2 AND b = 3 )",
+        );
+        line(2, "a IS BOUND AND b IN r", "NOT ( a IS BOUND AND b IN r )");
+    }
+
+    #[test]
+    fn line_3_drops_a_leading_not() {
+        line(3, "NOT a IS INITIAL", "a IS INITIAL");
+        line(
+            3,
+            "NOT lo_x->is_valid( ls_item )",
+            "lo_x->is_valid( ls_item )",
+        );
+        line(3, "NOT ( a = 1 AND b = 2 )", "( a = 1 AND b = 2 )");
+        line(3, "not a = 1", "a = 1");
+        line(3, "NOT sel", "sel");
+    }
+
+    #[test]
+    fn line_4_complements_every_comparison_operator() {
+        for (op, complement) in [
+            ("=", "<>"),
+            ("EQ", "<>"),
+            ("eq", "<>"),
+            ("<>", "="),
+            ("NE", "="),
+            ("><", "="),
+            ("<", ">="),
+            ("LT", ">="),
+            (">=", "<"),
+            ("GE", "<"),
+            ("=>", "<"),
+            (">", "<="),
+            ("GT", "<="),
+            ("<=", ">"),
+            ("LE", ">"),
+            ("=<", ">"),
+            ("CO", "CN"),
+            ("CN", "CO"),
+            ("CA", "NA"),
+            ("NA", "CA"),
+            ("CS", "NS"),
+            ("NS", "CS"),
+            ("CP", "NP"),
+            ("np", "CP"),
+        ] {
+            line(4, &format!("a {op} b"), &format!("a {complement} b"));
+        }
+        line(
+            4,
+            "ls_item-active = abap_true",
+            "ls_item-active <> abap_true",
+        );
+        line(4, "lv_x EQ iv_b", "lv_x <> iv_b");
+        line(4, "get( a ) = lines( t )", "get( a ) <> lines( t )");
+        // A bracket in an operand: its operators are not at depth 0.
+        line(4, "( a + 1 ) = b", "( a + 1 ) <> b");
+    }
+
+    #[test]
+    fn lines_5_to_7_add_or_drop_the_inner_not() {
+        line(5, "a IS INITIAL", "a IS NOT INITIAL");
+        line(5, "it_booking IS NOT INITIAL", "it_booking IS INITIAL");
+        line(5, "lo IS INSTANCE OF cl_x", "lo IS NOT INSTANCE OF cl_x");
+        line(5, "lo IS NOT BOUND", "lo IS BOUND");
+        line(6, "ls_item-id IN lt_range", "ls_item-id NOT IN lt_range");
+        line(6, "ls_item-id NOT IN lt_range", "ls_item-id IN lt_range");
+        line(7, "a BETWEEN 1 AND 9", "a NOT BETWEEN 1 AND 9");
+        line(7, "a NOT BETWEEN 1 AND 9", "a BETWEEN 1 AND 9");
+    }
+
+    #[test]
+    fn line_8_puts_not_in_front_of_the_rest() {
+        line(
+            8,
+            "lo_x->is_valid( ls_item )",
+            "NOT lo_x->is_valid( ls_item )",
+        );
+        line(8, "( a = 1 OR b = 2 )", "NOT ( a = 1 OR b = 2 )");
+        line(8, "a BYTE-CO b", "NOT a BYTE-CO b");
+        line(8, "a O b", "NOT a O b");
+        line(8, "a Z b", "NOT a Z b");
+        line(8, "lines( t )", "NOT lines( t )");
+        line(8, "a LIKE b", "NOT a LIKE b");
+        // `NOT` not next to `IS`, `IN` or `BETWEEN`.
+        line(8, "a NOT a IN r", "NOT a NOT a IN r");
+        // A comparison without an operand on one side.
+        line(8, "= b", "NOT = b");
+        line(8, "a =", "NOT a =");
+    }
+
+    #[test]
+    fn an_operator_word_that_is_a_name_falls_through_to_line_2_or_8() {
+        // A data object named `eq`, `is`, `in` or `not` adds an operator
+        // word; the condition is negated as a whole.
+        line(8, "eq = 1", "NOT eq = 1");
+        line(8, "a = eq", "NOT a = eq");
+        line(8, "in IS INITIAL", "NOT in IS INITIAL");
+        line(8, "is IS BOUND", "NOT is IS BOUND");
+        line(8, "a IN in", "NOT a IN in");
+        line(2, "or = 1", "NOT ( or = 1 )");
+        // Name words are no operator words: glued, or followed by a glued
+        // bracket or selector.
+        line(4, "lo->eq = 1", "lo->eq <> 1");
+        line(4, "ls-eq = 1", "ls-eq <> 1");
+        line(4, "eq( ) = 1", "eq( ) <> 1");
+        line(5, "lo->is IS BOUND", "lo->is IS NOT BOUND");
+        line(4, "a = to-and", "a <> to-and");
+        // Words inside nested brackets are no operator words.
+        line(
+            8,
+            "xsdbool( a = 1 AND b = 2 )",
+            "NOT xsdbool( a = 1 AND b = 2 )",
+        );
+        line(
+            4,
+            "lines( FILTER #( t WHERE a = 1 ) ) = 0",
+            "lines( FILTER #( t WHERE a = 1 ) ) <> 0",
+        );
+    }
+
+    #[test]
+    fn statements_the_section_leaves_have_no_negation() {
+        assert_eq!(neg(""), None);
+        assert_eq!(neg("a = 1 ##NEEDED"), None);
+        let step = Step::new("CHECK: a = 1, b = 2.\n".to_string()).unwrap();
+        let r = step.statements[0].clone();
+        assert_eq!(negation(&step, r.start + 1..r.end - 1), None);
+    }
 }
