@@ -271,6 +271,62 @@ const RULES: &[(&str, &str, &[&str])] = &[
         "EQUALS_SIGN_CHAIN",
         &["comment", "pragma", "macro-body"],
     ),
+    (
+        "ABAP-FIX-027",
+        "CHECK_IN_LOOP",
+        &[
+            "abap-bool",
+            "de-morgan",
+            "byte",
+            "chain",
+            "cleanup",
+            "with-loop",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-028",
+        "CHECK_OUTSIDE_LOOP",
+        &[
+            "abap-bool",
+            "de-morgan",
+            "byte",
+            "chain",
+            "cleanup",
+            "macro-body",
+            "define",
+            "with-loop",
+        ],
+    ),
+    (
+        "ABAP-FIX-029",
+        "EXIT_OUTSIDE_LOOP",
+        &["event-block", "cleanup", "define", "macro-body"],
+    ),
+    (
+        "ABAP-FIX-030",
+        "IF_BLOCK_AT_LOOP_END",
+        &[
+            "line-count",
+            "abap-bool",
+            "de-morgan",
+            "byte",
+            "comment",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-031",
+        "IF_BLOCK_AT_METHOD_END",
+        &[
+            "line-count",
+            "abap-bool",
+            "de-morgan",
+            "byte",
+            "comment",
+            "macro-body",
+        ],
+    ),
 ];
 
 /// The comparison operators among the reserved words.
@@ -760,6 +816,16 @@ fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
             a != b && x == z
         }
         "ABAP-FIX-020" => words(&b, "&&") < words(&a, "&&") && y.contains('|'),
+        // the statement the rule writes, in the words of the body
+        "ABAP-FIX-027" | "ABAP-FIX-028" => {
+            words(&a, "CHECK") > words(&b, "CHECK") && b.iter().any(|w| w.starts_with("ENDIF"))
+        }
+        "ABAP-FIX-029" => words(&a, "EXIT.") > words(&b, "EXIT.") && words(&b, "RETURN.") > 0,
+        "ABAP-FIX-030" | "ABAP-FIX-031" => {
+            b.iter()
+                .any(|w| w.starts_with("CONTINUE") || w.starts_with("RETURN"))
+                && words(&b, "ENDIF.") >= words(&a, "ENDIF.")
+        }
         // fewer sections, fewer `CLEAR`s
         "ABAP-FIX-023" => words(&b, "SECTION.") < words(&a, "SECTION."),
         "ABAP-FIX-024" => b.len() < a.len() && a.iter().any(|w| w.trim_end_matches(':') == "CLEAR"),
@@ -969,11 +1035,21 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
     // (`ProcessChains`) and removes or splits statements in the rules of
     // ABAP-FIX-022 to 026: `sizes` says how many it made of each input
     // statement, `own` how many origami made (F.6).
+    let Some(ctx) = Ctx::new(&input_text, &si) else {
+        r.diffs
+            .push(diff(UNEXPLAINED, 0, "(file)", "(no block structure)", ""));
+        return r;
+    };
     let sizes: Option<Vec<usize>> = if matches!(
         id,
         "ABAP-FIX-022" | "ABAP-FIX-023" | "ABAP-FIX-024" | "ABAP-FIX-025" | "ABAP-FIX-026"
     ) {
         crate::fix_classify::align(id, &si, &sc)
+    } else if matches!(
+        id,
+        "ABAP-FIX-027" | "ABAP-FIX-028" | "ABAP-FIX-029" | "ABAP-FIX-030" | "ABAP-FIX-031"
+    ) {
+        crate::fix_classify::align_flow(id, &si, &sc, &ctx)
     } else {
         Some(si.iter().map(|s| split_into(id, s)).collect())
     };
@@ -998,11 +1074,6 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         return r;
     }
     let macro_structure = after_macro_structure(&si);
-    let Some(ctx) = Ctx::new(&input_text, &si) else {
-        r.diffs
-            .push(diff(UNEXPLAINED, 0, "(file)", "(no block structure)", ""));
-        return r;
-    };
     // the statements of each input statement, as one
     let grouped = |stmts: &[Stmt], sizes: &[usize]| -> Vec<Stmt> {
         let mut at = 0;
@@ -1025,6 +1096,10 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
     // statement after a differing one with the same tokens is not another
     // difference
     let mut after_comment = false;
+    // the statements of the input whose output differs
+    let mut differs = vec![false; si.len()];
+    // the last statement of the reach of a block keyed `comment`
+    let mut comment_block_end = 0;
     for (k, (i, o)) in si.iter().zip(&os).enumerate() {
         let c = &cs[k];
         if norm(&o.text) == norm(&c.text) {
@@ -1034,6 +1109,22 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         }
         if after_comment && o.same_tokens(c) {
             after_comment = false;
+            continue;
+        }
+        // a block that only ABAP Cleaner rewrote because of a comment (ABAP-FIX-030
+        // and 031) moves the comments of its `ENDIF`: the statements up to the
+        // one behind the `ENDIF` that differ in their comments only are no
+        // other difference
+        if k <= comment_block_end && o.same_tokens(c) {
+            differs[k] = true;
+            continue;
+        }
+        // the `ENDIF` that one side removed with a block that differs
+        if matches!(id, "ABAP-FIX-030" | "ABAP-FIX-031")
+            && (o.tokens.is_empty() || c.tokens.is_empty())
+            && ctx.opener_of(k).is_some_and(|f| differs[f])
+        {
+            differs[k] = true;
             continue;
         }
         // ABAP-FIX-002's `not-case` and `realign` are letter case and
@@ -1054,6 +1145,10 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
                 classify(id, i, o, c, sizes[k], &file)
             }
         };
+        differs[k] = true;
+        if key == "comment" && matches!(id, "ABAP-FIX-030" | "ABAP-FIX-031") {
+            comment_block_end = ctx.closer_of(k).map_or(0, |d| d + 1);
+        }
         after_comment =
             matches!(key, "comment" | "include-warning") && (sizes[k] == 0 || own[k] == 0);
         r.diffs.push(diff(key, i.line, &i.text, &o.text, &c.text));

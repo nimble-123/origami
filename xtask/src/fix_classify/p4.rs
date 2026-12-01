@@ -81,29 +81,51 @@ fn allowed(id: &str, s: &Stmt) -> Vec<usize> {
 /// the chain (ABAP-FIX-025), a removed statement nothing. `None` when no
 /// assignment exists.
 pub(crate) fn align(id: &str, x: &[Stmt], y: &[Stmt]) -> Option<Vec<usize>> {
-    const NO: u32 = u32::MAX / 2;
     let allowed: Vec<Vec<usize>> = x.iter().map(|s| allowed(id, s)).collect();
-    let (n, m) = (x.len(), y.len());
+    solve(&allowed, y.len(), &|k, j, size| match size {
+        0 => 0,
+        1 => u32::from(!same_tokens(&x[k], &y[j])),
+        _ => {
+            let lead = &x[k].tokens[0].0;
+            let ok = id != "ABAP-FIX-025" || y[j..j + size].iter().all(|s| s.tokens[0].0 == *lead);
+            if ok { 0 } else { NO }
+        }
+    })
+}
+
+/// The cost of an impossible assignment.
+pub(super) const NO: u32 = u32::MAX / 2;
+
+pub(super) fn same_tokens(a: &Stmt, b: &Stmt) -> bool {
+    a.tokens
+        .iter()
+        .map(|t| &t.0)
+        .eq(b.tokens.iter().map(|t| &t.0))
+}
+
+/// The assignment of least cost: statement `k` of the input becomes `size`
+/// statements, one of `allowed[k]`, starting at statement `j` of the output
+/// of `m` statements, which costs `cost(k, j, size)`.
+pub(super) fn solve(
+    allowed: &[Vec<usize>],
+    m: usize,
+    cost: &dyn Fn(usize, usize, usize) -> u32,
+) -> Option<Vec<usize>> {
+    let n = allowed.len();
     let mut lo = vec![0usize; n + 1];
     let mut hi = vec![0usize; n + 1];
     for k in 0..n {
         lo[k + 1] = lo[k] + allowed[k].iter().min().copied().unwrap_or(1);
         hi[k + 1] = hi[k] + allowed[k].iter().max().copied().unwrap_or(1);
     }
-    let same = |a: &Stmt, b: &Stmt| {
-        a.tokens
-            .iter()
-            .map(|t| &t.0)
-            .eq(b.tokens.iter().map(|t| &t.0))
-    };
     // cost and choice per state (statement, position in y)
     let mut f: Vec<Vec<(u32, usize)>> = Vec::with_capacity(n + 1);
     f.push(vec![(0, 0)]);
     for k in 0..n {
         let width = hi[k + 1].min(m).saturating_sub(lo[k + 1]) + 1;
         let mut next = vec![(NO, 0usize); width];
-        for (d, &(cost, _)) in f[k].iter().enumerate() {
-            if cost >= NO {
+        for (d, &(c, _)) in f[k].iter().enumerate() {
+            if c >= NO {
                 continue;
             }
             let j = lo[k] + d;
@@ -112,17 +134,7 @@ pub(crate) fn align(id: &str, x: &[Stmt], y: &[Stmt]) -> Option<Vec<usize>> {
                 if j2 > m || j2 < lo[k + 1] || j2 - lo[k + 1] >= width {
                     continue;
                 }
-                let add = match size {
-                    0 => 0,
-                    1 => u32::from(!same(&x[k], &y[j])),
-                    _ => {
-                        let lead = &x[k].tokens[0].0;
-                        let ok =
-                            id != "ABAP-FIX-025" || y[j..j2].iter().all(|s| s.tokens[0].0 == *lead);
-                        if ok { 0 } else { NO }
-                    }
-                };
-                let total = cost + add;
+                let total = c.saturating_add(cost(k, j, size));
                 let slot = &mut next[j2 - lo[k + 1]];
                 if total < slot.0 || (total == slot.0 && size == 1) {
                     *slot = (total, size);

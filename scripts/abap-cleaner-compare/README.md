@@ -30,14 +30,14 @@ code. For each ABAP Cleaner rule the page shows one status:
 | Status | Rules | Meaning |
 | --- | --- | --- |
 | Same, Own layout, No | the layout rules (`MAP`) | origami formats it the same way, with its own layout, or not at all |
-| Implemented | 24 | the rule exists in `origami fix`, the separate opt-in command; the ID links to [REWRITES.md](../../docs/REWRITES.md) |
-| Planned | 12 | planned for `origami fix` |
-| Not planned | 17 | not planned for `origami fix`, with the one-line reason of the ADR |
+| Implemented | 29 | the rule exists in `origami fix`, the separate opt-in command; the ID links to [REWRITES.md](../../docs/REWRITES.md) |
+| Planned | 4 | planned for `origami fix` |
+| Not planned | 20 | not planned for `origami fix`, with the one-line reason of the ADR |
 
 The last three follow the classification in
 [ADR 0001](../../docs/adr/0001-rewrite-mode.md) exactly (`FIX` and `PLANNED`
-in `build.py`): its 36 planned rules include the 24 implemented ones, and its
-two lists of rules that are not planned make 17. The script stops if an ABAP
+in `build.py`): its 33 planned rules include the 29 implemented ones, and its
+two lists of rules that are not planned make 20. The script stops if an ABAP
 Cleaner rule is in neither `MAP` nor `FIX`. The counts on the page come from
 these tables, so the numbers above change only when the tables do.
 When a rule of `origami fix` ships, move it from planned to implemented in

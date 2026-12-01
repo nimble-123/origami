@@ -24,3 +24,8 @@ ABAP-FIX-023	EMPTY_SECTIONS	235	221	1870	29	0	21	0	include-warning 21, macro-bod
 ABAP-FIX-024	NEEDLESS_CLEAR	16	10	1884	29	0	9	0	end-of-procedure 9, assert-before 0, comment 0, macro-body 0
 ABAP-FIX-025	DECLARATION_CHAIN	715	698	1795	29	0	158	0	structure 97, complex 6, pragma 0, colon-comment 54, macro-body 1
 ABAP-FIX-026	EQUALS_SIGN_CHAIN	5	5	1891	29	0	0	0	comment 0, pragma 0, macro-body 0
+ABAP-FIX-027	CHECK_IN_LOOP	40	40	1880	29	0	14	0	abap-bool 6, de-morgan 5, byte 0, chain 3, cleanup 0, with-loop 0, macro-body 0
+ABAP-FIX-028	CHECK_OUTSIDE_LOOP	25	25	1888	29	0	4	0	abap-bool 2, de-morgan 1, byte 0, chain 1, cleanup 0, macro-body 0, define 0, with-loop 0
+ABAP-FIX-029	EXIT_OUTSIDE_LOOP	11	11	1891	29	0	0	0	event-block 0, cleanup 0, define 0, macro-body 0
+ABAP-FIX-030	IF_BLOCK_AT_LOOP_END	36	24	1863	29	0	33	0	line-count 28, abap-bool 2, de-morgan 2, byte 0, comment 1, macro-body 0
+ABAP-FIX-031	IF_BLOCK_AT_METHOD_END	82	80	1842	29	0	70	0	line-count 47, abap-bool 11, de-morgan 10, byte 0, comment 2, macro-body 0
