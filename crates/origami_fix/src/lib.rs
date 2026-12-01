@@ -91,6 +91,12 @@ pub fn rule_ids() -> impl Iterator<Item = &'static str> {
 /// statement, its period included, with an empty `with` removes the
 /// statement; a `with` that holds periods ([`Item::period`],
 /// [`Item::Converted`]) splits it, each period ending one output statement.
+///
+/// Engine stage E2b: a range that is a whole statement with a sequence that
+/// keeps the statement's period and has only new tokens behind it, each
+/// added statement ended by a new period, adds statements. An `IF` whose
+/// added statements end with `ENDIF.` re-closes its block when an edit of
+/// the same step removes the `ENDIF` it pairs with ([`Step::block_pair`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
     /// The ID of the rule that reports the edit.

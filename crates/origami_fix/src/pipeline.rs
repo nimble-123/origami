@@ -10,7 +10,9 @@
 //! statements in every step (F.6; none when it is removed, several when it
 //! is split), so each statement of a step belongs to one statement of the
 //! input, and the fallback discards that statement with its whole group: a
-//! removed statement comes back, a split one is restored as one. Every
+//! removed statement comes back, a split one is restored as one. An edit
+//! unit of re-closing (E2b), an opener and the closer removed with it, is
+//! discarded as one: W005 names the opener, the closer goes silently. Every
 //! round discards at least one more statement or ends, so the rounds
 //! are bounded by the number of statements; in practice a round reports
 //! all failures of its step at once.
@@ -18,7 +20,7 @@
 use crate::check::{self, Failures, Mapping, Transition};
 use crate::{Edit, Item, Release, Rule, Step, Violation, apply};
 use origami_syntax::{Code, Diagnostic, TokenIndex};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The result of [`rewrite`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,12 +65,14 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
         return Rewritten::default();
     };
     input.release = release;
-    // Statements whose edits are discarded, with the rule whose step failed.
-    let mut discarded: BTreeMap<usize, (&'static str, Violation)> = BTreeMap::new();
+    // Statements whose edits are discarded; those reported, with the rule
+    // whose step failed (the closer of an edit unit is not reported).
+    let mut discarded: BTreeSet<usize> = BTreeSet::new();
+    let mut reported: BTreeMap<usize, (&'static str, Violation)> = BTreeMap::new();
     loop {
-        let (rule, failures) = match run(&input, &rules, &discarded) {
+        let (rule, failures, units) = match run(&input, &rules, &discarded) {
             Ok((step, applied, origin)) => {
-                let diagnostics = discarded
+                let diagnostics = reported
                     .iter()
                     .map(|(&s, (rule, v))| {
                         let r = &input.statements[s];
@@ -97,9 +101,14 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
         };
         let before = discarded.len();
         let file = failures.get(&None).cloned();
+        let opener_of: BTreeMap<usize, usize> = units.iter().map(|(&o, &c)| (c, o)).collect();
         for (s, v) in failures {
             if let Some(s) = s {
-                discarded.entry(s).or_insert((rule, v));
+                // An edit unit is discarded whole and reported at its opener.
+                let at = opener_of.get(&s).copied().unwrap_or(s);
+                reported.entry(at).or_insert((rule, v));
+                discarded.extend([s, at]);
+                discarded.extend(units.get(&at));
             }
         }
         // A difference outside every statement, or one that discarding
@@ -127,39 +136,42 @@ const MAX_PASSES: usize = 4;
 /// statement of the input that each statement of the output belongs to.
 type Round = (Step, Vec<Applied>, Vec<usize>);
 
+/// What a round that failed gives: the rule whose step failed, the failed
+/// statements of the input, and the edit units of re-closing (E2b) of the
+/// round so far, opener to closer, as statements of the input.
+type Failed = (&'static str, Failures, BTreeMap<usize, usize>);
+
 /// One round: all rules from the input, without the edits in `discarded`
 /// statements, in passes until a pass makes no edit. Returns the output,
 /// the applied edits and, for each statement of the output, the statement
-/// of the input whose group it belongs to. Fails with the rule whose step
-/// failed and the failed statements of the input.
-fn run(
-    input: &Step,
-    rules: &[Rule],
-    discarded: &BTreeMap<usize, (&'static str, Violation)>,
-) -> Result<Round, (&'static str, Failures)> {
+/// of the input whose group it belongs to.
+fn run(input: &Step, rules: &[Rule], discarded: &BTreeSet<usize>) -> Result<Round, Failed> {
     let mut step = input.clone();
     // For each statement of `step`, the statement of the input whose group
     // it belongs to.
     let mut origin: Vec<usize> = (0..input.statements.len()).collect();
     let mut applied: Vec<Applied> = Vec::new();
+    let mut units: BTreeMap<usize, usize> = BTreeMap::new();
     for _ in 0..MAX_PASSES {
         let mut edited = false;
         for rule in rules {
             let mut edits = (rule.edits)(&step);
             edits.retain(|e| {
                 step.statement_of(e.anchor)
-                    .is_none_or(|s| !discarded.contains_key(&origin[s]))
+                    .is_none_or(|s| !discarded.contains(&origin[s]))
             });
             if edits.is_empty() {
                 continue;
             }
             edited = true;
+            let step_units = check::units(&step, &edits);
+            units.extend(step_units.iter().map(|&(o, c)| (origin[o], origin[c])));
             let failed = |failures: Failures| {
                 let failures = failures
                     .into_iter()
                     .map(|(s, v)| (s.map(|s| origin[s]), v))
                     .collect();
-                Err((rule.id, failures))
+                Err((rule.id, failures, units.clone()))
             };
             let failures = check::report(&step, rule.id, rule.check.is_some(), &edits);
             if !failures.is_empty() {
@@ -194,10 +206,20 @@ fn run(
                     _ => follow(&mapping.tokens, a.token, end),
                 };
             }
-            applied.extend(edits.iter().map(|e| Applied {
-                rule: rule.id,
-                token: position(&mapping, e),
-            }));
+            // An edit unit gets one note, at its opener.
+            let closers: BTreeSet<usize> = step_units.iter().map(|&(_, c)| c).collect();
+            applied.extend(
+                edits
+                    .iter()
+                    .filter(|e| {
+                        step.statement_of(e.anchor)
+                            .is_none_or(|s| !closers.contains(&s))
+                    })
+                    .map(|e| Applied {
+                        rule: rule.id,
+                        token: position(&mapping, e),
+                    }),
+            );
             origin = mapping
                 .groups
                 .iter()
@@ -236,15 +258,20 @@ fn next(step: &Step, edits: &[Edit]) -> Result<Step, Violation> {
 
 /// The statements to blame when the output of all `edits` together fails
 /// `next` with `v`: those whose edits fail it on their own (a new token
-/// that opens a literal, a period that ends no statement). If none does,
+/// that opens a literal, a period that ends no statement). An edit unit of
+/// re-closing is applied as one, and blamed at its opener. If none fails,
 /// the whole file.
 fn localize(step: &Step, edits: &[Edit], v: Violation) -> Failures {
+    let opener_of: BTreeMap<usize, usize> = check::units(step, edits)
+        .into_iter()
+        .map(|(o, c)| (c, o))
+        .collect();
     let mut by_statement: BTreeMap<Option<usize>, Vec<Edit>> = BTreeMap::new();
     for e in edits {
-        by_statement
-            .entry(step.statement_of(e.anchor))
-            .or_default()
-            .push(e.clone());
+        let s = step
+            .statement_of(e.anchor)
+            .map(|s| opener_of.get(&s).copied().unwrap_or(s));
+        by_statement.entry(s).or_default().push(e.clone());
     }
     let failures: Failures = by_statement
         .into_iter()

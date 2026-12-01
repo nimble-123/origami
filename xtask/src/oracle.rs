@@ -24,6 +24,10 @@ pub(crate) struct Lexed {
     tokens: Vec<Tok>,
     /// abaplint's statements in source order (used by `fix-oracle`).
     pub statements: Vec<Statement>,
+    /// abaplint's `IF` blocks: where the `If` and its `EndIf` start, line
+    /// and column (used by `fix-oracle`).
+    #[serde(default)]
+    pub ifs: Vec<[u32; 4]>,
 }
 
 #[derive(Deserialize)]
