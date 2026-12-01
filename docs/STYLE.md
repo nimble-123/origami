@@ -1331,6 +1331,10 @@ one column, and the `=` signs of all groups are aligned together
 (ABAP-ALIGN-001). Header additions (`DESTINATION`, `STARTING NEW TASK`,
 `IN UPDATE TASK`, …) stay on the first line.
 
+Approved by the maintainer, Nils Lutz, on 2026-12-01: a `CALL BADI`
+statement has the parameter groups of `CALL METHOD` and is laid out the
+same way.
+
 ```abap
 CALL FUNCTION 'Z_FLIGHT_TRAVEL_CREATE'
   EXPORTING  is_travel   = ls_travel
@@ -1341,6 +1345,9 @@ CALL FUNCTION 'Z_FLIGHT_TRAVEL_CREATE'
              OTHERS      = 2.
 CALL FUNCTION 'Z_SHORT'
   EXPORTING iv_a = 1.
+CALL BADI lo_badi->data_generation
+  EXPORTING out    = out
+  IMPORTING result = lv_result.
 ```
 
 **Compact:** a statement that fits stays on one line; otherwise the groups
@@ -1399,6 +1406,26 @@ MODIFY ENTITIES OF /DMO/I_Travel_M IN LOCAL MODE
     FROM CORRESPONDING #( keys )
     RESULT DATA(accepted)
   FAILED DATA(failed).
+```
+
+Approved by the maintainer, Nils Lutz, on 2026-12-01: `MODIFY AUGMENTING
+ENTITY` and `MODIFY AUGMENTING ENTITIES` are laid out like `MODIFY ENTITY`
+and `MODIFY ENTITIES`; a `RELATING TO … BY …` after an operation starts a
+line at the level of `RESULT …`, and so does a `REQUEST …` after
+`EXECUTE`. The dynamic form `READ|MODIFY ENTITIES [IN LOCAL MODE]
+OPERATIONS op_tab` keeps `OPERATIONS op_tab` on the first line; when it
+does not fit, each response starts a line at the continuation indent.
+
+```abap
+MODIFY AUGMENTING ENTITIES OF /DMO/I_Supplement
+  ENTITY Supplement
+    CREATE BY \_SupplementText
+    FROM suppltext_for_new_suppl
+    RELATING TO entities_create BY relates_create.
+MODIFY ENTITIES IN LOCAL MODE OPERATIONS operation_table
+  FAILED DATA(failed)
+  REPORTED DATA(reported)
+  MAPPED DATA(mapped).
 ```
 
 **Compact:** `ENTITY` and the responses at the continuation indent (two

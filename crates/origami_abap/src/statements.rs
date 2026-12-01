@@ -55,12 +55,12 @@ pub fn parse(p: &mut P) -> Option<Stmt> {
             p.pos = start;
             return None;
         }
-        let eml_ops = ["OPERATIONS", "PRIVILEGED", "FORWARDING"]
-            .iter()
-            .any(|w| p.is(start + 2, w));
-        if (w0 == "READ" || w0 == "MODIFY")
-            && (p.is(start + 1, "ENTITIES") || p.is(start + 1, "ENTITY"))
-            && !eml_ops
+        let augmenting = w0 == "MODIFY"
+            && p.is(start + 1, "AUGMENTING")
+            && (p.is(start + 2, "ENTITIES") || p.is(start + 2, "ENTITY"));
+        if ((w0 == "READ" || w0 == "MODIFY")
+            && (p.is(start + 1, "ENTITIES") || p.is(start + 1, "ENTITY")))
+            || augmenting
         {
             let saved = p.c.mark();
             if let Some(d) = eml(p) {
@@ -72,8 +72,9 @@ pub fn parse(p: &mut P) -> Option<Stmt> {
             return None;
         }
         // `CALL METHOD OF obj 'name'` (OLE) is a keyword statement.
+        // `CALL BADI badi->meth …` has the parameter list of `CALL METHOD`.
         if w0 == "CALL"
-            && (p.is(start + 1, "FUNCTION") || p.is(start + 1, "METHOD"))
+            && (p.is(start + 1, "FUNCTION") || p.is(start + 1, "METHOD") || p.is(start + 1, "BADI"))
             && !(p.is(start + 1, "METHOD") && p.is(start + 2, "OF"))
         {
             let saved = p.c.mark();
@@ -924,6 +925,8 @@ static SPECS: &[Spec] = &[
             "IN",
             "LOCAL",
             "MODE",
+            "FORWARDING",
+            "PRIVILEGED",
         ],
         bare: false,
         ..spec(&["GET", "PERMISSIONS"])
@@ -1535,18 +1538,6 @@ static SPECS: &[Spec] = &[
         all_clauses: true,
 
         ..spec(&["MERGE", "INTO"])
-    },
-    Spec {
-        clauses: &["MAPPED", "FAILED", "REPORTED", "RESULT"],
-        words: &["FORWARDING", "PRIVILEGED", "OPERATIONS"],
-        bare: false,
-        ..spec(&["MODIFY", "ENTITIES"])
-    },
-    Spec {
-        clauses: &["RESULT", "FAILED", "REPORTED"],
-        words: &["PRIVILEGED", "OPERATIONS"],
-        bare: false,
-        ..spec(&["READ", "ENTITIES"])
     },
     // ---- rare and obsolete statements (abaplint statement catalog) --------
     Spec {
@@ -5048,18 +5039,25 @@ fn take_kw(p: &mut P, head: &mut Vec<Doc>) {
     p.pos += 1;
 }
 
-/// `READ ENTITIES OF … | READ ENTITY … | MODIFY ENTITIES OF … | MODIFY ENTITY …`
+/// `READ ENTITIES OF … | READ ENTITY … | MODIFY [AUGMENTING] ENTITIES OF … |
+/// MODIFY [AUGMENTING] ENTITY … | READ|MODIFY ENTITIES … OPERATIONS …`
 /// (ABAP-EML-001). After every keyword that takes an operand, the next token
 /// is an operand, so `REPORTED reported` works.
 fn eml(p: &mut P) -> Option<Doc> {
     let start = p.pos;
-    let mut head = vec![p.kw(start), p.sp(start + 1), p.kw(start + 1)];
-    let plural = p.is(start + 1, "ENTITIES");
-    p.pos = start + 2;
-    if plural {
-        if !p.is(p.pos, "OF") {
-            return None;
-        }
+    let mut head = vec![p.kw(start)];
+    let mut k = start + 1;
+    // `MODIFY AUGMENTING ENTITY|ENTITIES`
+    if p.is(k, "AUGMENTING") {
+        head.extend([p.sp(k), p.kw(k)]);
+        k += 1;
+    }
+    head.extend([p.sp(k), p.kw(k)]);
+    let plural = p.is(k, "ENTITIES");
+    p.pos = k + 1;
+    // The dynamic form `ENTITIES [options] OPERATIONS op_tab [responses]`.
+    let dynamic = plural && !p.is(p.pos, "OF");
+    if plural && !dynamic {
         take_kw(p, &mut head);
         head.push(p.sp(p.pos));
         head.push(p.operand()?);
@@ -5071,11 +5069,20 @@ fn eml(p: &mut P) -> Option<Doc> {
             }
         } else if p.is(p.pos, "PRIVILEGED") {
             take_kw(p, &mut head);
+        } else if p.is(p.pos, "FORWARDING") && p.is(p.pos + 1, "PRIVILEGED") {
+            take_kw(p, &mut head);
+            take_kw(p, &mut head);
         } else {
             break;
         }
     }
-    if !plural {
+    if dynamic {
+        if !p.is(p.pos, "OPERATIONS") {
+            return None;
+        }
+        take_kw(p, &mut head);
+    }
+    if !plural || dynamic {
         head.push(p.sp(p.pos));
         head.push(p.operand()?);
     }
@@ -5128,8 +5135,8 @@ fn eml(p: &mut P) -> Option<Doc> {
                 op_open = false;
                 entity_line = true;
             }
-            "FAILED" | "REPORTED" | "MAPPED" | "RESULT" | "LINK" => {
-                let level = if matches!(w.as_str(), "RESULT" | "LINK") {
+            "FAILED" | "REPORTED" | "MAPPED" | "RESULT" | "LINK" | "REQUEST" => {
+                let level = if matches!(w.as_str(), "RESULT" | "LINK" | "REQUEST") {
                     op_level
                 } else {
                     1
@@ -5142,6 +5149,25 @@ fn eml(p: &mut P) -> Option<Doc> {
                     level,
                     first: i,
                     content: vec![kw, sp, value],
+                    data: vec![],
+                });
+                op_open = false;
+            }
+            // `MODIFY AUGMENTING …`: an operation `RELATING TO orig BY rela`.
+            "RELATING" if p.is(i + 1, "TO") => {
+                let mut content = vec![p.kw(i), p.sp(i + 1), p.kw(i + 1)];
+                p.pos = i + 2;
+                content.extend([p.sp(p.pos), p.operand()?]);
+                if !p.is(p.pos, "BY") {
+                    return None;
+                }
+                content.extend([p.sp(p.pos), p.kw(p.pos)]);
+                p.pos += 1;
+                content.extend([p.sp(p.pos), p.operand()?]);
+                lines.push(EmlLine {
+                    level: op_level,
+                    first: i,
+                    content,
                     data: vec![],
                 });
                 op_open = false;
@@ -5209,7 +5235,7 @@ fn eml(p: &mut P) -> Option<Doc> {
             _ => return None,
         }
     }
-    if lines.is_empty() {
+    if lines.is_empty() && !dynamic {
         return None;
     }
     let mut body = Vec::new();
@@ -5437,6 +5463,68 @@ mod tests {
             (
                 "methods m importing a type i preferred parameter type.",
                 &["METHODS", "IMPORTING", "TYPE", "PREFERRED", "PARAMETER"],
+            ),
+        ];
+        for (src, kw) in cases {
+            assert_eq!(keyword_words(src), *kw, "{src}");
+        }
+    }
+
+    #[test]
+    fn eml_forms_and_names_after_responses() {
+        let cases: &[(&str, &[&str])] = &[
+            (
+                "modify entities in local mode operations op failed mapped reported failed.",
+                &[
+                    "MODIFY",
+                    "ENTITIES",
+                    "IN",
+                    "LOCAL",
+                    "MODE",
+                    "OPERATIONS",
+                    "FAILED",
+                    "REPORTED",
+                ],
+            ),
+            (
+                "read entities forwarding privileged operations operations result result.",
+                &[
+                    "READ",
+                    "ENTITIES",
+                    "FORWARDING",
+                    "PRIVILEGED",
+                    "OPERATIONS",
+                    "RESULT",
+                ],
+            ),
+            (
+                "modify augmenting entity e update from a relating to relating by by.",
+                &[
+                    "MODIFY",
+                    "AUGMENTING",
+                    "ENTITY",
+                    "UPDATE",
+                    "FROM",
+                    "RELATING",
+                    "TO",
+                    "BY",
+                ],
+            ),
+            (
+                "modify entity privileged e execute a from k request request result r.",
+                &[
+                    "MODIFY",
+                    "ENTITY",
+                    "PRIVILEGED",
+                    "EXECUTE",
+                    "FROM",
+                    "REQUEST",
+                    "RESULT",
+                ],
+            ),
+            (
+                "call badi lo_badi->m exporting a = 1.",
+                &["CALL", "BADI", "EXPORTING"],
             ),
         ];
         for (src, kw) in cases {
