@@ -28,7 +28,14 @@ pub(crate) struct Lexed {
     /// and column (used by `fix-oracle`).
     #[serde(default)]
     pub ifs: Vec<[u32; 4]>,
+    /// For a DDLS or DDLX file, the leaves of its annotations as abaplint's
+    /// CDS parser reads them; `None` when it fails (used by `fix-oracle`).
+    #[serde(default)]
+    pub cds: Option<Vec<CdsLeaf>>,
 }
+
+/// One leaf of an annotation: introducer, path, value tokens.
+pub(crate) type CdsLeaf = (String, Vec<String>, Vec<String>);
 
 #[derive(Deserialize)]
 pub(crate) struct Statement {
@@ -290,6 +297,7 @@ mod comment_tests {
                 .collect(),
             statements: Vec::new(),
             ifs: Vec::new(),
+            cds: None,
         }
     }
 

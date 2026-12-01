@@ -25,7 +25,7 @@ use crate::config::{FixConfig, abap_release, known_rules};
 use crate::report::diff::unified;
 use crate::run::{Configs, fix_source, format_source};
 use origami_core::detect::LanguageHint;
-use origami_core::{AbapRelease, Code, FixRule, FormatResult, Language, Options, Rewrite, Status};
+use origami_core::{AbapRelease, Code, FormatResult, Language, Options, Rewrite, Status};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, Write};
@@ -614,20 +614,17 @@ fn line_ranges(v: &Value) -> Result<Vec<(u32, u32)>, String> {
         .collect()
 }
 
-/// The `rules` argument of `fix` and `fix_files`: the rules of the call,
-/// each once and in ID order, or `None` to use those of the configuration.
-fn rules_arg(a: &Value) -> Result<Option<Vec<FixRule>>, String> {
+/// The `rules` argument of `fix` and `fix_files`: the IDs of the rules of
+/// the call, ABAP and CDS, each once and in ID order, or `None` to use those
+/// of the configuration.
+fn rules_arg(a: &Value) -> Result<Option<Vec<String>>, String> {
     let ids = optional(a, "rules", "an array of strings", |v| {
         v.as_array()?
             .iter()
             .map(Value::as_str)
             .collect::<Option<Vec<_>>>()
     })?;
-    ids.map(|ids| {
-        known_rules(&ids, "rules")
-            .map(|ids| ids.iter().filter_map(|id| origami_fix::rule(id)).collect())
-    })
-    .transpose()
+    ids.map(|ids| known_rules(&ids, "rules")).transpose()
 }
 
 /// The `abap_release` argument of `fix` and `fix_files`, or `None` to use
@@ -655,7 +652,7 @@ enum Mode<'a> {
     /// `origami fix`; `rules` and `release` are the `rules` and
     /// `abap_release` arguments, which replace those of the configuration.
     Fix {
-        rules: Option<&'a [FixRule]>,
+        rules: Option<&'a [String]>,
         release: Option<AbapRelease>,
     },
 }
@@ -695,13 +692,17 @@ impl Mode<'_> {
                 } else {
                     "fix.rules"
                 };
-                let fix = FixConfig {
-                    rules: rules.map_or(configured.rules, <[FixRule]>::to_vec),
-                    release: release.or(configured.release),
+                let release = release.or(configured.release);
+                let fix = match rules {
+                    Some(ids) => FixConfig::of(ids, release),
+                    None => FixConfig {
+                        release,
+                        ..configured
+                    },
                 };
                 let f = fix_source(input, hint, opts, &fix);
                 let fixed = FixInfo {
-                    rules: fix.rules.iter().map(|r| r.id).collect(),
+                    rules: fix.ids(),
                     rewrites: f.rewrites,
                     not_running: fix.not_running(key),
                 };
