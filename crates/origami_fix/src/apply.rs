@@ -52,6 +52,8 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
     // removed statement, by its first token, the piece after it.
     let mut removed_ends: Vec<usize> = Vec::new();
     let mut after_removed: BTreeMap<usize, usize> = BTreeMap::new();
+    // The tokens after the statements with added statements (E2b).
+    let mut extended_ends: BTreeSet<usize> = BTreeSet::new();
     let input = |k: usize, glued: bool| Piece {
         input: Some(k),
         text: tokens[k].text(text),
@@ -72,6 +74,9 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
             after_removed.insert(i, pieces.len());
             removed_ends.push(e.range.end);
         } else {
+            if tokens[e.range.end - 1].kind == PERIOD {
+                extended_ends.insert(e.range.end);
+            }
             first_of.resize(pieces.len(), None);
             first_of.push(Some(i));
         }
@@ -245,8 +250,16 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
                         // takes those in front of the range, the token
                         // after a range those after its last token.
                         // The trivia of a removed statement in between is
-                        // not kept, only the trivia behind it.
+                        // not kept, only the trivia behind it. The token
+                        // after added statements (E2b) keeps the line breaks
+                        // behind the kept period and its comment.
                         let in_order = p.input.and_then(|r| {
+                            if extended_ends.contains(&r) {
+                                let k = TokenIndex((r - 1) as u32);
+                                let trail = step.comments(k, TriviaPosition::Trailing).last();
+                                let from = trail.map_or(tokens[r - 1].end, |c| c.end);
+                                return Some(newlines(from, tokens[r].start));
+                            }
                             let before = (0..r).rev().find(|&k| piece_of[k].is_some());
                             let (from, q) = match before {
                                 Some(k) => (tokens[k].end, piece_of[k]?),
@@ -385,8 +398,32 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
         out.push_str(p.text);
         ends.push(out.len());
     }
-    // The text after the last token, also when its statement is removed.
-    out.push_str(&text[tokens[n - 1].end as usize..]);
+    // The text after the last token. When another piece is written last (the
+    // last statement is removed, or added statements follow it), the comments
+    // that trail that piece come first, and those of the last token are
+    // already written.
+    let end = tokens[n - 1].end as usize;
+    match pieces.last() {
+        Some(p) if p.input == Some(n - 1) => out.push_str(&text[end..]),
+        last => {
+            if let Some(p) = last {
+                let mut at = p.input.map(|k| tokens[k].end);
+                for &c in &trailing[pieces.len() - 1] {
+                    let from = blank_from(c.start);
+                    if at == Some(from) {
+                        out.push_str(span(from, c.start));
+                    } else {
+                        out.push(' ');
+                    }
+                    out.push_str(c.text(text));
+                    at = Some(c.end);
+                }
+            }
+            let own = step.comments(TokenIndex((n - 1) as u32), TriviaPosition::Trailing);
+            let from = own.last().map_or(end, |c| c.end as usize);
+            out.push_str(&text[from..]);
+        }
+    }
     out
 }
 

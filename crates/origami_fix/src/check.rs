@@ -7,9 +7,13 @@
 //! removed statement, one more for each period its edits add), the tokens
 //! of each group (the input's, with each edit's range replaced by its
 //! sequence) and where each comment must be ("Comments of removed and moved
-//! tokens"), then compares the output with that token by token.
+//! tokens"), then compares the output with that token by token. The blocks
+//! of the output come from its structural pass: each statement keeps its
+//! role in a block, and a group of several statements closes every block it
+//! opens, a re-closed opener with the closer added behind it (E2b).
 
 use crate::{Edit, Item, Step, Violation};
+use origami_abap::block_pairs::Role;
 use origami_abap::kinds::{COLON, COMMA, OPAQUE, PERIOD, PRAGMA};
 use origami_syntax::{TokenIndex, Trivia, TriviaPosition};
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +36,9 @@ pub(crate) struct Mapping {
     /// For each input statement, its group: the indices of its output
     /// statements.
     pub groups: Vec<Range<usize>>,
+    /// The edit units of re-closing (E2b): for the opener its removed
+    /// closer, for the closer its opener, as input statements.
+    pub units: BTreeMap<usize, usize>,
 }
 
 /// One step as a rule's check (F.3) sees it, after the generic checks of
@@ -74,12 +81,87 @@ impl<'a> Transition<'a> {
         let s = self.before.statement_of(edit.anchor)?;
         self.mapping.groups.get(s).cloned()
     }
+
+    /// The other half of `edit`'s edit unit when it re-closes a block (E2b):
+    /// for the edit of the opener, the input statement of the closer it
+    /// removes with it; for the removal of that closer, the input statement
+    /// of the opener. `None` for any other edit.
+    pub fn reclosed(&self, edit: &Edit) -> Option<usize> {
+        let s = self.before.statement_of(edit.anchor)?;
+        self.mapping.units.get(&s).copied()
+    }
 }
 
 /// Whether `e` removes statement `s` of `step` (E2): its range is the whole
 /// statement, period included, and its sequence is empty.
 pub(crate) fn removes(step: &Step, s: usize, e: &Edit) -> bool {
     e.with.is_empty() && e.range == step.statements[s]
+}
+
+/// Where `e` keeps the period of statement `s` with added statements behind
+/// it (E2b): the index of the kept period in the sequence. Its range is the
+/// whole statement.
+pub(crate) fn extends(step: &Step, s: usize, e: &Edit) -> Option<usize> {
+    let r = &step.statements[s];
+    if e.range != *r {
+        return None;
+    }
+    let period = r.end - 1;
+    let k = e
+        .with
+        .iter()
+        .position(|x| matches!(x, Item::Kept { token, .. } if token.0 as usize == period))?;
+    (k + 1 < e.with.len()).then_some(k)
+}
+
+/// The edit units of re-closing (E2b) among `edits`, as statements of
+/// `step`: an opener that an edit extends, and its closer, which an edit
+/// removes. Whether they are valid, [`report`] decides.
+pub(crate) fn units(step: &Step, edits: &[Edit]) -> Vec<(usize, usize)> {
+    let statement = |e: &Edit| step.statement_of(e.anchor);
+    let removed: BTreeSet<usize> = edits
+        .iter()
+        .filter_map(|e| statement(e).filter(|&s| removes(step, s, e)))
+        .collect();
+    if removed.is_empty() {
+        return Vec::new();
+    }
+    edits
+        .iter()
+        .filter_map(|e| {
+            let o = statement(e)?;
+            extends(step, o, e)?;
+            let c = step.block_pair(o)?;
+            let opener = matches!(step.block_role(o), Some(Role::Opener(_)));
+            (opener && removed.contains(&c)).then_some((o, c))
+        })
+        .collect()
+}
+
+/// Whether a statement between opener `o` and its closer `c` belongs to the
+/// block itself (`ELSE`, `ELSEIF`, `WHEN`, `CATCH`).
+fn holds_intermediate(step: &Step, o: usize, c: usize) -> bool {
+    let mut depth = 0usize;
+    for k in o + 1..c {
+        match step.block_role(k) {
+            Some(Role::Opener(_)) => depth += 1,
+            Some(Role::Closer) => depth = depth.saturating_sub(1),
+            Some(Role::Intermediate) if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the added statements of `e`, whose period stands at `k`, end with
+/// the closer `closer` alone and a period: `ENDIF.`.
+fn ends_with_closer(e: &Edit, k: usize, closer: &str) -> bool {
+    let added = &e.with[k + 1..];
+    matches!(added, [.., Item::New { text, .. }, Item::New { text: p, .. }]
+        if added.len() >= 2
+            && text.eq_ignore_ascii_case(closer)
+            && p == "."
+            && (added.len() == 2 || added[added.len() - 3].is_period()))
 }
 
 /// The size of the group of each statement of `step` (F.6): none for a
@@ -108,8 +190,10 @@ pub(crate) fn group_sizes(step: &Step, edits: &[Edit]) -> Vec<usize> {
 /// period unless it removes the statement (F.6) and no verbatim token
 /// (F.5), it keeps only tokens of its range and each once, a converted
 /// comma being a comma (F.2), it keeps every pragma of its range next to a
-/// token that stood next to it (F.4), it neither removes nor splits a
-/// statement that opens or closes a block (F.6), a removed statement has no
+/// token that stood next to it (F.4), added statements stand behind the
+/// kept period and hold new tokens only (F.6), it neither removes, splits
+/// nor extends a statement that opens or closes a block, except as an edit
+/// unit that re-closes an `IF` block (F.6, E2b), a removed statement has no
 /// comment but those that lead it, and a token stays after it when it has
 /// those (F.4), and the ranges of two edits neither overlap nor touch
 /// unless they lie in different statements (F.2).
@@ -150,6 +234,7 @@ pub(crate) fn report(step: &Step, rule: &str, has_check: bool, edits: &[Edit]) -
             });
         }
     }
+    reclosing(step, edits, &mut failures);
     // The comments that lead a removed statement lead the first token that
     // stays after it; there must be one.
     if removed.values().any(|&led| led) {
@@ -168,6 +253,67 @@ pub(crate) fn report(step: &Step, rule: &str, has_check: bool, edits: &[Edit]) -
         }
     }
     failures
+}
+
+/// The edit units of re-closing (E2b): an extended opener re-closes its
+/// block, with a closer of its kind as its last added statement, only when
+/// an edit of the step removes the closer it pairs with and no statement of
+/// the block stands between them; a closer is removed only with such an
+/// opener. Both edits passed [`report_one`].
+fn reclosing(step: &Step, edits: &[Edit], failures: &mut Failures) {
+    let removing = |e: &Edit| step.statement_of(e.anchor).filter(|&s| removes(step, s, e));
+    // The closers removed by an edit, and those whose edit passed.
+    let removed_by_edit: BTreeSet<usize> = edits.iter().filter_map(removing).collect();
+    let passed = |s: usize| !failures.contains_key(&Some(s));
+    let removed: BTreeSet<usize> = removed_by_edit
+        .iter()
+        .copied()
+        .filter(|&s| passed(s))
+        .collect();
+    let mut openers = BTreeSet::new();
+    let mut found: Vec<(usize, Violation)> = Vec::new();
+    for e in edits {
+        let Some(o) = step.statement_of(e.anchor).filter(|&o| passed(o)) else {
+            continue;
+        };
+        let (Some(k), Some(Role::Opener(closer))) = (extends(step, o, e), step.block_role(o))
+        else {
+            continue;
+        };
+        let c = step.block_pair(o).unwrap_or(o);
+        let fail = |m: &str| Some(Violation::new("F.6", m));
+        let failed = if removed_by_edit.contains(&c) && !removed.contains(&c) {
+            // The unit fails with its closer.
+            failures.get(&Some(c)).cloned()
+        } else if !removed.contains(&c) {
+            fail("an opener gets added statements, but its closer is not removed in the step")
+        } else if !ends_with_closer(e, k, closer) {
+            fail("the last added statement of a re-closed opener is not its closer alone")
+        } else if holds_intermediate(step, o, c) {
+            fail("a statement of the block stands between the re-closed opener and its closer")
+        } else {
+            None
+        };
+        match failed {
+            Some(v) => found.push((o, v)),
+            None => {
+                openers.insert(o);
+            }
+        }
+    }
+    for &c in &removed {
+        let closer = step.block_role(c) == Some(Role::Closer);
+        if closer && !step.block_pair(c).is_some_and(|o| openers.contains(&o)) {
+            let v = Violation::new(
+                "F.6",
+                "a closer is removed without its opener re-closing the block",
+            );
+            found.push((c, v));
+        }
+    }
+    for (s, v) in found {
+        failures.entry(Some(s)).or_insert(v);
+    }
 }
 
 fn report_one(
@@ -200,9 +346,12 @@ fn report_one(
         return Err(Violation::new("F.1", "the anchor lies outside the range"));
     }
     let whole = removes(step, s, e);
+    let extended = extends(step, s, e);
     for i in r.clone() {
         match step.tokens()[i].kind {
-            PERIOD if !whole => return Err(Violation::new("F.6", "an edit names a period")),
+            PERIOD if !whole && extended.is_none() => {
+                return Err(Violation::new("F.6", "an edit names a period"));
+            }
             OPAQUE => return Err(Violation::new("F.5", "an edit names a verbatim region")),
             _ => {}
         }
@@ -226,11 +375,45 @@ fn report_one(
             ));
         }
     }
+    // Added statements (E2b): the tokens in front of the kept period are
+    // the first output statement; behind it stand statements of new tokens
+    // only, each ended by a new period.
+    if let Some(k) = extended {
+        let added = &e.with[k + 1..];
+        if e.with[..k].iter().any(Item::is_period) {
+            return Err(Violation::new(
+                "F.6",
+                "a period stands in front of the kept period of added statements",
+            ));
+        }
+        if added.iter().any(|x| !matches!(x, Item::New { .. })) {
+            return Err(Violation::new(
+                "F.6",
+                "an added statement holds a kept token",
+            ));
+        }
+        if !added.last().is_some_and(Item::is_period) {
+            return Err(Violation::new(
+                "F.6",
+                "the added statements do not end with a period",
+            ));
+        }
+    }
+    // An opener or closer is removed, split or extended only to re-close an
+    // `IF` block (E2b), whose pairing `reclosing` checks.
     if (whole || e.with.iter().any(Item::is_period)) && step.opens_or_closes_block(s) {
-        return Err(Violation::new(
-            "F.6",
-            "an edit removes or splits a statement that opens or closes a block",
-        ));
+        let if_block = |o: usize| step.block_role(o) == Some(Role::Opener("ENDIF"));
+        let reclosing = match step.block_role(s) {
+            Some(Role::Opener(_)) => extended.is_some() && if_block(s),
+            Some(Role::Closer) => whole && step.block_pair(s).is_some_and(if_block),
+            _ => false,
+        };
+        if !reclosing {
+            return Err(Violation::new(
+                "F.6",
+                "an edit removes or splits a statement that opens or closes a block",
+            ));
+        }
     }
     // A pragma stays, next to a token it stood next to: the token before it
     // still stands before it, or the token after it still after it.
@@ -282,7 +465,12 @@ pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures,
         tokens: vec![None; before.tokens().len()],
         edits: BTreeMap::new(),
         groups: Vec::with_capacity(before.statements.len()),
+        units: BTreeMap::new(),
     };
+    for (o, c) in units(before, edits) {
+        mapping.units.insert(o, c);
+        mapping.units.insert(c, o);
+    }
     let mut failures = Failures::new();
     let mut by_statement: BTreeMap<usize, Vec<&Edit>> = BTreeMap::new();
     for e in edits {
@@ -394,14 +582,18 @@ fn statement(
     let mut expected = Vec::with_capacity(range.len());
     let mut starts = BTreeMap::new();
     // The last token of each output statement of the group, as an index
-    // into `expected`: each period of a sequence, then the statement's own.
+    // into `expected`: each period of a sequence, the statement's own when
+    // added statements follow it (E2b), and the last token.
     let mut ends = Vec::with_capacity(group.len());
+    let period = range.end - 1;
     let mut i = range.start;
     while i < range.end {
         if let Some(e) = by_start.get(&i) {
             starts.insert(i, expected.len());
             for x in &e.with {
-                if x.is_period() {
+                let kept_period =
+                    matches!(x, Item::Kept { token, .. } if token.0 as usize == period);
+                if x.is_period() || kept_period {
                     ends.push(expected.len());
                 }
                 expected.push(match x {
@@ -424,7 +616,11 @@ fn statement(
             format!("{} tokens expected, {} found", expected.len(), out.len()),
         ));
     }
-    ends.push(expected.len() - 1);
+    // Added statements end with a period of the sequence, other statements
+    // with their own.
+    if ends.last() != Some(&(expected.len() - 1)) {
+        ends.push(expected.len() - 1);
+    }
     if ends.len() != group.len()
         || group
             .clone()
@@ -536,6 +732,7 @@ fn statement(
             ));
         }
     }
+    blocks(before, after, s, &group)?;
     for (i, j) in pos.iter().enumerate() {
         if let Some(j) = j {
             mapping.tokens[range.start + i] = Some(TokenIndex((out.start + j) as u32));
@@ -543,6 +740,57 @@ fn statement(
     }
     for (r, j) in starts {
         mapping.edits.insert(r, out.start + j);
+    }
+    Ok(())
+}
+
+/// The blocks of statement `s`'s group in the output, by the structural
+/// pass over it (F.6): a group of one statement opens or closes a block
+/// only as the statement did, of the same kind. In a larger group, every block a statement of the group opens
+/// is closed in it, in the nesting the structural pass found, and no
+/// statement of it closes or belongs to a block opened outside it; the first
+/// statement of an opener or an intermediate keeps its role, and an opener
+/// is closed by the last statement of its group (re-closing, E2b).
+fn blocks(before: &Step, after: &Step, s: usize, group: &Range<usize>) -> Result<(), Violation> {
+    let fail = |message: &str| Err(Violation::new("F.6", message));
+    let role = before.block_role(s);
+    if group.len() == 1 {
+        let block = |r: Option<Role>| matches!(r, Some(Role::Opener(_) | Role::Closer));
+        let found = after.block_role(group.start);
+        if (block(role) || block(found)) && found != role {
+            return fail("the statement changes its role in a block");
+        }
+        return Ok(());
+    }
+    let mut open: Vec<&str> = Vec::new();
+    let mut rest = group.clone();
+    if let Some(r @ (Role::Opener(_) | Role::Intermediate)) = role {
+        if after.block_role(group.start) != Some(r) {
+            return fail("the statement changes its role in a block");
+        }
+        if let Role::Opener(closer) = r {
+            open.push(closer);
+        }
+        rest.start += 1;
+    }
+    for o in rest {
+        match after.block_role(o) {
+            Some(Role::Opener(closer)) => open.push(closer),
+            Some(Role::Closer) if open.pop().is_none() => {
+                return fail("an added closer closes a block opened outside its group");
+            }
+            Some(Role::Intermediate) if open.is_empty() => {
+                return fail("an added statement belongs to a block opened outside its group");
+            }
+            _ => {}
+        }
+    }
+    if !open.is_empty() {
+        return fail("a block opened in the group is not closed in it");
+    }
+    if matches!(role, Some(Role::Opener(_))) && after.block_pair(group.start) != Some(group.end - 1)
+    {
+        return fail("the re-closed opener does not pair with the closer added behind it");
     }
     Ok(())
 }
