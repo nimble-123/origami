@@ -1,8 +1,9 @@
 //! `cargo xtask <task>`: corpus fetch/run/bless, explain, freq, oracle, fix-oracle, fix-compare, bench-check,
-//! bench-compare, bench-matrix, release-diff, ci. Run from anywhere inside the repository.
+//! bench-compare, bench-fix, bench-matrix, release-diff, ci. Run from anywhere inside the repository.
 
 mod bench_check;
 mod bench_compare;
+mod bench_fix;
 mod bench_matrix;
 mod ci;
 mod corpus;
@@ -79,6 +80,8 @@ fn main() -> ExitCode {
         ["bench-check", rest @ ..] => bench_check::run(rest),
         ["bench-compare"] => bench_compare::run(),
         ["bench-compare", "--report"] => bench_compare::report_only(),
+        ["bench-fix"] => bench_fix::run(),
+        ["bench-fix", "--report"] => bench_fix::report_only(),
         ["bench-matrix"] => bench_matrix::run(),
         ["bench-matrix", "--report"] => bench_matrix::report_only(),
         ["release-diff", rest @ ..] => release_diff::run(rest),
@@ -86,7 +89,7 @@ fn main() -> ExitCode {
         ["idempotency"] => idempotency::run(),
         ["ci", rest @ ..] => ci::run(rest),
         _ => Err(
-            "usage: cargo xtask <corpus fetch|corpus run [--hashes FILE]|corpus bless|explain FILE|explain --corpus|freq [N]|oracle|fix-oracle|fix-compare [work-dir]|bench-check [hyperfine.json...]|bench-compare [--report]|bench-matrix [--report]|release-diff [tag]|stress [n] [seed]|idempotency|ci [--full]>"
+            "usage: cargo xtask <corpus fetch|corpus run [--hashes FILE]|corpus bless|explain FILE|explain --corpus|freq [N]|oracle|fix-oracle|fix-compare [work-dir]|bench-check [hyperfine.json...]|bench-compare [--report]|bench-fix [--report]|bench-matrix [--report]|release-diff [tag]|stress [n] [seed]|idempotency|ci [--full]>"
                 .into(),
         ),
     };

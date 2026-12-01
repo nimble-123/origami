@@ -8,11 +8,13 @@ import com.sap.adt.abapcleaner.rulebase.*;
 import java.nio.file.*;
 import java.util.*;
 
-// Usage: Bench <default|essential|layout|parse> <file-list> <passes> [per-file-out]
+// Usage: Bench <default|essential|layout|fix|fix-layout|parse> <file-list> <passes> [per-file-out]
 // layout: Compare.layoutProfile(), the default profile reduced to layout rules.
+// fix: Compare.fixProfile(false), only the rules that correspond to the ABAP
+// rules of `origami fix`; fix-layout: those and the layout rules.
 // With per-file-out, the last pass writes one line per file:
 // "<microseconds>\t<path>\t<1 if ABAP Cleaner reported an error, else 0>"
-// (used by `cargo xtask bench-matrix` and `cargo xtask bench-compare`).
+// (used by `cargo xtask bench-matrix`, `bench-compare` and `bench-fix`).
 public class Bench {
   public static void main(String[] a) throws Exception {
     Program.initialize(null, "");
@@ -24,6 +26,8 @@ public class Bench {
     Profile profile = switch (mode) {
       case "essential" -> Profile.createEssential();
       case "layout" -> Compare.layoutProfile();
+      case "fix" -> Compare.fixProfile(false);
+      case "fix-layout" -> Compare.fixProfile(true);
       default -> Profile.createDefault();
     };
     StringBuilder perFile = new StringBuilder();

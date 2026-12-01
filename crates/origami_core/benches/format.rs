@@ -1,9 +1,9 @@
 //! In-process benchmarks. Per language, the corpus file at the median line
-//! count (when `cargo xtask corpus fetch` has run), plus a generated
-//! 50,000-line ABAP file.
+//! count (when `cargo xtask corpus fetch` has run), `fix` with all its rules
+//! on the median ABAP class, plus a generated 50,000-line ABAP file.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use origami_core::{LanguageHint, Options, format};
+use origami_core::{AbapRelease, FixRule, LanguageHint, Options, fix, format};
 use std::hint::black_box;
 use std::path::Path;
 
@@ -57,6 +57,18 @@ fn benches(c: &mut Criterion) {
                 b.iter(|| format(black_box(&bytes), &hint, &opts))
             });
         }
+    }
+    // The id starts with `median`, so `cargo xtask bench-check` holds `fix`
+    // to the same in-process target as `format`.
+    if let Some((name, bytes)) = median_corpus_file(".clas.abap") {
+        let rules: Vec<FixRule> = origami_fix::rule_ids()
+            .filter_map(origami_fix::rule)
+            .collect();
+        let release = Some(AbapRelease::new(7, 58));
+        let hint = LanguageHint::Path(name);
+        c.bench_function("median.clas.abap.fix", |b| {
+            b.iter(|| fix(black_box(&bytes), &hint, &opts, &rules, release))
+        });
     }
     let big = generated_abap(50_000);
     let hint = LanguageHint::Explicit(origami_core::Language::Abap);

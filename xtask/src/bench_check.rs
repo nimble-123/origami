@@ -2,7 +2,8 @@
 //! tolerance.
 //!
 //! * criterion medians (`target/criterion/median.*/new/estimates.json`) are
-//!   the in-process p50 per language: target 10 ms;
+//!   the in-process p50 per language, and of `fix` with all rules on the
+//!   median ABAP class (`median.clas.abap.fix`): target 10 ms;
 //! * each hyperfine export given on the command line is checked: files named
 //!   `single-*.json` against the end-to-end p95 target of 50 ms, and
 //!   `thousand.json` against the 1,000-file target of 1 s (mean).

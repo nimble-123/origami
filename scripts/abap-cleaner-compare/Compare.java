@@ -9,6 +9,7 @@ import java.util.*;
 
 // Usage:
 //   Compare profile                      rules of the layout-only profile
+//   Compare fix-profile                  rules of fixProfile(false)
 //   Compare format <in> <out>            clean one file with that profile
 //   Compare format-all <file-list> <dir> clean many files into <dir>/<n>.abap
 //                                        (a file ABAP Cleaner fails on is copied)
@@ -50,6 +51,33 @@ public class Compare {
     return p;
   }
 
+  /** ABAP Cleaner's rules that correspond to the 32 ABAP rules of
+   * `origami fix` (`RULES` in xtask/src/fix_compare.rs). */
+  static final Set<RuleID> FIX_RULES = EnumSet.of(
+      RuleID.COMPARISON_OPERATOR, RuleID.NOT_IS, RuleID.CHAIN_OF_ONE, RuleID.MOVE_TO,
+      RuleID.ADD_TO_ETC, RuleID.CALCULATION_ASSIGNMENT, RuleID.NEEDLESS_PARENTHESES,
+      RuleID.EXPORTING_KEYWORD, RuleID.ESCAPE_CHAR_FOR_PARAMS, RuleID.CREATE_OBJECT,
+      RuleID.RAISE_TYPE, RuleID.CALL_METHOD, RuleID.RECEIVING_KEYWORD,
+      RuleID.DESCRIBE_TABLE, RuleID.IMPLICIT_TYPE, RuleID.CLASS_DEFINITION,
+      RuleID.ASSERT_PARAMETER_ORDER, RuleID.STRING_TEMPLATE, RuleID.VALUE_STATEMENT,
+      RuleID.EMPTY_COMMAND, RuleID.EMPTY_SECTIONS, RuleID.NEEDLESS_CLEAR,
+      RuleID.DECLARATION_CHAIN, RuleID.EQUALS_SIGN_CHAIN, RuleID.CHECK_IN_LOOP,
+      RuleID.CHECK_OUTSIDE_LOOP, RuleID.EXIT_OUTSIDE_LOOP, RuleID.IF_BLOCK_AT_LOOP_END,
+      RuleID.IF_BLOCK_AT_METHOD_END, RuleID.COMMENT_TYPE, RuleID.END_OF_COMMENT,
+      RuleID.PSEUDO_COMMENT);
+
+  /** The default profile with only FIX_RULES active, with their default
+   * options; with `layout`, also the rules of the layout profile. Used by
+   * ../abap-cleaner-bench/Bench.java (modes "fix" and "fix-layout",
+   * `cargo xtask bench-fix`). */
+  static Profile fixProfile(boolean layout) {
+    Profile p = layout ? layoutProfile() : Profile.createDefault();
+    for (Rule r : p.getAllRules()) {
+      r.isActive = (layout && r.isActive) || FIX_RULES.contains(r.getID());
+    }
+    return p;
+  }
+
   /** Cleaned code, or null on a parse, cleanup or check error. */
   static String clean(Profile p, String name, String code) {
     Task t = Job.createForSingleCodeDocument(
@@ -70,6 +98,11 @@ public class Compare {
     switch (a[0]) {
       case "profile" -> {
         for (Rule r : layoutProfile().getRulesSortedByGroup()) {
+          if (r.isActive) System.out.println(r.getID());
+        }
+      }
+      case "fix-profile" -> {
+        for (Rule r : fixProfile(false).getRulesSortedByGroup()) {
           if (r.isActive) System.out.println(r.getID());
         }
       }

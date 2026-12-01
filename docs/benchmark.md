@@ -71,6 +71,10 @@ The comparison with ABAP Cleaner's layout and default profile, cold and warm, fo
   <img alt="Time to format all ABAP files of the test corpus: ABAP Cleaner with its default and its layout profile, origami on one thread and on one thread per core." src="assets/benchmark.svg" width="860">
 </picture>
 
+## `origami fix`
+
+The cost of `origami fix` next to `format`, per file, for the whole corpus and per rule, and against ABAP Cleaner with the rules that correspond to origami's: [benchmark-fix.md](benchmark-fix.md).
+
 ## Reproduce
 
 ```sh
