@@ -19,12 +19,14 @@ mod apply;
 pub mod cds;
 mod check;
 pub mod checks;
+mod notes;
 mod pipeline;
 mod release;
 pub mod rules;
 mod step;
 
 pub use check::Transition;
+pub use notes::{rewrite_note, rule_note};
 pub use pipeline::{Applied, Rewritten, rewrite};
 pub use release::Release;
 pub use step::Step;
@@ -61,6 +63,23 @@ impl Rule {
     pub fn runs_at(&self, release: Option<Release>) -> bool {
         self.min_release
             .is_none_or(|min| release.is_some_and(|r| r >= min))
+    }
+
+    /// The W102 message when the rule does not run at `release`, naming
+    /// `key`, the setting or argument the rules came from.
+    pub fn not_running(&self, key: &str, release: Option<Release>) -> Option<String> {
+        if self.runs_at(release) {
+            return None;
+        }
+        let min = self.min_release?;
+        let release = match release {
+            Some(r) => format!("is {r}"),
+            None => "is not set".into(),
+        };
+        Some(format!(
+            "`{}` in `{key}` does not run: it needs `abap_release` {min} or later, and `abap_release` {release}",
+            self.id
+        ))
     }
 }
 

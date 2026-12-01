@@ -153,8 +153,9 @@ jobs:
       - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
       - run: cargo +${{ matrix.toolchain }} test --workspace
 
-  # origami_wasm for the browser: the build site.yml deploys, and the C ABI
-  # (alloc, review, dealloc) called from Node like the playground worker does.
+  # origami_wasm for the browser: the build site.yml deploys (origami.wasm and
+  # origami-fix.wasm), and the C ABI (alloc, review, fix, dealloc) called from
+  # Node like the playground worker does.
   wasm:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.wasm != 'false' }}
@@ -169,7 +170,7 @@ jobs:
           node-version: 22
       - run: rustup target add wasm32-unknown-unknown
       - run: sh site/build.sh
-      - run: node crates/origami_wasm/tests/smoke.mjs site/dist/origami.wasm
+      - run: node crates/origami_wasm/tests/smoke.mjs site/dist/origami.wasm site/dist/origami-fix.wasm
 
   # The composite action (action.yml) against a released binary: download,
   # checksum, attestation, run. Read-only and without secrets: the action only

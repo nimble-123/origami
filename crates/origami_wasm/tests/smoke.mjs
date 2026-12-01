@@ -1,6 +1,7 @@
 // Smoke test of the origami.wasm C ABI (alloc -> review -> dealloc), the way
-// site/worker.js calls it. Plain Node, no dependencies.
-//   node crates/origami_wasm/tests/smoke.mjs [path/to/origami_wasm.wasm]
+// site/worker.js calls it, and of origami-fix.wasm (fix, rules), the second
+// module the playground loads for Fix mode. Plain Node, no dependencies.
+//   node crates/origami_wasm/tests/smoke.mjs [origami.wasm [origami-fix.wasm]]
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -69,5 +70,59 @@ const before = wasm.memory.buffer.byteLength;
 for (let i = 0; i < 2000; i++) review("lv_a = 1. lv_b = 2.\n");
 const after = wasm.memory.buffer.byteLength;
 assert.ok(after <= before + 65536 * 4, `memory grew from ${before} to ${after}: a buffer leaks`);
+
+// origami-fix.wasm: everything above, and origami fix. The first module has no
+// `fix`: the page's first load stays small. (Without the second path, the
+// default build of the crate is tested, which has it.)
+if (process.argv[3]) {
+  assert.ok(!("fix" in wasm) && !("rules" in wasm), "origami.wasm must not export fix or rules");
+  const w = (await WebAssembly.instantiate(await readFile(process.argv[3]), {})).instance.exports;
+  for (const name of ["memory", "alloc", "dealloc", "review", "lex", "fix", "rules", "result_len"]) {
+    assert.ok(name in w, `origami-fix.wasm: missing export: ${name}`);
+  }
+  const take = (res) => {
+    const len = w.result_len();
+    const json = new TextDecoder().decode(new Uint8Array(w.memory.buffer, res, len));
+    w.dealloc(res, len);
+    return JSON.parse(json);
+  };
+  const put = (text) => {
+    const bytes = new TextEncoder().encode(text);
+    const ptr = w.alloc(bytes.length);
+    new Uint8Array(w.memory.buffer, ptr, bytes.length).set(bytes);
+    return [ptr, bytes.length];
+  };
+  const fix = (source, rules, release = null, cds = false) =>
+    take(w.fix(...put(source), cds ? 1 : 0, 120, 2, 0, 0, ...put(JSON.stringify({ rules, release }))));
+
+  const list = take(w.rules());
+  assert.equal(list.length, 33);
+  assert.ok(list.every((r) => r.text && Array.isArray(r.kinds)), "every rule has a text and kinds");
+  assert.equal(list.find((r) => r.id === "ABAP-FIX-006").min_release, "7.54");
+  assert.equal(list.find((r) => r.id === "ABAP-FIX-001").min_release, null);
+
+  // A rewrite, with its rule ID and line; the output is formatted.
+  let f = fix("IF a EQ b.\n  x = 1.\nENDIF.\n", ["ABAP-FIX-001"]);
+  assert.equal(f.output, "IF a = b.\n  x = 1.\nENDIF.\n");
+  assert.equal(f.rewrites[0].rule, "ABAP-FIX-001");
+  assert.equal(f.rewrites[0].line, 1);
+  assert.equal(f.rewrites[0].text, "ABAP-FIX-001: comparison operator replaced");
+  // No rule: only layout.
+  f = fix("IF a EQ b.\nENDIF.\n", []);
+  assert.equal(f.output, "IF a EQ b.\nENDIF.\n");
+  assert.equal(f.rewrites.length, 0);
+  // A rule that needs a later release does not run: W102.
+  f = fix("a = a + 1.\n", ["ABAP-FIX-006"], "7.52");
+  assert.equal(f.output, "a = a + 1.\n");
+  assert.equal(f.diagnostics[0].code, "W102");
+  assert.equal(fix("a = a + 1.\n", ["ABAP-FIX-006"], "7.54").output, "a += 1.\n");
+  // CDS.
+  f = fix("@A.b.c: 1\n@A.b.d: 2\ndefine view entity Z as select from t { key a }\n", ["CDS-FIX-001"], null, true);
+  assert.equal(f.rewrites[0].rule, "CDS-FIX-001");
+  // Every buffer is freed.
+  const fixBefore = w.memory.buffer.byteLength;
+  for (let i = 0; i < 2000; i++) fix("IF a EQ b.\nENDIF.\n", ["ABAP-FIX-001"]);
+  assert.ok(w.memory.buffer.byteLength <= fixBefore + 65536 * 4, "fix leaks a buffer");
+}
 
 console.log("origami.wasm smoke test passed");

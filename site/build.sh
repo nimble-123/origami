@@ -9,7 +9,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
-cargo build --release -p origami_wasm --target wasm32-unknown-unknown
+# Two modules from one crate: origami.wasm formats (the hero, the chapters and the
+# playground in Format mode); origami-fix.wasm adds `origami fix` and is
+# loaded by the playground only when a visitor switches to Fix.
+cargo build --release -p origami_wasm --no-default-features --target wasm32-unknown-unknown
 rm -rf site/dist
 mkdir -p site/dist/assets site/dist/samples
 cp site/index.html site/abap-cleaner.html site/style.css site/dist/
@@ -22,6 +25,8 @@ cp site/vendor/three.module.min.js site/vendor/three.LICENSE site/dist/vendor/
 mkdir -p site/dist/fonts
 cp site/fonts/*.woff2 site/dist/fonts/
 cp target/wasm32-unknown-unknown/release/origami_wasm.wasm site/dist/origami.wasm
+cargo build --release -p origami_wasm --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/origami_wasm.wasm site/dist/origami-fix.wasm
 # Keywords for the highlighting: the words origami's parsers know.
 abap=$(grep -rohE '"[A-Z][A-Z-]*[A-Z]"' crates/origami_abap/src | tr -d '"' | sort -u | tr '\n' ' ')
 cds=$(grep -rohE '"[a-z][a-z_]*[a-z]"' crates/origami_cds/src | tr -d '"' | sort -u | tr '\n' ' ')

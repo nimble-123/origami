@@ -190,20 +190,9 @@ impl FixConfig {
     /// The W102 messages: one for each rule that does not run at the
     /// release, naming `key`, the setting or argument the rules came from.
     pub(crate) fn not_running(&self, key: &str) -> Vec<String> {
-        let release = match self.release {
-            Some(r) => format!("is {r}"),
-            None => "is not set".into(),
-        };
         self.rules
             .iter()
-            .filter(|r| !r.runs_at(self.release))
-            .filter_map(|r| {
-                let min = r.min_release?;
-                Some(format!(
-                    "`{}` in `{key}` does not run: it needs `abap_release` {min} or later, and `abap_release` {release}",
-                    r.id
-                ))
-            })
+            .filter_map(|r| r.not_running(key, self.release))
             .collect()
     }
 }

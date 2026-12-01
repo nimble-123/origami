@@ -4,8 +4,14 @@
 // speed measurement, and terminates and restarts this worker when a run takes
 // too long.
 //
-// Messages in:  { id, op, source, opts: { cds, width, lower, compact }, runs }
+// Messages in:  { id, op, source, opts: { cds, width, lower, compact }, runs, fix: { rules, release } }
 //   op "review" (default): format and explain, the playground's request
+//   op "fix": the playground's request in Fix mode: rewrite with the rules of
+//             `fix.rules` at the release `fix.release` (or none), then format
+//   op "rules": the rewrite rules, with their texts and minimum releases
+//               ("fix" and "rules" run in origami-fix.wasm, a second module
+//               that is loaded on first use; the result is `{ loadError: true }`
+//               when it cannot be loaded)
 //   op "journey": format, then lex the input and the output (the self-check's
 //                 tokens), and time the formatting
 //   op "lex": the tokens of `source`
@@ -15,24 +21,47 @@
 //               { type: "result", id, result } | { type: "panic", id }
 
 let wasm = null;
+// origami-fix.wasm: everything origami.wasm has, and `origami fix`. A promise,
+// started by the first "fix" or "rules" request; null again after a failure or
+// a panic, so that the next request starts it anew.
+let fixWasm = null;
 
-async function loadWasm() {
-  const res = await fetch("origami.wasm");
-  if (!res.ok) throw new Error(`origami.wasm: HTTP ${res.status}`);
+async function loadWasm(url = "origami.wasm") {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
   return instance.exports;
 }
 
+/** Copies `text` into a buffer of the module `w`: [pointer, length]. */
+function put(w, text) {
+  const bytes = new TextEncoder().encode(text);
+  const ptr = w.alloc(bytes.length);
+  new Uint8Array(w.memory.buffer, ptr, bytes.length).set(bytes);
+  return [ptr, bytes.length];
+}
+
+/** Reads the JSON result of the export of `w` that just returned `res`. */
+function take(w, res) {
+  const len = w.result_len();
+  const json = new TextDecoder().decode(new Uint8Array(w.memory.buffer, res, len));
+  w.dealloc(res, len);
+  return JSON.parse(json);
+}
+
 /** Calls an export that takes a source buffer and returns JSON. */
 function call(fn, source, ...args) {
-  const bytes = new TextEncoder().encode(source);
-  const ptr = wasm.alloc(bytes.length);
-  new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
-  const res = wasm[fn](ptr, bytes.length, ...args);
-  const len = wasm.result_len();
-  const json = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, res, len));
-  wasm.dealloc(res, len);
-  return JSON.parse(json);
+  const [ptr, len] = put(wasm, source);
+  return take(wasm, wasm[fn](ptr, len, ...args));
+}
+
+/** The second module, loaded once; `null` when it cannot be loaded. */
+function loadFix() {
+  fixWasm ??= loadWasm("origami-fix.wasm").catch(() => null);
+  return fixWasm.then((w) => {
+    if (!w) fixWasm = null;
+    return w;
+  });
 }
 
 function review(source, opts) {
@@ -60,6 +89,21 @@ const ops = {
       lexIn: lex(source, opts.cds),
       lexOut: result.output == null ? null : lex(result.output, opts.cds),
     };
+  },
+  async fix({ source, opts, fix }) {
+    const w = await loadFix();
+    if (!w) return { loadError: true };
+    const t0 = performance.now();
+    const cfg = put(w, JSON.stringify({ rules: fix.rules, release: fix.release || null }));
+    const [ptr, len] = put(w, source);
+    const res = w.fix(ptr, len, opts.cds ? 1 : 0, opts.width, 2, opts.lower ? 1 : 0, opts.compact ? 1 : 0, ...cfg);
+    const result = take(w, res);
+    result.ms = performance.now() - t0;
+    return result;
+  },
+  async rules() {
+    const w = await loadFix();
+    return w ? { rules: take(w, w.rules()) } : { loadError: true };
   },
   lex({ source, opts }) {
     return lex(source, opts?.cds);
@@ -95,10 +139,12 @@ onmessage = async ({ data }) => {
   if (!wasm) return;
   const { id } = data;
   try {
-    const result = (ops[data.op] ?? ops.review)(data);
+    const result = await (ops[data.op] ?? ops.review)(data);
     postMessage({ type: "result", id, result });
   } catch {
-    // A panic aborts the instance; start a fresh one.
+    // A panic aborts the instance; start a fresh one (the second module on
+    // its next use).
+    fixWasm = null;
     try {
       wasm = await loadWasm();
     } catch {

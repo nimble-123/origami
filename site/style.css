@@ -453,6 +453,7 @@ h2.two code { font-size: 0.8em; color: var(--text-2); }
 .pg-controls { display: flex; align-items: center; gap: 10px 18px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding-block: 8px; }
 .pg-controls > * { flex: none; }
 .pg-example, .seg-label { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-xs); font-weight: 500; color: var(--text-3); }
+#pg-example { width: 12.5rem; }
 select { min-height: var(--target); padding: 0 10px; border-radius: 8px; border: 0; background: rgba(192, 202, 245, 0.08); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--head); font: 500 var(--t-sm) var(--sans); }
 .seg { display: inline-flex; align-items: center; }
 .seg-label { margin-right: 8px; white-space: nowrap; }
@@ -464,6 +465,52 @@ select { min-height: var(--target); padding: 0 10px; border-radius: 8px; border:
 .seg input:hover + span { color: var(--head); }
 .seg input:checked + span { color: var(--head); background: rgba(122, 162, 247, 0.18); box-shadow: inset 0 0 0 1px rgba(122, 162, 247, 0.55); }
 .seg input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; position: relative; z-index: 1; }
+/* Mode bar: Format or Fix. What belongs to each mode shares one grid cell, the
+   one that is off stays invisible, so the bar keeps its height and the page
+   does not move when the mode changes. The rule picker floats over the panes. */
+.pg-modebar { position: relative; display: flex; align-items: center; gap: 10px 18px; min-height: 56px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+.pg-modebar > .seg { flex: none; }
+.mode-extra { display: grid; flex: 1; min-width: 0; }
+.mode-extra > * { grid-area: 1 / 1; align-self: center; min-width: 0; }
+.mode-format, .mode-note { margin: 0; font-size: var(--t-xs); line-height: 1.5; color: var(--text-3); }
+.mode-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.pg-window[data-mode="format"] .mode-fix, .pg-window[data-mode="fix"] .mode-format { visibility: hidden; }
+.pick-btn { display: inline-flex; align-items: center; gap: 8px; min-height: var(--target); padding: 0 12px; border: 0; border-radius: 8px; background: rgba(192, 202, 245, 0.08); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--head); font: 500 var(--t-sm) var(--sans); cursor: pointer; transition-property: background-color, box-shadow; transition-duration: 150ms; transition-timing-function: var(--ease); }
+.pick-btn:hover:not(:disabled) { background: rgba(192, 202, 245, 0.12); }
+.pick-btn[aria-expanded="true"] { background: rgba(122, 162, 247, 0.18); box-shadow: inset 0 0 0 1px rgba(122, 162, 247, 0.55); }
+.pick-btn:disabled { color: var(--text-3); cursor: default; }
+.pick-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.chev { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: 45deg; translate: 0 -2px; flex: none; transition-property: rotate; transition-duration: 150ms; transition-timing-function: var(--ease); }
+@media (prefers-reduced-motion: reduce) { .chev, .pick-btn { transition: none; } }
+[aria-expanded="true"] > .chev { rotate: 225deg; translate: 0 1px; }
+.rule-picker { position: absolute; z-index: 6; left: 0; top: 100%; width: min(40rem, 100%); max-height: min(26rem, 56vh); overflow: auto; overscroll-behavior: contain; padding: 14px 16px 12px; border-radius: 0 0 12px 0; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2), 0 24px 60px rgba(0, 0, 0, 0.55); scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.rule-picker[hidden] { display: none; }
+.picker-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 8px; }
+.picker-head p { margin: 0; font-size: var(--t-xs); line-height: 1.6; color: var(--text-2); }
+.picker-close { flex: none; }
+.rg + .rg { margin-top: 4px; border-top: 1px solid var(--line); }
+.rg[hidden], .rg-list[hidden] { display: none; }
+.rg-head { display: flex; align-items: center; gap: 4px; }
+.rg-toggle { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: var(--target); padding: 0 6px; border: 0; background: transparent; color: var(--head); font: 600 var(--t-sm) var(--sans); text-align: left; cursor: pointer; border-radius: 6px; }
+.rg-count { margin-left: auto; white-space: nowrap; color: var(--text-3); font: 500 var(--t-xs) var(--sans); font-variant-numeric: tabular-nums; }
+.rg-btn { min-height: var(--target); min-width: var(--target); padding: 0 8px; border: 0; background: transparent; border-radius: 6px; color: var(--blue-soft); font: 500 var(--t-xs) var(--sans); cursor: pointer; }
+.rg-btn:hover { color: var(--head); }
+.rg-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.rule { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 2px 10px; min-height: 32px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: var(--t-sm); line-height: 1.45; }
+.rule:hover { background: rgba(192, 202, 245, 0.05); }
+.rule input { width: 16px; height: 16px; margin: 0; align-self: center; accent-color: var(--blue); cursor: pointer; }
+.rule code { font: 500 12px var(--mono); color: var(--cyan); white-space: nowrap; }
+.rule-text { color: var(--text-2); min-width: 0; }
+.rule-rel { grid-column: 3; font-size: var(--t-xs); color: var(--text-3); }
+.rule.idle .rule-rel { color: var(--yellow); }
+@media (pointer: coarse) { .rule { min-height: 44px; } }
+@media (max-width: 40rem) { .mode-fix .mode-note { display: none; } }
+@media (max-width: 56rem) {
+  .pg-modebar { flex-wrap: wrap; padding-block: 10px; }
+  .mode-extra { flex-basis: 100%; }
+  .mode-extra > * { align-self: start; }
+  .rule-picker { width: 100%; border-radius: 0 0 12px 12px; max-height: min(30rem, 62vh); }
+}
 .pg-tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 12px; }
 .pg-tabs[hidden] { display: none; }
 .pg-tabs [role="tab"], .inst-tabs [role="tab"] { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: var(--text-2); font: 500 var(--t-s) var(--sans); cursor: pointer; transition-property: color; transition-duration: 150ms; transition-timing-function: var(--ease); }
@@ -494,6 +541,7 @@ textarea.code-area:focus-visible { outline-offset: -2px; border-radius: 0; }
 .output .ln { display: grid; grid-template-columns: 3.2ch 1fr; column-gap: 1.4ch; padding-inline: 8px 20px; white-space: pre; min-width: max-content; }
 .output .ln::before { content: attr(data-n); color: var(--line-no); text-align: right; font-variant-numeric: tabular-nums; }
 .output .ln.broken { background: rgba(122, 162, 247, 0.08); box-shadow: inset 2px 0 0 var(--blue); }
+.output .ln.rewritten { background: rgba(125, 207, 255, 0.07); box-shadow: inset 2px 0 0 var(--cyan); }
 .output .ln-note { padding: 1px 20px 5px calc(8px + 4.6ch); white-space: normal; min-width: 0; color: var(--cyan); font: 400 12px / 1.6 var(--mono); }
 .output .ln-note a { color: var(--cyan); }
 .output .note-mark { color: var(--cyan); }
@@ -501,6 +549,9 @@ textarea.code-area:focus-visible { outline-offset: -2px; border-radius: 0; }
 .output .empty { padding: 0 20px; color: var(--text-2); font: 400 var(--t-s) var(--sans); }
 .status { margin: 0; min-height: 40px; padding: 11px 20px; line-height: 18px; border-top: 1px solid var(--line); background: rgba(26, 27, 38, 0.6); font-size: var(--t-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .status.error { color: var(--red); }
+.diags { margin: 6px 0 0; padding: 0; list-style: none; color: var(--text-2); }
+.diags li { padding-block: 2px; }
+.diag-code { font: 500 11.5px var(--mono); color: var(--yellow); }
 @media (max-width: 56rem) { .code-area { height: clamp(20rem, 56vh, 28rem); font-size: 12px; } }
 
 /* ---- speed ---------------------------------------------------------------------- */

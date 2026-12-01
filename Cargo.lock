@@ -837,6 +837,7 @@ dependencies = [
  "origami_abap",
  "origami_cds",
  "origami_core",
+ "origami_fix",
  "origami_syntax",
  "serde_json",
 ]
