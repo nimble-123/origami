@@ -157,6 +157,14 @@ layers are static.
 * **Windows:** 14px corners, a title bar with three dots (red, yellow,
   green), a title or tabs in Geist Mono, a hairline, a deep shadow. The hero
   window, the self-check, the terminal and the playground are windows.
+* **Playground modes:** a second bar under the title bar holds the switch
+  between Format (layout only, the default) and Fix. What belongs to each
+  mode shares one grid cell, so the bar never changes height. The rule
+  picker floats over the panes (`--surface`, a hairline, a deep shadow) and
+  moves nothing. Lines a rewrite changed carry a `--cyan` bar and a note
+  with the rule ID, as the line breaks the formatter introduced carry a
+  `--blue` bar; warnings (W005, W102) are listed under the summary with
+  their code in `--yellow`.
 * **Tiles:** 20px corners, a dark vertical gradient, a 1px edge and a 1px
   inner highlight at the top. A soft blue light follows the pointer over a
   tile (fine pointers only).
