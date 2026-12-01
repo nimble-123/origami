@@ -679,8 +679,8 @@ pub(super) fn check_directly_at(
     let mut before = Step::new(src.to_string()).unwrap();
     before.release = release;
     let edits = edits(&before);
-    let after = Step::new(crate::apply::apply(&before, &edits)).unwrap();
-    let (_, mapping) = crate::check::compare(&before, &after, &edits);
+    let after = Step::new(crate::apply::apply(&before, &edits, &[])).unwrap();
+    let (_, mapping) = crate::check::compare(&before, &after, &edits, &[]);
     let t = crate::Transition::new(&before, &after, &mapping);
     edits.iter().try_for_each(|e| check(&t, e))
 }

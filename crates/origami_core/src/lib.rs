@@ -20,7 +20,7 @@ pub use origami_syntax::{
 };
 pub use result::{Fixed, FormatResult, Reported, ReportedRange, Rewrite, Status};
 
-use origami_syntax::{Diagnostic, LineIndex, SourceText};
+use origami_syntax::{Diagnostic, LineIndex, SourceText, TriviaPosition};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Largest input that is formatted, in bytes: 8 MiB, 25 times the largest
@@ -165,7 +165,8 @@ fn fix_inner(
     let mut rewrites = SourceText::decode(output)
         .ok()
         .and_then(|out| {
-            let tokens = check::relex(Language::Abap, out.text()).ok()?.tokens;
+            let stream = check::relex(Language::Abap, out.text()).ok()?;
+            let tokens = &stream.tokens;
             let index = LineIndex::new(out.text());
             let at = |a: &origami_fix::Applied| {
                 // A removed statement after which no token stays stands at
@@ -176,6 +177,18 @@ fn fix_inner(
                     None if k == tokens.len() => tokens.last().map_or(0, |t| t.start),
                     None => return None,
                 };
+                // A changed or added comment stands on its own line.
+                let start = a
+                    .comment
+                    .and_then(|(lead, n)| {
+                        stream
+                            .trivia
+                            .iter()
+                            .filter(|c| c.is_comment() && c.anchor == a.token)
+                            .filter(|c| (c.position == TriviaPosition::Leading) == lead)
+                            .nth(n)
+                    })
+                    .map_or(start, |c| c.start);
                 Some(Rewrite {
                     rule: a.rule,
                     at: index.position(start),
