@@ -19,6 +19,7 @@ import {
 } from "./format.js";
 import { hero } from "./hero.js";
 import { chapters } from "./chapters.js";
+import { FIX_EXAMPLES } from "./samples.js";
 
 for (const a of document.querySelectorAll("[data-repo-path]")) {
   a.href = `${REPO}/blob/main/${a.dataset.repoPath}`;
@@ -114,6 +115,7 @@ _Carrier
 }
 `,
   },
+  ...FIX_EXAMPLES,
 };
 
 const input = $("pg-input");
@@ -139,7 +141,10 @@ function ruleLink(text, rule) {
     return span;
   }
   const a = document.createElement("a");
-  a.href = `${REPO}/blob/main/docs/STYLE.md#:~:text=${encodeURIComponent(rule)}`;
+  // A rewrite rule is specified in REWRITES.md, under the heading "ID: title".
+  a.href = /-FIX-/.test(rule)
+    ? `${REPO}/blob/main/docs/REWRITES.md#:~:text=${encodeURIComponent(`${rule}:`)}`
+    : `${REPO}/blob/main/docs/STYLE.md#:~:text=${encodeURIComponent(rule)}`;
   a.textContent = rule;
   a.target = "_blank";
   a.rel = "noopener";
@@ -159,8 +164,12 @@ function clearOutput(message) {
   output.append(p);
 }
 
-/** `opts`: the options the result was made with, not the current ones. */
-function render(r, opts) {
+// Set when origami-fix.wasm could not load: said under the next result.
+let fixUnavailable = "";
+
+/** `opts`: the options the result was made with, not the current ones.
+ * `rulesOn`: in Fix mode, how many rules the result was made with. */
+function render(r, opts, rulesOn = null) {
   output.replaceChildren();
   output.classList.remove("plain");
   if (r.status === "error" || r.output == null) {
@@ -179,31 +188,56 @@ function render(r, opts) {
   copyButton.disabled = false;
   const warnings = r.diagnostics.filter((d) => d.code !== "W003").length;
   const num = (n) => `<span class="num">${n}</span>`;
-  const parts = [`${r.changed ? "Formatted" : "Already formatted, checked"} in ${num(formatMs(r.ms))} ms`];
-  parts.push(`${num(r.notes.length)} line ${r.notes.length === 1 ? "break" : "breaks"} with a note`);
+  // In Fix mode the result has the rewrites too; the diagnostics that belong
+  // to it (W005, W102) are listed under the summary.
+  const fixed = Array.isArray(r.rewrites);
+  const rewrites = r.rewrites ?? [];
+  let parts;
+  if (fixed) {
+    parts = [`${num(rewrites.length)} ${rewrites.length === 1 ? "rewrite" : "rewrites"}`];
+    parts.push(`${num(r.notes.length)} line ${r.notes.length === 1 ? "break" : "breaks"} with a note`);
+    parts.push(`${r.changed ? "in" : "none needed, checked in"} ${num(formatMs(r.ms))} ms`);
+  } else {
+    parts = [`${r.changed ? "Formatted" : "Already formatted, checked"} in ${num(formatMs(r.ms))} ms`];
+    parts.push(`${num(r.notes.length)} line ${r.notes.length === 1 ? "break" : "breaks"} with a note`);
+  }
   if (warnings) parts.push(`${num(warnings)} ${warnings === 1 ? "warning" : "warnings"}`);
+  const summary = (tail = "") => {
+    status.innerHTML = `${parts.join(", ")}.${tail}`;
+    if (fixed) listDiagnostics(r.diagnostics, rulesOn === 0);
+    else if (fixUnavailable) status.append(Object.assign(document.createElement("p"), { className: "diags", textContent: fixUnavailable }));
+    announce(status.textContent, ANNOUNCE_PAUSE_MS);
+    panes.changed();
+  };
   // A row and highlight spans per line would freeze the tab on a huge paste.
   if (r.output.length > HIGHLIGHT_MAX) {
     output.classList.add("plain");
     output.textContent = r.output;
-    status.innerHTML = `${parts.join(", ")}. Shown as plain text because the output is large.`;
-    announce(status.textContent, ANNOUNCE_PAUSE_MS);
-    panes.changed();
+    summary(" Shown as plain text because the output is large.");
     return;
   }
   const lines = r.output.replace(/\n$/, "").split("\n");
   const broken = new Set();
+  const rewritten = new Set();
   const after = new Map();
-  for (const n of r.notes) {
-    for (let l = n.first; l <= n.last; l++) broken.add(l);
+  const put = (n) => {
     if (!after.has(n.last)) after.set(n.last, []);
     after.get(n.last).push(n);
+  };
+  // The notes of rewrites come first below a line: they happened first.
+  for (const w of rewrites) {
+    for (let l = w.line; l <= w.last; l++) rewritten.add(l);
+    put(w);
+  }
+  for (const n of r.notes) {
+    for (let l = n.first; l <= n.last; l++) broken.add(l);
+    put(n);
   }
   const frag = document.createDocumentFragment();
   lines.forEach((text, i) => {
     const n = i + 1;
     const row = document.createElement("div");
-    row.className = broken.has(n) ? "ln broken" : "ln";
+    row.className = rewritten.has(n) ? "ln rewritten" : broken.has(n) ? "ln broken" : "ln";
     row.dataset.n = n;
     const code = document.createElement("span");
     code.append(...(text ? paint(text, { cds: opts.cds, upper: !opts.lower }) : [" "]));
@@ -221,9 +255,38 @@ function render(r, opts) {
     }
   });
   output.append(frag);
-  status.innerHTML = `${parts.join(", ")}.`;
-  announce(status.textContent, ANNOUNCE_PAUSE_MS);
-  panes.changed();
+  summary();
+}
+
+/** The warnings of a Fix run under the summary, plainly: the code, the line
+ * when it has one, the message (W005: a rewrite failed its check and the
+ * statement stays as written; W102: a rule needs a later release). */
+function listDiagnostics(diagnostics, noRule) {
+  const shown = diagnostics.filter((d) => d.code !== "W003" && d.severity !== "info");
+  const MAX = 5;
+  const items = shown.slice(0, MAX).map((d) => {
+    const li = document.createElement("li");
+    const code = document.createElement("span");
+    code.className = "diag-code";
+    code.textContent = d.code;
+    li.append(code, ` ${d.line ? `line ${d.line}: ` : ""}${d.message}`);
+    return li;
+  });
+  if (shown.length > MAX) {
+    const li = document.createElement("li");
+    li.textContent = `${shown.length - MAX} more warnings not shown.`;
+    items.push(li);
+  }
+  if (noRule) {
+    const li = document.createElement("li");
+    li.textContent = "No rule is switched on, so Fix only formatted. Open Rules to choose some.";
+    items.push(li);
+  }
+  if (!items.length) return;
+  const ul = document.createElement("ul");
+  ul.className = "diags";
+  ul.append(...items);
+  status.append(ul);
 }
 
 // Inputs and outputs larger than this are shown without colors, so typing
@@ -275,20 +338,234 @@ function showError(message) {
   announce(message);
 }
 
+// ---- Fix mode ------------------------------------------------------------------
+
+// The rules, as the picker groups them. The texts, the minimum releases and
+// the file kinds of the rules come from origami itself (the `rules` export of
+// origami-fix.wasm); a rule that is in no group here is listed under "More".
+const RULE_GROUPS = [
+  ["Statements and operators", "001 002 003 004 005 006 007 014 020 021 022 026"],
+  ["Declarations", "009 015 016 023 024 025"],
+  ["Calls", "008 010 011 012 013 017"],
+  ["Control flow", "027 028 029 030 031"],
+  ["Comments and pragmas", "032 033 034"],
+  ["CDS", "CDS-001"],
+].map(([name, ids]) => [name, ids.split(" ").map((n) => (n.startsWith("CDS") ? `CDS-FIX-${n.slice(4)}` : `ABAP-FIX-${n}`))]);
+const DEFAULT_RULES = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "CDS-FIX-001"];
+/** The newest release of the selector: what the code is written for, unless
+ * the visitor says otherwise. */
+const NEWEST_RELEASE = "7.58";
+
+const fix = {
+  on: false,
+  rules: new Set(DEFAULT_RULES), // all the rules switched on, ABAP and CDS
+  release: NEWEST_RELEASE, // "" is "not set"
+  catalog: null, // [{ id, text, min_release, kinds }] once origami-fix.wasm has loaded
+};
+const modeBox = $("pg-window");
+const picker = $("pg-picker");
+const pickButton = $("pg-pick");
+const releaseSelect = $("pg-release");
+
+/** The rules of the file kind the Language setting says. */
+const familyRules = () => (fix.catalog ?? []).filter((r) => r.kinds.includes("abap") === !options().cds);
+/** Whether a rule needs a later release than the one chosen. */
+const needsRelease = (r) => r.min_release && (!fix.release || fix.release < r.min_release);
+
+function ruleGroups() {
+  const byId = new Map(fix.catalog.map((r) => [r.id, r]));
+  const groups = RULE_GROUPS.map(([name, ids]) => [name, ids.map((id) => byId.get(id)).filter(Boolean)]);
+  const placed = new Set(groups.flatMap(([, rules]) => rules.map((r) => r.id)));
+  const more = fix.catalog.filter((r) => !placed.has(r.id));
+  if (more.length) groups.push(["More", more]);
+  return groups.filter(([, rules]) => rules.length);
+}
+
+/** Builds the picker once the rules are known: a group per heading, with
+ * "All" and "None", and a checkbox per rule. */
+function buildPicker() {
+  const releases = [...new Set(fix.catalog.map((r) => r.min_release).filter(Boolean).concat(NEWEST_RELEASE))].sort();
+  releaseSelect.replaceChildren(
+    new Option("not set", ""),
+    ...releases.map((v) => new Option(v === NEWEST_RELEASE ? `${v} (newest)` : v, v)),
+  );
+  releaseSelect.value = fix.release;
+  const frag = document.createDocumentFragment();
+  ruleGroups().forEach(([name, rules], g) => {
+    const group = document.createElement("div");
+    group.className = "rg";
+    group.dataset.family = rules[0].kinds.includes("abap") ? "abap" : "cds";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-labelledby", `rg-${g}-name`);
+    const head = document.createElement("div");
+    head.className = "rg-head";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "rg-toggle";
+    toggle.setAttribute("aria-controls", `rg-${g}-list`);
+    toggle.innerHTML = '<span class="chev" aria-hidden="true"></span><span class="rg-name"></span><span class="rg-count"></span>';
+    toggle.querySelector(".rg-name").id = `rg-${g}-name`;
+    toggle.querySelector(".rg-name").textContent = name;
+    const list = document.createElement("ul");
+    list.className = "rg-list";
+    list.id = `rg-${g}-list`;
+    const expand = (open) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      list.hidden = !open;
+    };
+    toggle.addEventListener("click", () => expand(list.hidden));
+    head.append(toggle);
+    for (const [label, on] of [["All", true], ["None", false]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "rg-btn";
+      b.textContent = label;
+      b.setAttribute("aria-label", `${label === "All" ? "Switch on all" : "Switch off all"} rules of ${name}`);
+      b.addEventListener("click", () => {
+        for (const r of rules) on ? fix.rules.add(r.id) : fix.rules.delete(r.id);
+        refreshPicker();
+        schedule();
+      });
+      head.append(b);
+    }
+    for (const r of rules) {
+      const li = document.createElement("li");
+      const label = document.createElement("label");
+      label.className = "rule";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = r.id;
+      box.addEventListener("change", () => {
+        box.checked ? fix.rules.add(r.id) : fix.rules.delete(r.id);
+        refreshPicker();
+        schedule();
+      });
+      const id = document.createElement("code");
+      id.textContent = r.id;
+      const text = document.createElement("span");
+      text.className = "rule-text";
+      text.textContent = r.text;
+      label.append(box, id, text);
+      if (r.min_release) {
+        const rel = document.createElement("span");
+        rel.className = "rule-rel";
+        rel.id = `rule-rel-${r.id}`;
+        box.setAttribute("aria-describedby", rel.id);
+        label.append(rel);
+      }
+      li.append(label);
+      list.append(li);
+    }
+    group.append(head, list);
+    frag.append(group);
+    group.dataset.open = rules.some((r) => fix.rules.has(r.id)) ? "1" : "";
+    expand(!!group.dataset.open);
+  });
+  $("pg-groups").replaceChildren(frag);
+  refreshPicker();
+}
+
+/** Brings the picker in line with the state: ticks, counts, the rules that a
+ * release keeps from running, and the groups of the file kind in use. */
+function refreshPicker() {
+  if (!fix.catalog) return;
+  const family = options().cds ? "cds" : "abap";
+  for (const group of $("pg-groups").children) {
+    group.hidden = group.dataset.family !== family;
+    let on = 0;
+    const boxes = group.querySelectorAll("input");
+    for (const box of boxes) {
+      const r = fix.catalog.find((x) => x.id === box.value);
+      box.checked = fix.rules.has(r.id);
+      on += box.checked;
+      const idle = needsRelease(r);
+      box.closest("label").classList.toggle("idle", !!(idle && box.checked));
+      const rel = document.getElementById(`rule-rel-${r.id}`);
+      if (rel) rel.textContent = idle ? `needs ${r.min_release} or later: not running` : `from ${r.min_release}`;
+    }
+    group.querySelector(".rg-count").textContent = `${on} of ${boxes.length}`;
+  }
+  const all = familyRules();
+  const on = all.filter((r) => fix.rules.has(r.id)).length;
+  $("pg-pick-count").textContent = `${on} of ${all.length}`;
+}
+
+function setPicker(open) {
+  pickButton.setAttribute("aria-expanded", String(open));
+  picker.hidden = !open;
+}
+
+/** Switches between Format and Fix. Fix loads the second WebAssembly module
+ * (origami-fix.wasm) the first time. */
+async function setMode(mode) {
+  const on = mode === "fix";
+  setRadio("pg-mode", mode);
+  if (on === fix.on) return;
+  fix.on = on;
+  modeBox.dataset.mode = mode;
+  $("pg-out-label").textContent = on ? "Rewritten and formatted" : "Formatted";
+  $("pg-tab-out").firstChild.nodeValue = on ? "Rewritten" : "Formatted";
+  if (!on) {
+    setPicker(false);
+    run();
+    return;
+  }
+  // Fix on an unchanged Format example would show nothing: take the first
+  // Fix example, which turns its rules on.
+  const current = EXAMPLES[$("pg-example").value];
+  if (!current.rules && input.value === current.text) {
+    $("pg-example").value = "fix-obsolete";
+    loadExample("fix-obsolete");
+  }
+  if (!fix.catalog) {
+    clearOutput("Loading the rewrite rules…");
+    status.classList.remove("error");
+    status.textContent = "Loading the rewrite rules (a second WebAssembly module, loaded once)…";
+    let result;
+    try {
+      result = await request("pg-rules", { op: "rules", timeout: 60000 });
+    } catch {
+      result = { loadError: true };
+    }
+    if (result.loadError) {
+      fixUnavailable = "The rewrite rules could not load, so Fix is not available. Format still works; reload the page to try again.";
+      setMode("format");
+      return;
+    }
+    fixUnavailable = "";
+    fix.catalog = result.rules;
+    pickButton.disabled = false;
+    releaseSelect.disabled = false;
+    buildPicker();
+  }
+  if (fix.on) run();
+}
+
 function run() {
   paintInput();
   if (!formatter.ready) return;
-  const job = { source: input.value, opts: options() };
+  const opts = options();
+  const job = { source: input.value, opts };
+  if (fix.on) {
+    // Only the rules of the file kind: an ABAP rule on CDS is no business of the run.
+    const ids = new Set(familyRules().map((r) => r.id));
+    if (!fix.catalog) return;
+    job.op = "fix";
+    job.fix = { rules: [...fix.rules].filter((id) => ids.has(id)).sort(), release: fix.release };
+  }
   // The restarted worker would hang on the same request again.
-  if (timedOut && timedOut.source === job.source && JSON.stringify(timedOut.opts) === JSON.stringify(job.opts)) return;
+  const same = (a, b) => a.source === b.source && JSON.stringify([a.opts, a.fix]) === JSON.stringify([b.opts, b.fix]);
+  if (timedOut && same(timedOut, job)) return;
   submit("pg", {
     ...job,
     latestOnly: true,
     onResult: (data) => {
       if (data.type === "panic") {
         showError("origami stopped on this input (internal error). Please report it with the code.");
+      } else if (data.result.loadError) {
+        showError("The rewrite rules could not load. Switch to Format, or reload the page to try again.");
       } else {
-        render(data.result, job.opts);
+        render(data.result, opts, job.fix?.rules.length ?? null);
       }
     },
     onTimeout: () => {
@@ -304,6 +581,17 @@ function loadExample(key) {
   const ex = EXAMPLES[key];
   input.value = ex.text;
   setRadio("pg-lang", ex.lang);
+  if (ex.rules) {
+    // A Fix example turns on the rules it shows, in its file kind; the other
+    // kind's choice stays.
+    const kind = (id) => id.startsWith("CDS-");
+    for (const id of [...fix.rules]) if (kind(id) === kind(ex.rules[0])) fix.rules.delete(id);
+    for (const id of ex.rules) fix.rules.add(id);
+    refreshPicker();
+    if (!fix.on) setMode("fix");
+  } else {
+    refreshPicker();
+  }
   run();
 }
 
@@ -398,8 +686,38 @@ function playground() {
   if (!input) return;
   input.value = EXAMPLES.call.text;
   panes.setup();
+  $("pg-examples-fix").append(...Object.entries(FIX_EXAMPLES).map(([key, ex]) => new Option(ex.label, key)));
   $("pg-example").addEventListener("change", (e) => loadExample(e.target.value));
-  for (const r of document.querySelectorAll(".pg-controls input[type=radio]")) r.addEventListener("change", run);
+  for (const r of document.querySelectorAll(".pg-controls input[type=radio]")) {
+    r.addEventListener("change", () => {
+      refreshPicker();
+      run();
+    });
+  }
+  for (const r of document.querySelectorAll("input[name=pg-mode]")) {
+    r.addEventListener("change", () => setMode(radio("pg-mode")));
+  }
+  releaseSelect.addEventListener("change", () => {
+    fix.release = releaseSelect.value;
+    refreshPicker();
+    run();
+  });
+  // The picker is a disclosure over the editor, so that switching modes moves
+  // nothing: Escape and a click outside close it, and Escape returns to its button.
+  pickButton.addEventListener("click", () => setPicker(picker.hidden));
+  $("pg-picker-close").addEventListener("click", () => {
+    setPicker(false);
+    pickButton.focus();
+  });
+  $("pg-modebar").addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || picker.hidden) return;
+    e.stopPropagation();
+    setPicker(false);
+    pickButton.focus();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (!picker.hidden && !picker.contains(e.target) && !pickButton.contains(e.target)) setPicker(false);
+  });
   // Tab indents, which would trap keyboard users: Escape releases the trap
   // until the next input or focus.
   let tabIndents = true;

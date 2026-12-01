@@ -10,8 +10,17 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# `fix` and `rules`: origami fix over the C ABI. On by default; site/build.sh
+# builds origami.wasm without it, so the page's first module stays small, and
+# origami-fix.wasm with it, which the page loads when a visitor tries Fix.
+default = ["fix"]
+fix = ["dep:origami_fix"]
+
 [dependencies]
 origami_core.workspace = true
+# The rule registry for `rules`: IDs, texts, minimum releases.
+origami_fix = { workspace = true, optional = true }
 # The lexers, for `lex`: the tokens the self-check compares.
 origami_syntax.workspace = true
 origami_abap.workspace = true

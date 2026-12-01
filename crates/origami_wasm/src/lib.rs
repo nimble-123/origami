@@ -11,16 +11,88 @@
 //! (see [`lex_json`]), so the page can show them and compare them the way the
 //! self-check does.
 //!
+//! `fix(ptr, len, cds, width, indent, lower, compact, cfg_ptr, cfg_len)` is
+//! `review` for `origami fix` (see [`fix_json`]): `cfg` is a second buffer
+//! from `alloc` with the UTF-8 JSON `{"rules": ["ABAP-FIX-001", ...],
+//! "release": "7.58" | null}`. `rules()` takes no input and returns the
+//! rewrite rules (see [`rules_json`]).
+//!
 //! The core does no I/O, so nothing else is needed. A panic aborts the
 //! instance (wasm32 has no unwinding); the page then starts a new one.
 
-use origami_core::{Case, LanguageHint, Options, Status, Style, explain};
+use origami_core::{
+    Case, FormatResult, LanguageHint, Note, Options, Reported, Status, Style, explain,
+};
 use origami_syntax::{Language, SourceText};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::cell::Cell;
+
+#[cfg(feature = "fix")]
+pub mod rewrite;
 
 thread_local! {
     static RESULT_LEN: Cell<usize> = const { Cell::new(0) };
+}
+
+pub(crate) fn hint_of(cds: bool) -> LanguageHint {
+    if cds {
+        LanguageHint::CdsFamily
+    } else {
+        LanguageHint::StdinPath("playground.prog.abap".into())
+    }
+}
+
+pub(crate) fn options_of(width: u16, indent: u8, lower: bool, compact: bool) -> Options {
+    let mut opts = Options::default();
+    opts.lang.line_width = width;
+    opts.lang.indent_width = indent;
+    opts.lang.abap_keyword_case = if lower { Case::Lower } else { Case::Upper };
+    opts.lang.style = if compact {
+        Style::Compact
+    } else {
+        Style::Aligned
+    };
+    opts
+}
+
+pub(crate) fn diagnostic_json(d: &Reported) -> Value {
+    json!({
+        "code": d.code.as_str(),
+        "severity": format!("{:?}", d.severity).to_lowercase(),
+        "message": d.message,
+        "line": d.range.start.line,
+        "column": d.range.start.column,
+    })
+}
+
+/// The JSON of a result, for `review` and `fix` alike.
+pub(crate) fn result_json(result: &FormatResult, notes: &[Note]) -> Value {
+    let status = match result.status {
+        Status::Formatted => "formatted",
+        Status::Unchanged => "unchanged",
+        Status::Error => "error",
+        Status::Skipped => "skipped",
+    };
+    let diagnostics: Vec<_> = result.diagnostics.iter().map(diagnostic_json).collect();
+    let notes: Vec<_> = notes
+        .iter()
+        .map(|n| {
+            json!({
+                "first": n.lines.start(),
+                "last": n.lines.end(),
+                "rule": n.rule,
+                "text": n.text,
+            })
+        })
+        .collect();
+    json!({
+        "status": status,
+        "changed": result.changed,
+        "output": result.output.as_deref().map(|o| String::from_utf8_lossy(o).into_owned()),
+        "language": result.language.map(|l| l.as_str()),
+        "diagnostics": diagnostics,
+        "notes": notes,
+    })
 }
 
 /// Formats `source` and returns the result with its line-break notes as JSON:
@@ -34,62 +106,9 @@ pub fn review_json(
     lower: bool,
     compact: bool,
 ) -> String {
-    let hint = if cds {
-        LanguageHint::CdsFamily
-    } else {
-        LanguageHint::StdinPath("playground.prog.abap".into())
-    };
-    let mut opts = Options::default();
-    opts.lang.line_width = width;
-    opts.lang.indent_width = indent;
-    opts.lang.abap_keyword_case = if lower { Case::Lower } else { Case::Upper };
-    opts.lang.style = if compact {
-        Style::Compact
-    } else {
-        Style::Aligned
-    };
-    let e = explain(source.as_bytes(), &hint, &opts, &[]);
-    let status = match e.result.status {
-        Status::Formatted => "formatted",
-        Status::Unchanged => "unchanged",
-        Status::Error => "error",
-        Status::Skipped => "skipped",
-    };
-    let diagnostics: Vec<_> = e
-        .result
-        .diagnostics
-        .iter()
-        .map(|d| {
-            json!({
-                "code": d.code.as_str(),
-                "severity": format!("{:?}", d.severity).to_lowercase(),
-                "message": d.message,
-                "line": d.range.start.line,
-                "column": d.range.start.column,
-            })
-        })
-        .collect();
-    let notes: Vec<_> = e
-        .notes
-        .iter()
-        .map(|n| {
-            json!({
-                "first": n.lines.start(),
-                "last": n.lines.end(),
-                "rule": n.rule,
-                "text": n.text,
-            })
-        })
-        .collect();
-    json!({
-        "status": status,
-        "changed": e.result.changed,
-        "output": e.result.output.as_deref().map(|o| String::from_utf8_lossy(o).into_owned()),
-        "language": e.result.language.map(|l| l.as_str()),
-        "diagnostics": diagnostics,
-        "notes": notes,
-    })
-    .to_string()
+    let opts = options_of(width, indent, lower, compact);
+    let e = explain(source.as_bytes(), &hint_of(cds), &opts, &[]);
+    result_json(&e.result, &e.notes).to_string()
 }
 
 /// The tokens of `source` as the self-check sees them, as JSON:
@@ -156,7 +175,7 @@ pub fn lex_json(source: &str, cds: bool) -> String {
 
 /// Hands a JSON result to JavaScript as a boxed slice: capacity == length,
 /// which `dealloc(ptr, result_len())` relies on.
-fn into_result(json: String) -> *mut u8 {
+pub(crate) fn into_result(json: String) -> *mut u8 {
     let mut out = json.into_bytes();
     if out.is_empty() {
         // Not reachable (the JSON is never empty); keeps `alloc_len` honest.
@@ -186,7 +205,7 @@ pub extern "C" fn alloc(len: usize) -> *mut u8 {
 /// # Safety
 /// `ptr` and `len` must come from `alloc(len)` or from `review` /
 /// `result_len`, and the buffer must not be used afterwards.
-unsafe fn take_buffer(ptr: *mut u8, len: usize) -> Box<[u8]> {
+pub(crate) unsafe fn take_buffer(ptr: *mut u8, len: usize) -> Box<[u8]> {
     // SAFETY: the caller passes a pointer and length from `alloc` or
     // `review`; both leak a `Box<[u8]>` of exactly `alloc_len(len)` bytes.
     unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, alloc_len(len))) }

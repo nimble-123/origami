@@ -219,15 +219,18 @@ line_width = <span class="num" id="toml-width">72</span></pre>
     <section id="playground" class="playground" aria-labelledby="pg-title">
       <h2 class="two" id="pg-title" data-rise>Try it on your code. <span>Paste ABAP or CDS, or open a file. origami runs in your browser as WebAssembly; nothing is uploaded.</span></h2>
 
-      <div class="window pg-window" data-rise>
+      <div class="window pg-window" id="pg-window" data-mode="format" data-rise>
         <div class="win-bar pg-bar">
           <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
           <div class="pg-controls" role="group" aria-label="Playground settings">
             <label class="pg-example"><span>Example</span>
               <select id="pg-example">
-                <option value="call">ABAP class</option>
-                <option value="sql">ABAP SQL</option>
-                <option value="cds">CDS view</option>
+                <optgroup label="Format" id="pg-examples-format">
+                  <option value="call">ABAP class</option>
+                  <option value="sql">ABAP SQL</option>
+                  <option value="cds">CDS view</option>
+                </optgroup>
+                <optgroup label="Fix" id="pg-examples-fix"></optgroup>
               </select>
             </label>
             <div class="seg" role="radiogroup" aria-labelledby="pg-lang-label">
@@ -250,6 +253,31 @@ line_width = <span class="num" id="toml-width">72</span></pre>
               <span class="seg-label" id="pg-style-label">Style</span>
               <label><input type="radio" name="pg-style" value="aligned" checked><span>aligned</span></label>
               <label><input type="radio" name="pg-style" value="compact"><span>compact</span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="pg-modebar" id="pg-modebar">
+          <div class="seg" role="radiogroup" aria-labelledby="pg-mode-label">
+            <span class="seg-label" id="pg-mode-label">Mode</span>
+            <label><input type="radio" name="pg-mode" value="format" checked><span>Format</span></label>
+            <label><input type="radio" name="pg-mode" value="fix"><span>Fix</span></label>
+          </div>
+          <div class="mode-extra">
+            <p class="mode-format" id="pg-mode-format">Layout only: whitespace, line breaks and the case of keywords. Every token stays as you wrote it.</p>
+            <div class="mode-fix" id="pg-mode-fix">
+              <button type="button" class="pick-btn" id="pg-pick" aria-expanded="false" aria-controls="pg-picker" disabled>Rules <span class="pick-count" id="pg-pick-count">3 of 32</span><span class="chev" aria-hidden="true"></span></button>
+              <div class="rule-picker" id="pg-picker" role="group" aria-label="Rules to apply" hidden>
+                <div class="picker-head">
+                  <p>Fix rewrites code, not only layout, and then formats it. Every rule is off until you switch it on, and every rewrite is checked when it runs: one that fails its check stays as written. The rules are experimental. <a href="https://github.com/nimble-123/origami/blob/main/docs/REWRITES.md" target="_blank" rel="noopener">Specification of the rules</a></p>
+                  <button type="button" class="copy link-btn picker-close" id="pg-picker-close">Done</button>
+                </div>
+                <div class="picker-groups" id="pg-groups"></div>
+              </div>
+              <label class="pg-example"><span>ABAP release</span>
+                <select id="pg-release" disabled><option value="7.58" selected>7.58 (newest)</option></select>
+              </label>
+              <p class="mode-note">Every rule is opt-in, every rewrite is checked.</p>
             </div>
           </div>
         </div>

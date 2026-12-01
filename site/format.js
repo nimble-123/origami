@@ -151,7 +151,7 @@ function dispatch() {
     startWorker();
   }, job.timeout ?? RUN_TIMEOUT_MS);
   formatter.inflight = { id, timer, job, channel };
-  formatter.worker.postMessage({ id, op: job.op, source: job.source, opts: job.opts, runs: job.runs });
+  formatter.worker.postMessage({ id, op: job.op, source: job.source, opts: job.opts, runs: job.runs, fix: job.fix });
 }
 
 /** A promise for one request; rejects when the run fails or times out. */

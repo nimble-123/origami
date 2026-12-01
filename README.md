@@ -48,7 +48,7 @@ A formatter for ABAP and CDS that changes nothing you didn't ask for: layout onl
 | **CDS family** | Data definitions (DDLS), metadata extensions (DDLX), access controls (DCL), behavior definitions (BDEF), service definitions (SRVD): annotations, headers, `case` expressions, grants. |
 | **Review** | `--review` prints changes with old and new line numbers, the changed characters highlighted and a note per broken construct. `--check --diff` stays a plain unified diff for scripts. |
 | **Partial formatting** | `--changed [REF]` formats only the lines you touched; `--lines 40:75` only those lines. In VS Code: *Format Selection* and format-on-save for modified lines. |
-| **VS Code** | Formatter for files and ADT documents, problems in the Problems panel, *origami: Preview Changes* in the diff view with *Apply*. |
+| **VS Code** | Formatter for files and ADT documents, problems in the Problems panel, *origami: Preview Changes* and *Preview Fix* in the diff view with *Apply*. |
 | **CI** | GitHub Action with code-scanning annotations (SARIF), templates for GitLab and Azure Pipelines, pre-commit hooks. |
 | **Rewrites** | `origami fix` (experimental): 33 opt-in rules that change code, each rewrite checked, then the formatter. See [below](#origami-fix-experimental). |
 | **AI agents** | `origami --mcp` (tools `format` and `format_files`, and the experimental `fix` and `fix_files`), and a compact agent output with a next step. |
@@ -174,7 +174,9 @@ Install the `.vsix` from the release, then make origami the formatter:
 ```
 
 *origami: Preview Changes* shows the formatting of the open file in the diff
-view; *Apply* writes it into the document (unsaved). Details:
+view; *Apply* writes it into the document (unsaved). *origami: Preview Fix*
+does the same for `origami fix`, with the rules listed in your `origami.toml`;
+formatting and format-on-save never rewrite. Details:
 [editors/vscode/README.md](editors/vscode/README.md).
 
 </details>
