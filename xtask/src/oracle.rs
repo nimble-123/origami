@@ -32,6 +32,9 @@ pub(crate) struct Statement {
     #[serde(rename = "type")]
     pub kind: String,
     pub row: u32,
+    /// The column of its first token, from 1, in characters.
+    #[serde(default)]
+    pub col: u32,
 }
 
 #[derive(Deserialize, PartialEq)]

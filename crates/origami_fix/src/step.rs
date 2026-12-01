@@ -1,6 +1,7 @@
 //! The input of one pipeline step.
 
 use crate::Release;
+use origami_abap::block_pairs::Role;
 use origami_abap::structure;
 use origami_syntax::{
     Diagnostic, SourceText, Token, TokenIndex, TokenStream, Trivia, TriviaPosition,
@@ -25,6 +26,8 @@ pub struct Step {
     /// which those of all trivia do not (whitespace before an end-of-line
     /// comment leads the next token).
     comments: Vec<usize>,
+    /// For each statement, whether it opens or closes a block.
+    blocks: Vec<bool>,
 }
 
 impl Step {
@@ -32,10 +35,13 @@ impl Step {
     /// E004. The step has no release.
     pub fn new(text: String) -> Result<Step, Diagnostic> {
         let stream = origami_abap::lex(&SourceText::from_normalized(text.as_str()))?;
-        let statements = structure::check(&text, &stream)?
+        let (statements, blocks) = structure::check(&text, &stream)?
             .into_iter()
-            .map(|s| s.tokens)
-            .collect();
+            .map(|s| {
+                let block = matches!(s.role, Some(Role::Opener(_) | Role::Closer));
+                (s.tokens, block)
+            })
+            .unzip();
         let comments = (0..stream.trivia.len())
             .filter(|&k| stream.trivia[k].is_comment())
             .collect();
@@ -45,6 +51,7 @@ impl Step {
             statements,
             release: None,
             comments,
+            blocks,
         })
     }
 
@@ -65,6 +72,14 @@ impl Step {
         let i = i.0 as usize;
         let k = self.statements.partition_point(|s| s.end <= i);
         self.statements.get(k).filter(|s| s.contains(&i)).map(|_| k)
+    }
+
+    /// Whether statement `s` opens or closes a block (docs/REWRITES.md,
+    /// "Terms", "Blocks"): `IF`, `ENDIF`, `METHOD`, `CLASS … DEFINITION`
+    /// and so on, as the structural pass pairs them; not `ELSE`, `WHEN` or
+    /// the visibility sections.
+    pub fn opens_or_closes_block(&self, s: usize) -> bool {
+        self.blocks[s]
     }
 
     /// The comments attached to token `i` in `position`, in source order.
