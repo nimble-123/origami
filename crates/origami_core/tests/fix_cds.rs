@@ -637,3 +637,121 @@ fn a_file_with_a_structural_error_is_neither_rewritten_nor_formatted() {
         );
     }
 }
+
+// ---- runs that meet, and the strict reading of annotations -------------------------------
+
+#[test]
+fn two_runs_of_one_scope_meet_at_a_comment_and_both_are_rewritten() {
+    rewrites(
+        NEST,
+        &format!("@A.b.c: 1\n@A.b.d: 2 // x\n@A.b.e: 3\n@A.b.f: 4\n{VIEW}"),
+        &format!("@A.b: {{ c: 1, d: 2 }} // x\n@A.b: {{ e: 3, f: 4 }}\n{VIEW}"),
+    );
+    // A comment line in front of the second run.
+    rewrites(
+        NEST,
+        &format!("@A.b.c: 1\n@A.b.d: 2\n// x\n@A.b.e: 3\n@A.b.f: 4\n{VIEW}"),
+        &format!("@A.b: {{ c: 1, d: 2 }}\n// x\n@A.b: {{ e: 3, f: 4 }}\n{VIEW}"),
+    );
+}
+
+#[test]
+fn w005_on_one_of_two_runs_that_meet_keeps_the_other() {
+    let src = format!("@A.b.c: 1\n@A.b.d: 2 // x\n@A.b.e: 3\n@A.b.f: 4\n{VIEW}");
+    let r = planned_run(&src, Language::Ddls, |step| {
+        let mut all = nest_edits(step);
+        for e in &mut all {
+            e.rule = "CDS-TEST-PLAN";
+        }
+        let k = all[1].with.iter().position(|x| x.kept().is_some()).unwrap();
+        all[1].with[k] = new("9", false);
+        all
+    });
+    rejected(
+        &r,
+        "CDS-TEST-PLAN",
+        "F.2",
+        Some(&format!(
+            "@A.b: {{ c: 1, d: 2 }} // x\n@A.b.e: 3\n@A.b.f: 4\n{VIEW}"
+        )),
+    );
+    // Two ranges that touch within one run stay refused.
+    let r = planned_run(TWO, Language::Ddls, |step| {
+        let (one, two) = (find(step, "1", 0), find(step, "2", 0));
+        // Each annotation written anew as it stands, its value kept.
+        let same = |r: Range<usize>| {
+            let value = r.end - 1;
+            let with = r
+                .clone()
+                .map(|i| {
+                    let glued = step.tokens()[i].glued;
+                    if i == value {
+                        kept(i, glued)
+                    } else {
+                        new(text(step, i), glued)
+                    }
+                })
+                .collect();
+            edit("CDS-TEST-PLAN", r, with)
+        };
+        vec![same(0..one + 1), same(one + 1..two + 1)]
+    });
+    assert!(
+        r.diagnostics
+            .iter()
+            .any(|d| d.message.contains("overlap or touch")),
+        "{:?}",
+        r.diagnostics
+    );
+}
+
+#[test]
+fn a_value_continued_by_a_glued_token_is_unreadable() {
+    // `1E5` is no value: the run would end at `1`, and `{ c: 2, d: 1 }E5`
+    // would follow. The scope is left.
+    let src = format!("@A.b.c: 2\n@A.b.d: 1E5\n{VIEW}");
+    let r = rewrite(&src, Language::Ddls, &[NEST]);
+    rejected(&r, "CDS-TEST-NEST", "F.6", None);
+}
+
+#[test]
+fn an_exponent_is_exactly_e_minus_number() {
+    for v in ["1E+5", "1e-5", "1E5"] {
+        let src = format!("@A.b.c: 2\n@A.b.d: {v}\n{VIEW}");
+        let r = rewrite(&src, Language::Ddls, &[NEST]);
+        rejected(&r, "CDS-TEST-NEST", "F.6", None);
+    }
+}
+
+#[test]
+fn an_unreadable_annotation_leaves_its_whole_scope() {
+    // In front of the run or behind it: empty, with a trailing comma, no
+    // value.
+    for bad in ["@X: [ ]", "@X: { }", "@X: { y: }", "@X: [ 1, ]", "@X: foo"] {
+        for src in [
+            format!("{bad}\n@A.b.c: 1\n@A.b.d: 2\n{VIEW}"),
+            format!("@A.b.c: 1\n@A.b.d: 2\n{bad}\n{VIEW}"),
+        ] {
+            let r = rewrite(&src, Language::Ddls, &[NEST]);
+            rejected(&r, "CDS-TEST-NEST", "F.6", None);
+        }
+    }
+    // Another scope is rewritten.
+    let src =
+        "@X: [ ]\ndefine view entity V as select from t {\n  @A.b.c: 1\n  @A.b.d: 2\n  key k\n}\n";
+    let r = rewrite(src, Language::Ddls, &[NEST]);
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(
+        r.text.as_deref(),
+        Some(
+            "@X: [ ]\ndefine view entity V as select from t {\n  @A.b: { c: 1, d: 2 }\n  key k\n}\n"
+        )
+    );
+}
+
+#[test]
+fn a_comment_inside_an_annotation_leaves_its_whole_scope() {
+    let src = format!("@X: {{ y: 1, // c\n  z: 2 }}\n@A.b.c: 1\n@A.b.d: 2\n{VIEW}");
+    let r = rewrite(&src, Language::Ddls, &[NEST]);
+    rejected(&r, "CDS-TEST-NEST", "F.6", None);
+}

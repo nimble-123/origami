@@ -145,10 +145,15 @@ struct Annotation {
     leaves: Option<Vec<Leaf>>,
 }
 
+/// The kinds that may follow a value, or a name without value, glued to it:
+/// what ends an item, an element, a bracket or the annotation.
+const ENDS: &[u16] = &[COMMA, SEMICOLON, RBRACE, RBRACKET, RPAREN, AT, AT_LT];
+
 /// Reads the annotations of `tokens` (of `text`) from token `from` up to
 /// `to`: each `@` or `@<` that starts one, with its extent. An unreadable
-/// annotation ends the reading of its scope: it is returned without leaves,
-/// and the next annotation is searched from the token after its `@`.
+/// annotation is returned without leaves; it reaches as far as its name,
+/// `:` and one value, brackets matched and glued tokens followed, so that
+/// an annotation directly behind it stays in its scope.
 fn annotations(text: &str, tokens: &[Token], from: usize, to: usize) -> Vec<Annotation> {
     let mut out = Vec::new();
     let mut i = from;
@@ -167,15 +172,54 @@ fn annotations(text: &str, tokens: &[Token], from: usize, to: usize) -> Vec<Anno
             introducer: k,
         };
         let ok = r.annotation();
-        let end = r.at;
+        let end = if ok { r.at } else { rough_end(tokens, i, to) };
         out.push(Annotation {
-            range: i..if ok { end } else { i + 1 },
+            range: i..end,
             introducer: k,
             leaves: ok.then_some(r.leaves),
         });
-        i = if ok { end } else { i + 1 };
+        i = end;
     }
     out
+}
+
+/// Where an unreadable annotation starting at `i` ends: behind its name
+/// (identifiers and glued dots), a `:` and one value (a bracket with all it
+/// holds, or one token), and the glued tokens that follow, other than
+/// those of `ENDS`; never in front of `i + 1`, never behind `to`.
+fn rough_end(tokens: &[Token], i: usize, to: usize) -> usize {
+    let kind = |j: usize| (j < to).then(|| tokens[j].kind);
+    // One token, or a bracket with all it holds.
+    let one = |j: usize| -> usize {
+        if !matches!(kind(j), Some(LBRACE | LBRACKET | LPAREN)) {
+            return (j + 1).min(to);
+        }
+        let mut depth = 0usize;
+        for (k, t) in tokens.iter().enumerate().take(to).skip(j) {
+            match t.kind {
+                LBRACE | LBRACKET | LPAREN => depth += 1,
+                RBRACE | RBRACKET | RPAREN => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return k + 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        to
+    };
+    let mut j = i + 1;
+    while matches!(kind(j), Some(IDENT | DOT)) && (j == i + 1 || tokens[j].glued) {
+        j += 1;
+    }
+    if kind(j) == Some(COLON) {
+        j = one(j + 1);
+    }
+    while kind(j).is_some_and(|k| !ENDS.contains(&k)) && tokens[j].glued {
+        j = one(j);
+    }
+    j.max(i + 1).min(to)
 }
 
 struct Reader<'a> {
@@ -198,6 +242,14 @@ impl Reader<'_> {
 
     fn text(&self, i: usize) -> &str {
         self.tokens[i].text(self.text)
+    }
+
+    /// Whether what was read last is continued by a glued token that does
+    /// not end it, also behind `end`: then it was no value or name.
+    fn continued(&self) -> bool {
+        self.tokens
+            .get(self.at)
+            .is_some_and(|t| t.glued && !ENDS.contains(&t.kind))
     }
 
     /// A name: an `IDENT`, then pairs of a glued `DOT` and a glued `IDENT`.
@@ -232,7 +284,7 @@ impl Reader<'_> {
     fn item(&mut self, path: Vec<String>) -> bool {
         if self.kind(self.at) != Some(COLON) {
             self.leaf(path, Vec::new());
-            return true;
+            return !self.continued();
         }
         self.at += 1;
         match self.kind(self.at) {
@@ -254,7 +306,7 @@ impl Reader<'_> {
                         Some(COMMA) => self.at += 1,
                         Some(RBRACE) => {
                             self.at += 1;
-                            return true;
+                            return !self.continued();
                         }
                         _ => return false,
                     }
@@ -266,7 +318,7 @@ impl Reader<'_> {
                     return false;
                 }
                 self.leaf(path, (start..self.at).collect());
-                true
+                !self.continued()
             }
             _ => {
                 let start = self.at;
@@ -274,7 +326,7 @@ impl Reader<'_> {
                     return false;
                 }
                 self.leaf(path, (start..self.at).collect());
-                true
+                !self.continued()
             }
         }
     }
@@ -292,11 +344,12 @@ impl Reader<'_> {
         });
     }
 
-    /// An array: `[`, values separated by `COMMA`, `]`; not empty.
+    /// An array: `[`, values separated by `COMMA`, `]`; not empty, no
+    /// trailing comma.
     fn array(&mut self) -> bool {
         self.at += 1;
         loop {
-            if !self.value() {
+            if !self.value() || self.continued() {
                 return false;
             }
             match self.kind(self.at) {
@@ -320,12 +373,14 @@ impl Reader<'_> {
                     return false;
                 }
                 loop {
-                    if self.name().is_none() {
+                    if self.name().is_none()
+                        || self.kind(self.at) != Some(COLON) && self.continued()
+                    {
                         return false;
                     }
                     if self.kind(self.at) == Some(COLON) {
                         self.at += 1;
-                        if !self.value() {
+                        if !self.value() || self.continued() {
                             return false;
                         }
                     }
@@ -394,18 +449,22 @@ impl Reader<'_> {
         }
     }
 
-    /// A `NUMBER` and the glued tokens of an exponent (`E`, `-`, `NUMBER`).
+    /// A `NUMBER` and, optionally, an exponent of exactly a glued `E`, a
+    /// glued `-` and a glued `NUMBER`. Any other glued continuation
+    /// (`1E5`, `1E+5`, `1e-5`) is left to `continued`, which refuses it.
     fn number(&mut self) -> bool {
         self.at += 1;
         let e = self.at;
-        if self.kind(e) == Some(IDENT) && self.glued(e) && self.text(e).eq_ignore_ascii_case("e") {
-            let mut j = e + 1;
-            if self.kind(j) == Some(PUNCT) && self.glued(j) && matches!(self.text(j), "-" | "+") {
-                j += 1;
-            }
-            if self.kind(j) == Some(NUMBER) && self.glued(j) {
-                self.at = j + 1;
-            }
+        let exponent = self.kind(e) == Some(IDENT)
+            && self.glued(e)
+            && self.text(e) == "E"
+            && self.kind(e + 1) == Some(PUNCT)
+            && self.glued(e + 1)
+            && self.text(e + 1) == "-"
+            && self.kind(e + 2) == Some(NUMBER)
+            && self.glued(e + 2);
+        if exponent {
+            self.at = e + 3;
         }
         true
     }
@@ -417,6 +476,9 @@ struct Scopes {
     annotations: Vec<Annotation>,
     /// For each annotation, its scope.
     scope: Vec<usize>,
+    /// For each scope, whether it is left as a whole: an annotation of it
+    /// is unreadable or holds a comment.
+    left: Vec<bool>,
 }
 
 impl Scopes {
@@ -424,20 +486,44 @@ impl Scopes {
         let tokens = step.tokens();
         let annotations = annotations(&step.text, tokens, 0, tokens.len());
         let mut scope = Vec::with_capacity(annotations.len());
-        let mut s = 0;
+        let mut left: Vec<bool> = Vec::new();
         for (k, a) in annotations.iter().enumerate() {
             // A scope goes on while each annotation starts where the one
-            // before it ended, and that one was readable.
-            let joined = k > 0 && {
-                let b = &annotations[k - 1];
-                b.leaves.is_some() && b.range.end == a.range.start
-            };
-            if k > 0 && !joined {
-                s += 1;
+            // before it ended, readable or not.
+            let joined = k > 0 && annotations[k - 1].range.end == a.range.start;
+            if !joined {
+                left.push(false);
             }
+            let r = &a.range;
+            let inner = (r.start + 1..r.end).any(|i| step.has_comment(i, TriviaPosition::Leading))
+                || (r.start..r.end - 1).any(|i| step.has_comment(i, TriviaPosition::Trailing));
+            let s = left.len() - 1;
+            left[s] |= a.leaves.is_none() || inner;
             scope.push(s);
         }
-        Scopes { annotations, scope }
+        Scopes {
+            annotations,
+            scope,
+            left,
+        }
+    }
+
+    /// Whether the edits with ranges `a` and `b`, where `b` starts where `a`
+    /// ends, are different runs: a comment stands between them, or the
+    /// introducer or the scope changes.
+    fn apart(&self, step: &CdsStep, a: &Range<usize>, b: &Range<usize>) -> bool {
+        let x = self.annotations.iter().position(|x| x.range.end == a.end);
+        let y = self
+            .annotations
+            .iter()
+            .position(|y| y.range.start == b.start);
+        let (Some(x), Some(y)) = (x, y) else {
+            return false;
+        };
+        self.scope[x] != self.scope[y]
+            || self.annotations[x].introducer != self.annotations[y].introducer
+            || step.has_comment(a.end - 1, TriviaPosition::Trailing)
+            || step.has_comment(b.start, TriviaPosition::Leading)
     }
 
     /// The annotations that range `r` consists of: whole, consecutive,
@@ -448,6 +534,11 @@ impl Scopes {
             .iter()
             .position(|x| x.range.start == r.start)
             .ok_or("the range does not start at an annotation")?;
+        if self.left[self.scope[first]] {
+            return Err(
+                "the range lies in a scope with an annotation the checker cannot read or a comment inside an annotation",
+            );
+        }
         let mut k = first;
         loop {
             let x = &a[k];
@@ -528,7 +619,8 @@ impl CdsTransition<'_> {
 /// aside), its sequence keeps exactly the value tokens of the run's leaves,
 /// each once and in the order of the model (F.2), its new tokens are only
 /// introducers, identifiers of the run's paths, `.`, `:`, `,`, `{` and `}`,
-/// and the ranges of two edits neither overlap nor touch (F.2).
+/// and the ranges of two edits neither overlap nor touch unless they are
+/// different runs (F.2).
 fn report(
     step: &CdsStep,
     scopes: &Scopes,
@@ -547,9 +639,12 @@ fn report(
             }
         }
     }
+    // Two runs may meet (a comment between them, another introducer or
+    // scope); ranges that overlap, or touch within a run, may not.
     ranges.sort_by_key(|r| r.start);
     for w in ranges.windows(2) {
-        if w[0].end >= w[1].start {
+        let touch = w[0].end == w[1].start && !scopes.apart(step, w[0], w[1]);
+        if w[0].end > w[1].start || touch {
             failures.entry(Some(w[1].start)).or_insert_with(|| {
                 Violation::new("F.2", "the ranges of two edits overlap or touch")
             });
@@ -1113,5 +1208,40 @@ mod tests {
         // An empty object, a value that is none.
         assert_eq!(leaves("@A: { }"), [None]);
         assert_eq!(leaves("@A: foo"), [None]);
+        // Strict: a glued continuation, other exponents, trailing commas.
+        for v in [
+            "1E5",
+            "1E+5",
+            "1e-5",
+            "[ 1, ]",
+            "{ y: }",
+            "[ ]",
+            "{ y: 1 }x",
+            "'a'b",
+        ] {
+            assert_eq!(leaves(&format!("@A: {v}")), [None], "{v}");
+        }
+        assert_eq!(
+            leaves("@A: 1E-5"),
+            [Some(vec![leaf("A", &["1", "E", "-", "5"])])]
+        );
+    }
+
+    #[test]
+    fn an_unreadable_annotation_keeps_its_scope_together() {
+        let step = CdsStep::new(
+            "@X: [ ] @A.b.c: 1 @A.b.d: 2 define view v as select from t { k }".into(),
+            Language::Ddls,
+        )
+        .unwrap();
+        let scopes = Scopes::of(&step);
+        let ranges: Vec<Range<usize>> =
+            scopes.annotations.iter().map(|a| a.range.clone()).collect();
+        // `@X: [ ]` reaches to its `]`; the others follow it in its scope,
+        // which is left as a whole.
+        assert_eq!(ranges, [0..5, 5..13, 13..21]);
+        assert_eq!(scopes.scope, [0, 0, 0]);
+        assert_eq!(scopes.left, [true]);
+        assert!(scopes.run(&(5..21)).is_err());
     }
 }
