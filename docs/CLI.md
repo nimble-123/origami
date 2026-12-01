@@ -195,8 +195,8 @@ zcl_travel.clas.abap  (1 change, 1 note)
 
 ## `origami fix`
 
-`origami fix` rewrites ABAP code with rules that change tokens, not only
-layout, and then formats the result. Plain `origami` never rewrites, and no
+`origami fix` rewrites ABAP and CDS code with rules that change tokens, not
+only layout, and then formats the result. Plain `origami` never rewrites, and no
 setting makes it do so. The rules are specified in
 [REWRITES.md](REWRITES.md); the decision is recorded in
 [ADR 0001](adr/0001-rewrite-mode.md).
@@ -355,7 +355,7 @@ z_check.prog.abap  (1 change, 3 notes)
 4 5 │ ENDIF.
 ```
 
-The file had this `origami.toml` next to it, with all three rules:
+The file had this `origami.toml` next to it, with the three rules it enables:
 `[fix] rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]`. The blank
 line added after the `DATA` statement is layout, not a rewrite. Everything
 else about `--review` (colors, exit codes, stdin, escaping) is as in "Review

@@ -502,12 +502,12 @@ fn tools() -> Value {
         },
         {
             "name": "fix",
-            "title": "Rewrite and format ABAP source (experimental)",
-            "description": "Experimental. Rewrites ABAP source with named rules and then formats it. Unlike `format`, this changes code, not only layout: tokens are replaced, added or removed. Each rewrite is verified against the rule's specification (docs/REWRITES.md); a statement whose rewrite fails the check is kept as written and reported as W005. Rules are opt-in: they come from the [fix] section of origami.toml or from `rules`, and without any rule the tool only formats and says that no rule was enabled. Other languages are only formatted. Returns the source, the applied rewrites (rule ID and line in the result) and diagnostics. Review the result like any code change.",
+            "title": "Rewrite and format ABAP or CDS source (experimental)",
+            "description": "Experimental. Rewrites ABAP or CDS source with named rules and then formats it. Unlike `format`, this changes code, not only layout: tokens are replaced, added or removed. Each rewrite is verified against the rule's specification (docs/REWRITES.md); a statement whose rewrite fails the check is kept as written and reported as W005. Rules are opt-in: they come from the [fix] section of origami.toml or from `rules`, and without any rule the tool only formats and says that no rule was enabled. CDS kinds without a rule in the list are only formatted. Returns the source, the applied rewrites (rule ID and line in the result) and diagnostics. Review the result like any code change.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "source": {"type": "string", "description": "The ABAP source text."},
+                    "source": {"type": "string", "description": "The ABAP or CDS source text."},
                     "filename": {"type": "string", "description": "abapGit-style name used to detect the language and find origami.toml, e.g. zcl_foo.clas.abap."},
                     "language": {"type": "string", "enum": ["abap", "ddls", "ddlx", "dcl", "bdef", "srvd", "cds"], "description": "Overrides detection from the filename."},
                     "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."},
@@ -520,7 +520,7 @@ fn tools() -> Value {
         {
             "name": "fix_files",
             "title": "Check or rewrite and format files (experimental)",
-            "description": "Experimental. Checks (default) or rewrites ABAP files and directories below the server's working directory with named rules, then formats them. Unlike `format_files`, this changes code, not only layout: tokens are replaced, added or removed. Each rewrite is verified against the rule's specification (docs/REWRITES.md); a statement whose rewrite fails the check is kept as written and reported as W005. Rules are opt-in: they come from the [fix] section of the origami.toml found for each file or from `rules`, and without any rule the tool only formats and says that no rule was enabled. Without write, returns which files would change, the rewrites and a unified diff for each. A large result is shortened (truncated: true); call again with fewer paths for the rest.",
+            "description": "Experimental. Checks (default) or rewrites ABAP and CDS files and directories below the server's working directory with named rules, then formats them. Unlike `format_files`, this changes code, not only layout: tokens are replaced, added or removed. Each rewrite is verified against the rule's specification (docs/REWRITES.md); a statement whose rewrite fails the check is kept as written and reported as W005. Rules are opt-in: they come from the [fix] section of the origami.toml found for each file or from `rules`, and without any rule the tool only formats and says that no rule was enabled. Without write, returns which files would change, the rewrites and a unified diff for each. A large result is shortened (truncated: true); call again with fewer paths for the rest.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

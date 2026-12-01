@@ -1,6 +1,6 @@
 # origami – ABAP & CDS formatter
 
-Layout-only formatter for ABAP and the CDS family: classes, interfaces,
+Formatter for ABAP and the CDS family: classes, interfaces,
 programs, CDS views (DDLS), metadata extensions (DDLX), access controls (DCL),
 behavior definitions (BDEF) and service definitions (SRVD).
 

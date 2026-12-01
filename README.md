@@ -50,7 +50,7 @@ A formatter for ABAP and CDS that changes nothing you didn't ask for: layout onl
 | **Partial formatting** | `--changed [REF]` formats only the lines you touched; `--lines 40:75` only those lines. In VS Code: *Format Selection* and format-on-save for modified lines. |
 | **VS Code** | Formatter for files and ADT documents, problems in the Problems panel, *origami: Preview Changes* in the diff view with *Apply*. |
 | **CI** | GitHub Action with code-scanning annotations (SARIF), templates for GitLab and Azure Pipelines, pre-commit hooks. |
-| **Rewrites** | `origami fix` (experimental): three opt-in rules that change code, each rewrite checked, then the formatter. See [below](#origami-fix-experimental). |
+| **Rewrites** | `origami fix` (experimental): 33 opt-in rules that change code, each rewrite checked, then the formatter. See [below](#origami-fix-experimental). |
 | **AI agents** | `origami --mcp` (tools `format` and `format_files`, and the experimental `fix` and `fix_files`), and a compact agent output with a next step. |
 | **Configuration** | `origami.toml`: line width, indentation, keyword case, required version. Nothing else to tune: the style is written down rule by rule in [STYLE.md](docs/STYLE.md). |
 

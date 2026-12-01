@@ -2238,7 +2238,10 @@ fn fix_help_says_that_it_is_the_fix_command() {
         let out = origami().args(["fix", flag]).output().unwrap();
         assert_eq!(out.status.code(), Some(0));
         let help = String::from_utf8_lossy(&out.stdout);
-        assert!(help.starts_with("origami fix: rewrite ABAP code"), "{help}");
+        assert!(
+            help.starts_with("origami fix: rewrite ABAP and CDS code"),
+            "{help}"
+        );
         assert!(
             help.contains("Usage: origami fix [OPTIONS] [PATHS]..."),
             "{help}"
