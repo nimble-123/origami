@@ -538,8 +538,18 @@ fn a_new_token_must_be_one_token_of_its_own() {
         "F.6",
         Some(SECOND),
     );
-    // A period, a comma, a colon.
-    rejected(&planned_run(TWO, new_text(".", false)), "F.6", Some(SECOND));
+    // A period splits the statement (E2): the generic checks accept it when
+    // each of the two statements holds a token, and reject it when the
+    // second would be empty.
+    let r = planned_run(TWO, new_text(".", false));
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.text.as_deref(), Some("b . a.\nd = c.\n"));
+    rejected(
+        &planned_run(TWO, both(|_, e| e.with.push(Item::period(false)))),
+        "F.6",
+        Some(SECOND),
+    );
+    // A comma, a colon.
     rejected(&planned_run(TWO, new_text(",", false)), "F.6", Some(SECOND));
     rejected(&planned_run(TWO, new_text(":", false)), "F.6", Some(SECOND));
     // An unterminated literal: the file does not lex.

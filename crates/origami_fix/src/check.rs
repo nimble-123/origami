@@ -3,10 +3,11 @@
 //! It reads the edits as the rule reported them, the step's input, and the
 //! step's output as lexed from the rewritten text. It never calls the code
 //! that applied the edits (`apply`). From the report alone it derives the
-//! tokens each statement of the output must have (the input's, with each
-//! edit's range replaced by its sequence) and where each comment must be
-//! ("Comments of removed and kept tokens"), then compares the output with
-//! that token by token.
+//! group of output statements each input statement must have (none for a
+//! removed statement, one more for each period its edits add), the tokens
+//! of each group (the input's, with each edit's range replaced by its
+//! sequence) and where each comment must be ("Comments of removed and moved
+//! tokens"), then compares the output with that token by token.
 
 use crate::{Edit, Item, Step, Violation};
 use origami_abap::kinds::{COLON, COMMA, OPAQUE, PERIOD, PRAGMA};
@@ -24,13 +25,18 @@ pub(crate) struct Mapping {
     /// token.
     pub tokens: Vec<Option<TokenIndex>>,
     /// For each edit, by the start of its range, the output index of its
-    /// first item.
+    /// first item; with an empty sequence, of the output token after its
+    /// range (for a removed statement, the number of output tokens when no
+    /// token follows).
     pub edits: BTreeMap<usize, usize>,
+    /// For each input statement, its group: the indices of its output
+    /// statements.
+    pub groups: Vec<Range<usize>>,
 }
 
 /// One step as a rule's check (F.3) sees it, after the generic checks of
 /// the edit's statement passed: the step's input, its output, and where
-/// each input token and each edit's sequence went.
+/// each input token, each edit's sequence and each statement went.
 pub struct Transition<'a> {
     pub before: &'a Step,
     pub after: &'a Step,
@@ -58,19 +64,61 @@ impl<'a> Transition<'a> {
         let start = *self.mapping.edits.get(&edit.range.start)?;
         Some(start..start + edit.with.len())
     }
+
+    /// The group of the input statement that holds `edit` (E2): the indices
+    /// into `after.statements` of its output statements, in order. One for
+    /// a statement that is neither removed nor split, more for a split, none
+    /// for a removed statement (the empty range then starts at the output
+    /// statement after it).
+    pub fn group(&self, edit: &Edit) -> Option<Range<usize>> {
+        let s = self.before.statement_of(edit.anchor)?;
+        self.mapping.groups.get(s).cloned()
+    }
+}
+
+/// Whether `e` removes statement `s` of `step` (E2): its range is the whole
+/// statement, period included, and its sequence is empty.
+pub(crate) fn removes(step: &Step, s: usize, e: &Edit) -> bool {
+    e.with.is_empty() && e.range == step.statements[s]
+}
+
+/// The size of the group of each statement of `step` (F.6): none for a
+/// removed statement, otherwise one plus the periods its edits add. An edit
+/// counts for the statement of its anchor.
+pub(crate) fn group_sizes(step: &Step, edits: &[Edit]) -> Vec<usize> {
+    let mut sizes = vec![1; step.statements.len()];
+    let mut removed = Vec::new();
+    for e in edits {
+        if let Some(s) = step.statement_of(e.anchor) {
+            if removes(step, s, e) {
+                removed.push(s);
+            }
+            sizes[s] += e.with.iter().filter(|x| x.is_period()).count();
+        }
+    }
+    for s in removed {
+        sizes[s] = 0;
+    }
+    sizes
 }
 
 /// Checks the report before anything is applied: each edit carries the
 /// step's rule ID and its anchor lies in its range (F.1), the rule has a
 /// check (F.3), its range is not empty, lies in one statement and holds no
-/// period (F.6) and no verbatim token (F.5), it keeps only tokens of its
-/// range and each once (F.2), it keeps every pragma of its range next to a
-/// token that stood next to it (F.4), and the ranges of two edits neither
-/// overlap nor touch (F.2).
+/// period unless it removes the statement (F.6) and no verbatim token
+/// (F.5), it keeps only tokens of its range and each once, a converted
+/// comma being a comma (F.2), it keeps every pragma of its range next to a
+/// token that stood next to it (F.4), it neither removes nor splits a
+/// statement that opens or closes a block (F.6), a removed statement has no
+/// comment but those that lead it, and a token stays after it when it has
+/// those (F.4), and the ranges of two edits neither overlap nor touch
+/// unless they lie in different statements (F.2).
 pub(crate) fn report(step: &Step, rule: &str, has_check: bool, edits: &[Edit]) -> Failures {
     let mut failures = Failures::new();
-    // The ranges of the edits that pass on their own.
-    let mut ranges: Vec<&Range<usize>> = Vec::new();
+    // The ranges of the edits that pass on their own, with their statement.
+    let mut ranges: Vec<(&Range<usize>, usize)> = Vec::new();
+    // The removed statements among them, and whether comments lead them.
+    let mut removed: BTreeMap<usize, bool> = BTreeMap::new();
     for e in edits {
         match step.statement_of(e.anchor) {
             None => {
@@ -79,20 +127,44 @@ pub(crate) fn report(step: &Step, rule: &str, has_check: bool, edits: &[Edit]) -
                     .or_insert_with(|| Violation::new("F.1", "anchor outside the source"));
             }
             Some(s) => match report_one(step, rule, has_check, e, s) {
-                Ok(()) => ranges.push(&e.range),
+                Ok(()) => {
+                    ranges.push((&e.range, s));
+                    if removes(step, s, e) {
+                        let first = TokenIndex(e.range.start as u32);
+                        let led = step.comments(first, TriviaPosition::Leading).next();
+                        removed.insert(s, led.is_some());
+                    }
+                }
                 Err(v) => {
                     failures.entry(Some(s)).or_insert(v);
                 }
             },
         }
     }
-    ranges.sort_by_key(|r| r.start);
+    ranges.sort_by_key(|r| r.0.start);
     for w in ranges.windows(2) {
-        if w[0].end >= w[1].start {
-            let s = step.statement_of(TokenIndex(w[1].start as u32));
-            failures.entry(s).or_insert_with(|| {
+        let ((a, sa), (b, sb)) = (w[0], w[1]);
+        if a.end > b.start || (a.end == b.start && sa == sb) {
+            failures.entry(Some(sb)).or_insert_with(|| {
                 Violation::new("F.2", "the ranges of two edits overlap or touch")
             });
+        }
+    }
+    // The comments that lead a removed statement lead the first token that
+    // stays after it; there must be one.
+    if removed.values().any(|&led| led) {
+        let staying = (0..step.statements.len())
+            .rev()
+            .find(|s| !removed.contains_key(s));
+        for (&s, _) in removed.iter().filter(|(_, led)| **led) {
+            if staying.is_none_or(|k| k < s) {
+                failures.entry(Some(s)).or_insert_with(|| {
+                    Violation::new(
+                        "F.4",
+                        "comments lead a removed statement after which no token stays",
+                    )
+                });
+            }
         }
     }
     failures
@@ -127,15 +199,17 @@ fn report_one(
     if !r.contains(&(e.anchor.0 as usize)) {
         return Err(Violation::new("F.1", "the anchor lies outside the range"));
     }
+    let whole = removes(step, s, e);
     for i in r.clone() {
         match step.tokens()[i].kind {
-            PERIOD => return Err(Violation::new("F.6", "an edit names a period")),
+            PERIOD if !whole => return Err(Violation::new("F.6", "an edit names a period")),
             OPAQUE => return Err(Violation::new("F.5", "an edit names a verbatim region")),
             _ => {}
         }
     }
     let mut kept = BTreeSet::new();
-    for k in e.with.iter().filter_map(Item::kept) {
+    for x in &e.with {
+        let Some(k) = x.kept() else { continue };
         if !r.contains(&k) {
             return Err(Violation::new(
                 "F.2",
@@ -145,6 +219,18 @@ fn report_one(
         if !kept.insert(k) {
             return Err(Violation::new("F.2", "an edit keeps a token twice"));
         }
+        if matches!(x, Item::Converted { .. }) && step.tokens()[k].kind != COMMA {
+            return Err(Violation::new(
+                "F.2",
+                "an edit keeps a token that is no comma as a period",
+            ));
+        }
+    }
+    if (whole || e.with.iter().any(Item::is_period)) && step.opens_or_closes_block(s) {
+        return Err(Violation::new(
+            "F.6",
+            "an edit removes or splits a statement that opens or closes a block",
+        ));
     }
     // A pragma stays, next to a token it stood next to: the token before it
     // still stands before it, or the token after it still after it.
@@ -170,16 +256,32 @@ fn report_one(
             ));
         }
     }
+    // Of a removed statement, only the comments that lead it have a place
+    // to go.
+    if whole {
+        for i in r.clone() {
+            let t = TokenIndex(i as u32);
+            let lead = step.comments(t, TriviaPosition::Leading).next();
+            let trail = step.comments(t, TriviaPosition::Trailing).next();
+            if trail.is_some() || (i > r.start && lead.is_some()) {
+                return Err(Violation::new(
+                    "F.4",
+                    "a comment of a removed statement cannot keep its place",
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
-/// Compares the output with the input statement by statement (F.2, F.4,
-/// and F.5 for verbatim regions no edit names). The edits passed
-/// [`report`], and both steps have the same number of statements.
+/// Compares the output with the input statement by statement, each with
+/// its group of output statements (F.2, F.4, F.6, and F.5 for verbatim
+/// regions no edit names). The edits passed [`report`].
 pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures, Mapping) {
     let mut mapping = Mapping {
         tokens: vec![None; before.tokens().len()],
         edits: BTreeMap::new(),
+        groups: Vec::with_capacity(before.statements.len()),
     };
     let mut failures = Failures::new();
     let mut by_statement: BTreeMap<usize, Vec<&Edit>> = BTreeMap::new();
@@ -188,14 +290,54 @@ pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures,
             by_statement.entry(s).or_default().push(e);
         }
     }
-    for s in 0..before.statements.len() {
+    let sizes = group_sizes(before, edits);
+    if sizes.iter().sum::<usize>() != after.statements.len() {
+        failures.insert(
+            None,
+            Violation::new("F.6", "the statements of the output do not form the groups"),
+        );
+        return (failures, mapping);
+    }
+    // The comments that lead removed statements, waiting for the next token
+    // that stays, and those statements.
+    let mut carried: Vec<&Trivia> = Vec::new();
+    let mut carriers: Vec<usize> = Vec::new();
+    let mut g = 0;
+    for (s, &size) in sizes.iter().enumerate() {
+        let group = g..g + size;
+        g = group.end;
+        mapping.groups.push(group.clone());
         let edits = by_statement.get(&s).map_or(&[][..], Vec::as_slice);
-        match statement(before, after, s, edits, &mut mapping) {
-            Ok(()) => {}
-            Err(v) => {
-                failures.insert(Some(s), v);
+        if group.is_empty() {
+            let next = after
+                .statements
+                .get(g)
+                .map_or(after.tokens().len(), |o| o.start);
+            for e in edits {
+                mapping.edits.insert(e.range.start, next);
             }
+            let first = TokenIndex(before.statements[s].start as u32);
+            let n = carried.len();
+            carried.extend(before.comments(first, TriviaPosition::Leading));
+            if carried.len() > n {
+                carriers.push(s);
+            }
+            continue;
         }
+        let lead = std::mem::take(&mut carried);
+        carriers.clear();
+        if let Err(v) = statement(before, after, s, edits, group, &lead, &mut mapping) {
+            failures.insert(Some(s), v);
+        }
+    }
+    for s in carriers {
+        failures.insert(
+            Some(s),
+            Violation::new(
+                "F.4",
+                "comments lead a removed statement after which no token stays",
+            ),
+        );
     }
     // Comments after the last token belong to no statement.
     let lead = TriviaPosition::Leading;
@@ -214,39 +356,65 @@ pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures,
     (failures, mapping)
 }
 
-/// One token the output must have: an input token (outside every range, or
-/// kept by an edit) or a new one, each with its `glued` flag.
+/// One token the output must have, with its `glued` flag: an input token,
+/// outside every range or kept by an edit (`true`), a converted comma, or a
+/// new token.
 enum Expected<'a> {
-    Input(usize, bool),
+    Input(usize, bool, bool),
+    Converted(usize, bool),
     New(&'a str, bool),
 }
 
-/// Checks statement `s` of the output against the input and its edits, and
-/// records in `mapping` where its tokens and edits went.
+impl Expected<'_> {
+    fn input(&self) -> Option<usize> {
+        match *self {
+            Expected::Input(i, ..) | Expected::Converted(i, _) => Some(i),
+            Expected::New(..) => None,
+        }
+    }
+}
+
+/// Checks statement `s` of the input against its `group` of output
+/// statements and its edits, and records in `mapping` where its tokens and
+/// edits went. `carried` are the comments that led the removed statements
+/// directly in front of it; they lead its first output token.
 fn statement(
     before: &Step,
     after: &Step,
     s: usize,
     edits: &[&Edit],
+    group: Range<usize>,
+    carried: &[&Trivia],
     mapping: &mut Mapping,
 ) -> Result<(), Violation> {
     let range = before.statements[s].clone();
-    let out = after.statements[s].clone();
+    let out = after.statements[group.start].start..after.statements[group.end - 1].end;
     let tokens = before.tokens();
     let by_start: BTreeMap<usize, &Edit> = edits.iter().map(|e| (e.range.start, *e)).collect();
     let mut expected = Vec::with_capacity(range.len());
     let mut starts = BTreeMap::new();
+    // The last token of each output statement of the group, as an index
+    // into `expected`: each period of a sequence, then the statement's own.
+    let mut ends = Vec::with_capacity(group.len());
     let mut i = range.start;
     while i < range.end {
         if let Some(e) = by_start.get(&i) {
             starts.insert(i, expected.len());
-            expected.extend(e.with.iter().map(|x| match x {
-                Item::Kept { token, glued } => Expected::Input(token.0 as usize, *glued),
-                Item::New { text, glued } => Expected::New(text, *glued),
-            }));
+            for x in &e.with {
+                if x.is_period() {
+                    ends.push(expected.len());
+                }
+                expected.push(match x {
+                    Item::Kept { token, glued } => Expected::Input(token.0 as usize, *glued, true),
+                    Item::Converted { token, glued } => {
+                        Expected::Converted(token.0 as usize, *glued)
+                    }
+                    Item::New { text, glued } => Expected::New(text, *glued),
+                });
+            }
             i = e.range.end;
         } else {
-            expected.push(Expected::Input(i, tokens[i].glued));
+            expected.push(Expected::Input(i, tokens[i].glued, false));
             i += 1;
         }
     }
@@ -256,28 +424,55 @@ fn statement(
             format!("{} tokens expected, {} found", expected.len(), out.len()),
         ));
     }
+    ends.push(expected.len() - 1);
+    if ends.len() != group.len()
+        || group
+            .clone()
+            .zip(&ends)
+            .any(|(o, &j)| after.statements[o].end != out.start + j + 1)
+    {
+        return Err(Violation::new(
+            "F.6",
+            "the output statements do not end at the periods of the sequence",
+        ));
+    }
     // Where each input token of the statement stands, as an index into
     // `expected`; `None` for a removed one.
     let mut pos = vec![None; range.len()];
     for (j, x) in expected.iter().enumerate() {
-        if let Expected::Input(i, _) = *x {
+        if let Some(i) = x.input() {
             pos[i - range.start] = Some(j);
         }
     }
-    let (leading, trailing) =
-        expected_comments(before, &range, edits, &pos, &starts, expected.len())?;
+    let at = Places {
+        expected: &expected,
+        pos: &pos,
+        starts: &starts,
+        ends: &ends,
+    };
+    let (leading, trailing) = expected_comments(before, &range, edits, &at, carried)?;
     for (j, x) in expected.iter().enumerate() {
         let o = TokenIndex((out.start + j) as u32);
         let b = after.token(o);
         let found = b.text(&after.text);
         match *x {
-            Expected::Input(i, glued) => {
+            Expected::Input(i, glued, _) => {
                 let a = &tokens[i];
                 let text = a.text(&before.text);
                 if a.kind != b.kind || text != found || glued != b.glued {
                     return Err(Violation::new(
                         "F.2",
                         format!("`{text}` is `{found}` in the output, or its glue changed"),
+                    ));
+                }
+            }
+            Expected::Converted(i, glued) => {
+                if b.kind != PERIOD || glued != b.glued {
+                    return Err(Violation::new(
+                        "F.2",
+                        format!(
+                            "the comma kept as a period is `{found}` in the output, or its glue changed (token {i})"
+                        ),
                     ));
                 }
             }
@@ -291,7 +486,6 @@ fn statement(
                     ));
                 }
                 let (invariant, what) = match b.kind {
-                    PERIOD => ("F.6", "a period"),
                     COMMA => ("F.6", "a comma"),
                     COLON => ("F.6", "a colon"),
                     PRAGMA => ("F.4", "a pragma"),
@@ -323,6 +517,25 @@ fn statement(
             ));
         }
     }
+    // Each period of a sequence ends an output statement that is not empty:
+    // it follows a token that is no period, colon or comma, and a token that
+    // is none of them stands between it and the next period.
+    let punctuation =
+        |j: usize| matches!(after.tokens()[out.start + j].kind, PERIOD | COLON | COMMA);
+    for (k, &p) in ends[..ends.len() - 1].iter().enumerate() {
+        if p == 0 || punctuation(p - 1) {
+            return Err(Violation::new(
+                "F.6",
+                "a period of the sequence ends an empty statement",
+            ));
+        }
+        if (p + 1..ends[k + 1]).all(punctuation) {
+            return Err(Violation::new(
+                "F.6",
+                "a period of the sequence is followed by an empty statement",
+            ));
+        }
+    }
     for (i, j) in pos.iter().enumerate() {
         if let Some(j) = j {
             mapping.tokens[range.start + i] = Some(TokenIndex((out.start + j) as u32));
@@ -336,24 +549,44 @@ fn statement(
 
 type ByToken<'a> = Vec<Vec<&'a Trivia>>;
 
+/// The expected output of one statement: its tokens, where each input token
+/// stands in it, where each edit starts, and where each output statement
+/// ends.
+struct Places<'p, 'a> {
+    expected: &'p [Expected<'a>],
+    pos: &'p [Option<usize>],
+    starts: &'p BTreeMap<usize, usize>,
+    ends: &'p [usize],
+}
+
 /// Where the comments of a statement's tokens must be, by index into the
-/// expected output (`pos` maps input tokens to it, `starts` the edits). A
-/// token that stays, or that an edit keeps, keeps its comments. Of a
-/// removed token, the leading comments lead the next token that stays
-/// (kept by its edit, or the token after the range) and the trailing ones
-/// trail the previous one (kept, or the token before the range); but those
-/// that lead the first token of a range lead the edit's first item, and
-/// those that trail the last token trail its last item.
+/// expected output. A token that stays, or that an edit keeps, keeps its
+/// comments. Of a removed token, the leading comments lead the next token
+/// that stays (kept by its edit, or the token after the range) and the
+/// trailing ones trail the previous one (kept, or the token before the
+/// range); but those that lead the first token of a range lead the edit's
+/// first item, and those that trail the last token trail its last item.
+/// The comments that led the removed statements in front of the statement
+/// (`carried`) lead its first token, in front of its own. In a split, an
+/// output statement after the first that begins with new tokens has the
+/// leading comments of its first kept token on its first token.
 fn expected_comments<'a>(
     before: &'a Step,
     range: &Range<usize>,
     edits: &[&Edit],
-    pos: &[Option<usize>],
-    starts: &BTreeMap<usize, usize>,
-    n: usize,
+    places: &Places,
+    carried: &[&'a Trivia],
 ) -> Result<(ByToken<'a>, ByToken<'a>), Violation> {
+    let Places {
+        expected,
+        pos,
+        starts,
+        ends,
+    } = *places;
+    let n = expected.len();
     let (mut leading, mut trailing): (ByToken, ByToken) =
         (vec![Vec::new(); n], vec![Vec::new(); n]);
+    leading[0].extend_from_slice(carried);
     let lost = || Violation::new("F.4", "a comment would leave its statement");
     let at = |k: usize| pos[k - range.start];
     for i in range.clone() {
@@ -385,6 +618,20 @@ fn expected_comments<'a>(
         }
         for c in before.comments(token, TriviaPosition::Trailing) {
             trailing[trail_to.ok_or_else(lost)?].push(c);
+        }
+    }
+    let new = |j: usize| matches!(expected[j], Expected::New(..));
+    for (k, &p) in ends[..ends.len() - 1].iter().enumerate() {
+        let first = p + 1;
+        if first >= n || !new(first) {
+            continue;
+        }
+        let kept = (first + 1..ends[k + 1])
+            .find(|&j| !new(j))
+            .filter(|&j| matches!(expected[j], Expected::Input(_, _, true)));
+        if let Some(j) = kept {
+            let moved = std::mem::take(&mut leading[j]);
+            leading[first].extend(moved);
         }
     }
     if trailing.iter().any(|t| t.len() > 1) {

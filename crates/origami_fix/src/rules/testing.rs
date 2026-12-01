@@ -13,6 +13,7 @@ fn describe(step: &Step, e: &Edit) -> String {
         .map(|x| match x {
             Item::Kept { token, .. } => text(token.0 as usize).to_string(),
             Item::New { text, .. } => format!("+{text}"),
+            Item::Converted { .. } => "+.".to_string(),
         })
         .collect();
     format!("{} → {}", range.join(" "), with.join(" "))

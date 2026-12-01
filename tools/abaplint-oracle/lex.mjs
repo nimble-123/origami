@@ -2,7 +2,7 @@
 //
 // Reads file paths from stdin, one per line, and prints NDJSON to stdout, one
 // line per file: {"path", "tokens": [{"type", "text", "row", "col"}],
-// "statements": [{"type", "row"}]}.
+// "statements": [{"type", "row", "col"}]}.
 // abaplint's punctuation and operator token types encode adjacent whitespace
 // (for example `WParenLeft` vs `ParenLeft`); word tokens do not. A statement's
 // type is abaplint's statement class (`If`, `Data`, …); `Unknown` is a
@@ -35,7 +35,8 @@ for (const path of paths) {
         });
       }
       for (const s of file.getStatements()) {
-        statements.push({ type: s.get().constructor.name, row: s.getStart().getRow() });
+        const start = s.getStart();
+        statements.push({ type: s.get().constructor.name, row: start.getRow(), col: start.getCol() });
       }
     }
   }

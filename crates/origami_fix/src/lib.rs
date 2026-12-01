@@ -86,6 +86,11 @@ pub fn rule_ids() -> impl Iterator<Item = &'static str> {
 /// One change a rule makes (F.1): the tokens of `range`, all of one
 /// statement, are replaced by `with`. A token of the range that `with` does
 /// not keep is removed.
+///
+/// Engine stage E2 (docs/REWRITES.md, "Edits"): a range that is a whole
+/// statement, its period included, with an empty `with` removes the
+/// statement; a `with` that holds periods ([`Item::period`],
+/// [`Item::Converted`]) splits it, each period ending one output statement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
     /// The ID of the rule that reports the edit.
@@ -104,8 +109,14 @@ pub enum Item {
     /// A token of the edit's range, with its kind, text and comments; each
     /// at most once.
     Kept { token: TokenIndex, glued: bool },
-    /// A token that is not in the input, with this text.
+    /// A token that is not in the input, with this text. The text `.` is a
+    /// period that splits the statement (E2).
     New { text: String, glued: bool },
+    /// A `COMMA` of the edit's range kept as a period (a converted comma,
+    /// E2): kind `PERIOD`, text `.`, with the comma's comments; it splits
+    /// the statement. It counts as a kept token, so each token of the range
+    /// is kept at most once, as `Kept` or as `Converted`.
+    Converted { token: TokenIndex, glued: bool },
 }
 
 impl Item {
@@ -117,17 +128,45 @@ impl Item {
         }
     }
 
-    pub fn glued(&self) -> bool {
-        match self {
-            Item::Kept { glued, .. } | Item::New { glued, .. } => *glued,
+    /// The comma `i` of `step` kept as a period, with its `glued` flag.
+    pub fn converted(step: &Step, i: usize) -> Item {
+        Item::Converted {
+            token: TokenIndex(i as u32),
+            glued: step.tokens()[i].glued,
         }
     }
 
-    /// The input token, for a kept one.
+    /// A new period, which splits the statement.
+    pub fn period(glued: bool) -> Item {
+        Item::New {
+            text: ".".into(),
+            glued,
+        }
+    }
+
+    pub fn glued(&self) -> bool {
+        match self {
+            Item::Kept { glued, .. } | Item::New { glued, .. } | Item::Converted { glued, .. } => {
+                *glued
+            }
+        }
+    }
+
+    /// The input token, for a kept one (a converted comma included).
     pub fn kept(&self) -> Option<usize> {
         match self {
-            Item::Kept { token, .. } => Some(token.0 as usize),
+            Item::Kept { token, .. } | Item::Converted { token, .. } => Some(token.0 as usize),
             Item::New { .. } => None,
+        }
+    }
+
+    /// Whether the item is a period that ends an output statement: a new
+    /// `.` or a converted comma.
+    pub fn is_period(&self) -> bool {
+        match self {
+            Item::New { text, .. } => text == ".",
+            Item::Converted { .. } => true,
+            Item::Kept { .. } => false,
         }
     }
 }

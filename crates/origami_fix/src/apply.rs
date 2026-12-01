@@ -7,8 +7,14 @@
 //! be written (two end-of-line comments on one token, a glued token after a
 //! comment, a new text that is not one token) shows up there as a
 //! difference.
+//!
+//! A removed statement (E2) writes nothing, and the trivia in front of it
+//! goes with it: the token after it keeps only the trivia in front of
+//! itself. A period of a split is written as a token of its own, a
+//! converted comma in the place of the comma.
 
 use crate::{Edit, Item, Step};
+use origami_abap::kinds::PERIOD;
 use origami_syntax::{TokenIndex, Trivia, TriviaKind, TriviaPosition};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,6 +28,9 @@ struct Piece<'a> {
     /// starts a line: its own, or for a new token that of its edit's first
     /// token.
     line_of: u32,
+    /// For a new token that starts an output statement of a split, the
+    /// first kept token of that statement, whose line breaks it takes.
+    split_start: Option<usize>,
 }
 
 pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
@@ -39,11 +48,16 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
     // after each range.
     let mut first_of: Vec<Option<usize>> = Vec::with_capacity(n);
     let range_ends: BTreeSet<usize> = edits.iter().map(|e| e.range.end).collect();
+    // The ends of the removed statements' ranges, ascending, and for each
+    // removed statement, by its first token, the piece after it.
+    let mut removed_ends: Vec<usize> = Vec::new();
+    let mut after_removed: BTreeMap<usize, usize> = BTreeMap::new();
     let input = |k: usize, glued: bool| Piece {
         input: Some(k),
         text: tokens[k].text(text),
         glued,
         line_of: tokens[k].start,
+        split_start: None,
     };
     let mut i = 0;
     while i < n {
@@ -54,21 +68,40 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
             continue;
         };
         first.insert(i, pieces.len());
-        first_of.resize(pieces.len(), None);
-        first_of.push(Some(i));
-        for x in &e.with {
+        if e.with.is_empty() && tokens[e.range.end - 1].kind == PERIOD {
+            after_removed.insert(i, pieces.len());
+            removed_ends.push(e.range.end);
+        } else {
+            first_of.resize(pieces.len(), None);
+            first_of.push(Some(i));
+        }
+        for (t, x) in e.with.iter().enumerate() {
             match x {
                 Item::Kept { token, glued } => {
                     let k = token.0 as usize;
                     piece_of[k] = Some(pieces.len());
                     pieces.push(input(k, *glued));
                 }
-                Item::New { text: t, glued } => pieces.push(Piece {
-                    input: None,
-                    text: t,
-                    glued: *glued,
-                    line_of: tokens[i].start,
-                }),
+                Item::Converted { token, glued } => {
+                    let k = token.0 as usize;
+                    piece_of[k] = Some(pieces.len());
+                    pieces.push(Piece {
+                        text: ".",
+                        ..input(k, *glued)
+                    });
+                }
+                Item::New { text: new, glued } => {
+                    let split_start = (t > 0 && e.with[t - 1].is_period())
+                        .then(|| first_kept(&e.with[t..]))
+                        .flatten();
+                    pieces.push(Piece {
+                        input: None,
+                        text: new,
+                        glued: *glued,
+                        line_of: tokens[i].start,
+                        split_start,
+                    })
+                }
             }
         }
         for k in e.range.clone() {
@@ -95,7 +128,11 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
             (Some(p), _) => Some(p),
             (None, Some(e)) => {
                 let (r, f, len) = (&e.range, first[&e.range.start], e.with.len());
-                if lead && a == r.start && len > 0 {
+                if let Some(&next) = after_removed.get(&r.start) {
+                    // Those in front of a removed statement lead the first
+                    // token after it; no other comment has a place.
+                    (lead && a == r.start && next < pieces.len()).then_some(next)
+                } else if lead && a == r.start && len > 0 {
                     Some(f)
                 } else if lead {
                     (a + 1..=r.end).find_map(|k| piece_of[k])
@@ -117,6 +154,24 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
             (Some(p), true) => leading[p].push(c),
             (Some(p), false) => trailing[p].push(c),
             (None, _) => {} // lost: the checker rejects the edit
+        }
+    }
+    // A split: an output statement that begins with new tokens takes the
+    // comments that lead its first kept token on its first token.
+    for e in edits {
+        let f = first[&e.range.start];
+        for (t, x) in e.with.iter().enumerate() {
+            if x.is_period() && matches!(e.with.get(t + 1), Some(Item::New { .. })) {
+                let at = e.with[t + 1..]
+                    .iter()
+                    .position(|y| y.is_period() || !matches!(y, Item::New { .. }))
+                    .map(|d| t + 1 + d)
+                    .filter(|&u| matches!(e.with[u], Item::Kept { .. }));
+                if let Some(u) = at {
+                    let moved = std::mem::take(&mut leading[f + u]);
+                    leading[f + t + 1].extend(moved);
+                }
+            }
         }
     }
 
@@ -189,12 +244,18 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
                         // comment). An edit's first token out of order
                         // takes those in front of the range, the token
                         // after a range those after its last token.
+                        // The trivia of a removed statement in between is
+                        // not kept, only the trivia behind it.
                         let in_order = p.input.and_then(|r| {
                             let before = (0..r).rev().find(|&k| piece_of[k].is_some());
                             let (from, q) = match before {
                                 Some(k) => (tokens[k].end, piece_of[k]?),
                                 None => (0, 0),
                             };
+                            let from = removed_ends[..removed_ends.partition_point(|&x| x <= r)]
+                                .last()
+                                .filter(|&&x| before.is_none_or(|k| x > k + 1))
+                                .map_or(from, |&x| tokens[x - 1].end);
                             let between = if before.is_some() { q + 1 } else { 0 };
                             (between <= j && pieces[between..j].iter().all(|x| x.input.is_none()))
                                 .then(|| {
@@ -212,7 +273,17 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
                             (None, None, Some(r)) if range_ends.contains(&r) => {
                                 (newlines(tokens[r - 1].end, tokens[r].start), p.line_of)
                             }
-                            _ => (0, p.line_of),
+                            // The first new token of an output statement
+                            // of a split takes the line breaks in front of
+                            // its first kept token, which then follows on
+                            // the same line.
+                            _ => match p.split_start {
+                                Some(k) => (
+                                    newlines(tokens[k - 1].end, tokens[k].start),
+                                    tokens[k].start,
+                                ),
+                                None => (0, p.line_of),
+                            },
                         };
                         if breaks == 0 && j > 0 {
                             " ".to_string()
@@ -294,7 +365,12 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
                                 Some(k) if starts_line(text, tokens[k].start) => tokens[k].start,
                                 _ => p.line_of,
                             };
-                            s.push_str(&"\n".repeat(breaks(last, lines, 0)));
+                            // Behind a removed statement, the line breaks
+                            // in front of the token count too.
+                            let behind_removed =
+                                place.is_some_and(|k| removed_ends.binary_search(&k).is_ok());
+                            let own = if behind_removed { front } else { 0 };
+                            s.push_str(&"\n".repeat(breaks(last, lines, own)));
                             s.push_str(indent_for(line, p));
                         }
                     }
@@ -309,9 +385,21 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
         out.push_str(p.text);
         ends.push(out.len());
     }
-    // The last token is a period or a verbatim region, which no edit names.
+    // The text after the last token, also when its statement is removed.
     out.push_str(&text[tokens[n - 1].end as usize..]);
     out
+}
+
+/// The first kept token of the output statement that `items` start: the
+/// first item that is not new, unless it is a period.
+fn first_kept(items: &[Item]) -> Option<usize> {
+    let first = items
+        .iter()
+        .find(|y| y.is_period() || !matches!(y, Item::New { .. }))?;
+    match first {
+        Item::Kept { token, .. } => Some(token.0 as usize),
+        _ => None,
+    }
 }
 
 /// Whether only blanks stand in front of `offset` on its line.

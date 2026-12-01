@@ -7,17 +7,24 @@
 //! anything (F.8). The files are spread over one thread per core.
 //!
 //! The input and every rewritten output then go to the pinned abaplint
-//! (tools/abaplint-oracle, two node processes in all). A rewrite keeps the
-//! statements (F.6), so they are compared one by one, comment lines left
-//! out: a statement abaplint parses in the input must have the same
-//! statement type in the output, in particular it must not become
-//! `Unknown`. A file in which abaplint finds no statement (an object type it
-//! does not know) is skipped and counted.
+//! (tools/abaplint-oracle, two node processes in all). Their statements are
+//! compared per statement group (F.6), comment lines left out: a statement
+//! abaplint parses in the input must have the same statement type in the
+//! output, in particular it must not become `Unknown`. When every statement
+//! of the input stays one statement, they are compared one by one. When a
+//! rule removes or splits statements (engine stage E2), abaplint's
+//! statements are assigned to origami's by where they start, and each
+//! group is judged on its own: a removed statement only with a type its
+//! rule may remove, a split one pairwise when abaplint counts as many
+//! statements in the output as in the input, else only with types its rule
+//! may split it into. A file in which abaplint finds no statement (an
+//! object type it does not know) is skipped and counted.
 
 use crate::corpus::{files, manifest};
 use crate::oracle::{Lexed, Statement, lex_all};
 use crate::{parallel, root, threads};
 use origami_core::{AbapRelease, Code, FixRule, Fixed, LanguageHint, Options, fix};
+use origami_syntax::SourceText;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -54,9 +61,14 @@ fn reported(f: &Fixed) -> Option<String> {
 #[derive(Default)]
 struct Checked {
     problems: Vec<String>,
-    /// Per run: the rules of its rewrites, and the output when it rewrote.
-    rewritten: Vec<(&'static str, Vec<&'static str>, Vec<u8>)>,
+    /// Per run: the rules of its rewrites, and the output when it rewrote,
+    /// with its statement groups when it removed or split statements.
+    rewritten: Vec<Output>,
 }
+
+/// A run that rewrote: its name, the rules of its rewrites, its output and
+/// its statement groups when it removed or split statements.
+type Output = (&'static str, Vec<&'static str>, Vec<u8>, Option<Groups>);
 
 fn check(name: &str, path: &PathBuf, runs: &[(&'static str, Vec<FixRule>)]) -> Checked {
     let mut c = Checked::default();
@@ -95,7 +107,8 @@ fn check(name: &str, path: &PathBuf, runs: &[(&'static str, Vec<FixRule>)]) -> C
         }
         if !f.rewrites.is_empty() {
             let rules = f.rewrites.iter().map(|w| w.rule).collect();
-            c.rewritten.push((run, rules, out));
+            let groups = groups(&bytes, &out, rules_of(runs, run));
+            c.rewritten.push((run, rules, out, groups));
         }
     }
     c
@@ -159,14 +172,14 @@ pub fn run() -> Result<(), String> {
     // abaplint's inputs: each rewritten file once; its outputs with the
     // index of their input and the run they come from.
     let mut inputs: Vec<String> = Vec::new();
-    let mut outputs: Vec<(usize, &str, String)> = Vec::new();
+    let mut outputs: Vec<(usize, &str, String, Option<Groups>)> = Vec::new();
     for ((_, out_name, path), c) in todo.iter().zip(checked) {
         problems.extend(c.problems);
         if c.rewritten.is_empty() {
             continue;
         }
         inputs.push(path.to_string_lossy().into_owned());
-        for (run, rules, out) in c.rewritten {
+        for (run, rules, out, groups) in c.rewritten {
             for rule in rules {
                 *count
                     .entry(if run == "all" { "all" } else { rule })
@@ -178,6 +191,7 @@ pub fn run() -> Result<(), String> {
                 inputs.len() - 1,
                 run,
                 out_path.to_string_lossy().into_owned(),
+                groups,
             ));
         }
     }
@@ -199,7 +213,7 @@ pub fn run() -> Result<(), String> {
     let mut skipped = 0;
     let mut compared = 0;
     // the allowed changes of statement type, by run and type
-    let mut allowed: BTreeMap<(String, String, String), usize> = BTreeMap::new();
+    let mut allowed = Allowed::new();
     for (i, b) in before.iter().enumerate() {
         let x = code_statements(b);
         let name = &inputs[i];
@@ -208,27 +222,27 @@ pub fn run() -> Result<(), String> {
             skipped += 1;
             continue;
         }
-        for ((_, run, _), a) in outputs.iter().zip(&after).filter(|((at, ..), _)| *at == i) {
+        for ((_, run, _, groups), a) in outputs.iter().zip(&after).filter(|((at, ..), _)| *at == i)
+        {
             compared += 1;
             let y = code_statements(a);
-            if x.len() != y.len() {
-                problems.push(format!(
+            let mut judge = Judge {
+                name,
+                run,
+                problems: &mut problems,
+                allowed: &mut allowed,
+            };
+            match groups {
+                Some(g) => judge.groups(g, &x, &y),
+                None if x.len() != y.len() => judge.problems.push(format!(
                     "{name} [{run}]: abaplint reads {} statements in the input, {} in the output",
                     x.len(),
                     y.len()
-                ));
-                continue;
-            }
-            for (x, y) in x.iter().zip(&y) {
-                if x.kind != y.kind && becomes_assignment(run, &x.kind, &y.kind) {
-                    *allowed
-                        .entry((run.to_string(), x.kind.clone(), y.kind.clone()))
-                        .or_default() += 1;
-                } else if x.kind != y.kind && x.kind != "Unknown" {
-                    problems.push(format!(
-                        "{name} [{run}]: abaplint reads the statement at input line {} as {}, at output line {} as {}",
-                        x.row, x.kind, y.row, y.kind
-                    ));
+                )),
+                None => {
+                    for (x, y) in x.iter().zip(&y) {
+                        judge.pair(x, y);
+                    }
                 }
             }
         }
@@ -256,5 +270,267 @@ pub fn run() -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("{} fix-oracle problem(s)", problems.len()))
+    }
+}
+
+/// The changes of statement type the proof allowed, by run, input type and
+/// output type, with their number.
+type Allowed = BTreeMap<(String, String, String), usize>;
+
+/// The statement types abaplint may read in a statement that a rule removes
+/// (a group of no statement, F.6), by rule; the rules that remove
+/// statements (engine stage E2) add theirs.
+const REMOVED: &[(&str, &[&str])] = &[];
+
+/// The statement types abaplint may read in the output of a statement that
+/// a rule splits, when abaplint counts more or fewer statements there than
+/// in the input statement, by rule and the type of the input statement;
+/// the rules that split statements (engine stage E2) add theirs.
+const SPLIT: &[(&str, &str, &[&str])] = &[];
+
+fn removable(run: &str, kind: &str) -> bool {
+    REMOVED
+        .iter()
+        .any(|(rule, kinds)| (run == *rule || run == "all") && kinds.contains(&kind))
+}
+
+fn splits_into(run: &str, from: &str, to: &str) -> bool {
+    SPLIT
+        .iter()
+        .any(|(rule, f, kinds)| (run == *rule || run == "all") && *f == from && kinds.contains(&to))
+}
+
+/// The statement groups of a run that removed or split statements (F.6):
+/// for each statement of the input the number of statements of the output
+/// it became, and where the statements of the input and of the output
+/// start, as abaplint counts (line and column from 1, the column in
+/// characters).
+struct Groups {
+    sizes: Vec<usize>,
+    input: Vec<(u32, u32)>,
+    output: Vec<(u32, u32)>,
+}
+
+/// The rules of the run named `run`.
+fn rules_of<'a>(runs: &'a [(&'static str, Vec<FixRule>)], run: &str) -> &'a [FixRule] {
+    runs.iter()
+        .find(|(r, _)| *r == run)
+        .map_or(&[][..], |(_, rules)| rules.as_slice())
+}
+
+/// The groups of `rules` on `input`, whose formatted output is `output`;
+/// `None` when every statement stays one statement. The formatter keeps
+/// the statements of the rewritten source (F.10).
+fn groups(input: &[u8], output: &[u8], rules: &[FixRule]) -> Option<Groups> {
+    let src = SourceText::decode(input).ok()?;
+    let sizes = origami_fix::rewrite(src.text(), rules, RELEASE).groups;
+    if sizes.iter().all(|&n| n == 1) {
+        return None;
+    }
+    Some(Groups {
+        sizes,
+        input: starts(input)?,
+        output: starts(output)?,
+    })
+}
+
+/// Where each statement of `bytes` starts, as abaplint counts.
+fn starts(bytes: &[u8]) -> Option<Vec<(u32, u32)>> {
+    let src = SourceText::decode(bytes).ok()?;
+    let step = origami_fix::Step::new(src.text().to_string()).ok()?;
+    let text = step.text.as_str();
+    let (mut line, mut line_start, mut at) = (1, 0, 0);
+    let mut out = Vec::with_capacity(step.statements.len());
+    for s in &step.statements {
+        let offset = step.tokens()[s.start].start as usize;
+        for (k, b) in text[at..offset].bytes().enumerate() {
+            if b == b'\n' {
+                line += 1;
+                line_start = at + k + 1;
+            }
+        }
+        at = offset;
+        out.push((line, 1 + text[line_start..offset].chars().count() as u32));
+    }
+    Some(out)
+}
+
+/// abaplint's statements by the statement of origami that holds their start:
+/// the last one that starts in front of it or there.
+fn assign<'a>(starts: &[(u32, u32)], statements: &[&'a Statement]) -> Vec<Vec<&'a Statement>> {
+    let mut by = vec![Vec::new(); starts.len()];
+    for &s in statements {
+        let k = starts.partition_point(|&p| p <= (s.row, s.col));
+        if let Some(v) = by.get_mut(k.saturating_sub(1)) {
+            v.push(s);
+        }
+    }
+    by
+}
+
+/// Judges abaplint's statements of one output of one file.
+struct Judge<'a> {
+    name: &'a str,
+    run: &'a str,
+    problems: &'a mut Vec<String>,
+    allowed: &'a mut Allowed,
+}
+
+impl Judge<'_> {
+    fn allow(&mut self, from: &str, to: &str) {
+        *self
+            .allowed
+            .entry((self.run.to_string(), from.to_string(), to.to_string()))
+            .or_default() += 1;
+    }
+
+    /// A statement of the input and the one it became.
+    fn pair(&mut self, x: &Statement, y: &Statement) {
+        let (name, run) = (self.name, self.run);
+        if x.kind != y.kind && becomes_assignment(run, &x.kind, &y.kind) {
+            self.allow(&x.kind, &y.kind);
+        } else if x.kind != y.kind && x.kind != "Unknown" {
+            self.problems.push(format!(
+                "{name} [{run}]: abaplint reads the statement at input line {} as {}, at output line {} as {}",
+                x.row, x.kind, y.row, y.kind
+            ));
+        }
+    }
+
+    /// Each statement group on its own: `x` and `y` are abaplint's
+    /// statements of the input and the output.
+    fn groups(&mut self, g: &Groups, x: &[&Statement], y: &[&Statement]) {
+        let (name, run) = (self.name, self.run);
+        let (xs, ys) = (assign(&g.input, x), assign(&g.output, y));
+        if xs.len() != g.sizes.len() || ys.len() != g.sizes.iter().sum::<usize>() {
+            self.problems.push(format!(
+                "{name} [{run}]: the statement groups do not fit the statements"
+            ));
+            return;
+        }
+        let mut at = 0;
+        for (x, &n) in xs.iter().zip(&g.sizes) {
+            let y: Vec<&Statement> = ys[at..at + n].iter().flatten().copied().collect();
+            at += n;
+            if n == 0 {
+                for x in x {
+                    if removable(run, &x.kind) {
+                        self.allow(&x.kind, "nothing");
+                    } else {
+                        self.problems.push(format!(
+                            "{name} [{run}]: abaplint reads the removed statement at input line {} as {}",
+                            x.row, x.kind
+                        ));
+                    }
+                }
+            } else if x.len() == y.len() {
+                for (x, y) in x.iter().zip(&y) {
+                    self.pair(x, y);
+                }
+            } else {
+                for y in &y {
+                    match x.iter().find(|x| splits_into(run, &x.kind, &y.kind)) {
+                        Some(x) => self.allow(&x.kind, &y.kind),
+                        None => self.problems.push(format!(
+                            "{name} [{run}]: abaplint reads {} statements of {} at input line {}, and one of its split as {} at output line {}",
+                            x.len(),
+                            x.first().map_or("none", |x| x.kind.as_str()),
+                            x.first().map_or(0, |x| x.row),
+                            y.kind,
+                            y.row
+                        )),
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Allowed, Groups, Judge, assign, starts};
+    use crate::oracle::Statement;
+
+    fn st(kind: &str, row: u32, col: u32) -> Statement {
+        Statement {
+            kind: kind.into(),
+            row,
+            col,
+        }
+    }
+
+    #[test]
+    fn statements_start_where_abaplint_counts() {
+        let s = starts("x = 1. y = 2.\r\nä = 1. DATA: a,\n  b.\n".as_bytes()).unwrap();
+        assert_eq!(s, [(1, 1), (1, 8), (2, 1), (2, 8)]);
+        // abaplint's chain elements start at the chain's first token.
+        let x = [st("Move", 1, 8), st("Data", 2, 8), st("Data", 2, 8)];
+        let refs: Vec<&Statement> = x.iter().collect();
+        let by = assign(&s, &refs);
+        assert_eq!(by.iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 0, 2]);
+    }
+
+    fn judged(sizes: &[usize], x: &[Statement], y: &[Statement]) -> Vec<String> {
+        // One origami statement where abaplint's statements start (those of
+        // a chain at the same place).
+        let at = |l: &[Statement]| {
+            let mut at: Vec<(u32, u32)> = l.iter().map(|s| (s.row, s.col)).collect();
+            at.dedup();
+            at
+        };
+        let g = Groups {
+            sizes: sizes.to_vec(),
+            input: at(x),
+            output: at(y),
+        };
+        let (mut problems, mut allowed) = (Vec::new(), Allowed::new());
+        let mut judge = Judge {
+            name: "f",
+            run: "ABAP-FIX-999",
+            problems: &mut problems,
+            allowed: &mut allowed,
+        };
+        let (x, y): (Vec<&Statement>, Vec<&Statement>) = (x.iter().collect(), y.iter().collect());
+        judge.groups(&g, &x, &y);
+        problems
+    }
+
+    #[test]
+    fn groups_are_judged_on_their_own() {
+        // A statement that stays: compared as before.
+        assert!(
+            judged(
+                &[1, 1],
+                &[st("Data", 1, 1), st("Move", 2, 1)],
+                &[st("Data", 1, 1), st("Move", 2, 1)]
+            )
+            .is_empty()
+        );
+        let p = judged(
+            &[1, 1],
+            &[st("Data", 1, 1), st("Move", 2, 1)],
+            &[st("Data", 1, 1), st("Unknown", 2, 1)],
+        );
+        assert_eq!(p.len(), 1, "{p:?}");
+        // A removed statement: only with a type its rule may remove (none
+        // yet).
+        let p = judged(
+            &[0, 1],
+            &[st("Public", 1, 1), st("Move", 2, 1)],
+            &[st("Move", 1, 1)],
+        );
+        assert!(
+            p[0].contains("removed statement at input line 1 as Public"),
+            "{p:?}"
+        );
+        // A split that abaplint counts alike, pairwise.
+        let y = [st("Data", 1, 1), st("Data", 1, 15), st("Move", 2, 1)];
+        let x = [st("Data", 1, 1), st("Data", 1, 1), st("Move", 2, 1)];
+        assert!(judged(&[2, 1], &x, &y).is_empty());
+        // A split that abaplint counts otherwise: only with the types its
+        // rule may split into (none yet).
+        let y = [st("Move", 1, 1), st("Move", 1, 8)];
+        let p = judged(&[2], &[st("Move", 1, 1)], &y);
+        assert_eq!(p.len(), 2, "{p:?}");
     }
 }
