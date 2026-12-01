@@ -6352,10 +6352,13 @@ rule could make such a move without a new engine stage.
 
 Engine stage **E4** lets `origami fix` rewrite files of the CDS family.
 Today it only formats them (CLI.md, "origami fix": "Files that are not ABAP
-(the CDS family) are only formatted"); with E4, a file that origami reads as
-DDLS, DDLX, DCL or SRVD gets the `CDS-FIX-…` rules listed in `rules`, then
-formatting. BDEF files get none: they have no annotations and no rule
-concerns them. The IDs follow the layout rules of the CDS family in
+(the CDS family) are only formatted"); with E4, a file of the CDS family
+gets the `CDS-FIX-…` rules listed in `rules` that are specified for its
+kind, then formatting. Each CDS rule states its file kinds. A rule ships
+only with all three proofs of ADR 0001, and the CI proof needs abaplint to
+parse the file, which its CDS parser does for DDLS and DDLX only; so no
+rule is specified for DCL, SRVD or BDEF (BDEF has no annotations either),
+and those files are only formatted. The IDs follow the layout rules of the CDS family in
 STYLE.md (`CDS-UNIT-001`, `CDS-ANNO-001`): `CDS-FIX-001`. CLI.md changes
 with the implementation.
 
@@ -6437,7 +6440,10 @@ blank lines. origami takes the nesting of the default, keeps the order of
 the annotations, and leaves blank lines to `format` (CDS-BLANK-001).
 Minimum release: none. The rule needs engine stage E4.
 
-**Pattern.** In a DDLS, DDLX, DCL or SRVD file, a scope S is taken when all
+File kinds: DDLS and DDLX (section "CDS sources (E4)": abaplint parses no
+DCL and no SRVD, so the CI proof would be missing there).
+
+**Pattern.** In a DDLS or DDLX file, a scope S is taken when all
 of these hold:
 
 1. Every annotation of S is readable (section "CDS sources (E4)").
@@ -6536,7 +6542,8 @@ without the annotation definitions.
 * Scopes with an unreadable annotation, an empty object, a comment inside
   an annotation, or a repeated name: conditions 1 and 2.
 * The inside of arrays: the leaves.
-* BDEF files: no annotations.
+* DCL and SRVD files: no CI proof (the file kinds). BDEF files: no
+  annotations.
 
 **Examples.**
 
@@ -6572,18 +6579,20 @@ Not rewritten:
 **Differences from ABAP Cleaner 1.29.2:**
 
 * `sort`: ABAP Cleaner sorts the annotations of a scope by their first two
-  identifiers. On the corpus 258 scopes: in 133 of them the two outputs
-  hold the same annotations in another order, in 125 ABAP Cleaner only
-  reorders.
+  identifiers. On the corpus 257 scopes of DDLS and DDLX files: in 133 of
+  them the two outputs hold the same annotations in another order, in 124
+  ABAP Cleaner only reorders.
 * `array-element`: ABAP Cleaner also nests and un-nests inside the
   elements of arrays (`{ entity: { name: …, element: … } }`). On the
   corpus 1 scope.
+* `file-kind`: ABAP Cleaner also rewrites SRVD (and DCL) files, which
+  this rule does not take. On the corpus 2 scopes in 2 SRVD files.
 * `comment`: ABAP Cleaner skips comment lines between annotations and
   treats the scope as one; origami ends a run there. Expected: 0.
 * `blank-line`: ABAP Cleaner adds blank lines between annotations
   (`EmptyLinesMain`); layout, which the comparison does not see.
-* Same in both: 45 of the 304 scopes ABAP Cleaner changes (in 94 files);
-  origami changes 179 scopes in 31 files, each of them a scope ABAP
+* Same in both: 44 of the 304 scopes ABAP Cleaner changes (in 94 files);
+  origami changes 178 scopes in 30 files, each of them a scope ABAP
   Cleaner changes too.
 
 ## Verification
@@ -7243,7 +7252,8 @@ specification:
   the canonical writing), over the 190 DDLS, DDLX, DCL and SRVD files,
   compared scope by scope with ABAP Cleaner's output, without whitespace.
   ABAP Cleaner changes 304 scopes (162 in DDLS, 140 in DDLX, 2 in SRVD,
-  none in DCL); the simulation changes 179 in 31 files (55, 123 and 1).
+  none in DCL); the simulation, on DDLS and DDLX only, changes 178 in 30
+  files (55 and 123); on SRVD it would change 1.
   The counts are simulation numbers; `fix-compare` will count again.
 * abaplint 2.120.112's CDS parser (`CDSParser` of `@abaplint/core`, as
   installed in `tools/abaplint-oracle`) on the DDLS and DDLX files: it
@@ -7267,7 +7277,7 @@ specification:
 
 | Rule | ABAP Cleaner rule | Files it changes (226) | Scopes it changes | Same in origami | Expected differences |
 |---|---|---:|---:|---:|---|
-| CDS-FIX-001 | `DDL_ANNO_NESTING` | 94 | 304 | 45 | `sort` 258 (133 of them the same annotations in another order), `array-element` 1 |
+| CDS-FIX-001 | `DDL_ANNO_NESTING` | 94 | 304 | 44 | `sort` 257 (133 of them the same annotations in another order), `file-kind` 2, `array-element` 1 |
 
 The keys not listed are expected at 0. Every difference is a scope only
 ABAP Cleaner changes or changes further; origami changes no scope that ABAP
@@ -7280,11 +7290,12 @@ output fails the job), and flattens abaplint's annotation tree of both into
 the ordered list of (introducer, path, value) leaves of "CDS sources (E4)",
 compared without whitespace and without regard to the letter case of
 keywords. This is a second implementation of the model check, independent
-of origami's reader. For DCL and SRVD, which abaplint does not parse, the
-run-time model check is the only proof. `fix-compare` needs ABAP Cleaner's
-`DDL_ANNO_NESTING` with `SortOrder` "Keep as is (as far as nestings
-allows)" as a second profile: with it, the `sort` key should fall to 0,
-and the remaining differences are those listed above. The 1.29.2 binaries
+of origami's reader. abaplint does not parse DCL and SRVD; that is why
+CDS-FIX-001 does not take them. `fix-compare` runs ABAP Cleaner's
+`DDL_ANNO_NESTING` twice: with its defaults, which gives the `sort` counts
+above, and with `SortOrder` "Keep as is (as far as nestings allows)", with
+which the `sort` key should fall to 0 and the remaining differences are
+the others listed above. The 1.29.2 binaries
 handle DDL through the same Java API (`Job.createForSingleCodeDocument`),
 which detects the language from the code.
 

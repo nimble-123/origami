@@ -76,7 +76,8 @@ compiler.
 
 ### Naming and documents
 
-- Rule IDs have the form `ABAP-FIX-001`. They are specified in
+- Rule IDs have the form `ABAP-FIX-001`, and `CDS-FIX-001` for the rules
+  of CDS sources. They are specified in
   `docs/REWRITES.md`, each with the name of the ABAP Cleaner rule it
   corresponds to.
 - Rule tests use the directory scheme of the layout rules.
