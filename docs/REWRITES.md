@@ -27,7 +27,8 @@ specification both are written from.
 ```toml
 [fix]
 rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-006", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009",
-         "ABAP-FIX-010", "ABAP-FIX-011", "ABAP-FIX-012", "ABAP-FIX-013", "ABAP-FIX-014", "ABAP-FIX-015"]
+         "ABAP-FIX-010", "ABAP-FIX-011", "ABAP-FIX-012", "ABAP-FIX-013", "ABAP-FIX-014", "ABAP-FIX-015",
+         "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-020", "ABAP-FIX-021"]
 abap_release = "7.54"
 ```
 
@@ -53,7 +54,10 @@ abap_release = "7.54"
   configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
   `--strict`), not silently left out. Of the rules of this document,
   ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40) and ABAP-FIX-011 (7.52) have
-  one; the others have none.
+  one; the others have none. ABAP-FIX-020 and ABAP-FIX-021 write string
+  templates and the short form of `VALUE`, but only where the input
+  already uses `&&` (which came with string templates) or `VALUE`.
+  ABAP-FIX-018 and ABAP-FIX-019 are not specified (their sections).
 * A rule may also depend on the release in what it writes (for example
   `ADD 1 TO x` as `x += 1` from 7.54 and as `x = x + 1` below). The rule
   and its check read the configured release; such a rule states the
@@ -181,6 +185,39 @@ Word texts are compared without regard to letter case.
   word, up to the next `COMMA` at depth 0 or the period. Parameters,
   attributes, global variables and `STATICS` are not local variables;
   neither is a component declared between `DATA BEGIN OF` and `DATA END OF`.
+* **Constant.** A character literal or string literal that is not followed
+  by a glued `(` (`'Total'(001)` is a text symbol, a data object), a
+  `TEMPLATE_FULL`, or a `WORD` whose text starts with a digit, or with `-`
+  followed by a digit (`1`, `-1`). Nothing changes the value of a constant,
+  and evaluating it has no side effect and cannot fail.
+* **Fallible.** A data object (see "Data object") is fallible when its head
+  starts with `<` (a field symbol, which can be unassigned), when it contains
+  the selector `->` (a reference, which can be initial), or when its head is
+  a name and contains `+` or is followed by a glued bracket (an offset or
+  length, which can lie outside the data object at run time). Reading a data
+  object that is not fallible has no side effect and cannot fail.
+* **Commute.** Two operands commute when one of them is a constant; when
+  both are data objects and at most one of them is fallible; or when both
+  are data objects whose heads start with `<` and have the same variable
+  name and neither contains a selector, a `+` or a glued bracket
+  (`<ls_line>-a` and `<ls_line>-b`: both fail or neither does, in the same
+  way). Two operands that commute give the same values and the same failure
+  in either order of evaluation.
+* **Assignment list.** A token range read as `n1 = v1 n2 = v2 …`. Its
+  **names** are the `WORD`s of the range that stand at depth 0 within the
+  range (see "Depth"), are not glued and are followed by a free `WORD` `=`
+  at depth 0. The range starts with a name, and the **value** of each name
+  is the tokens after its `=` up to the next name or the end of the range,
+  at least one token. A name with its `=` and its value is an
+  **assignment**. A range that does not start with a name, or in which a
+  value is empty, is no assignment list.
+* **Expression statement.** A statement whose first token is in name
+  position (an assignment or a method call), or in keyword position with
+  one of the words `APPEND` `ASSERT` `CALL` `CASE` `CHECK` `COLLECT`
+  `CREATE` `DELETE` `ELSEIF` `FIND` `IF` `INSERT` `LOOP` `MESSAGE` `MODIFY`
+  `RAISE` `READ` `REPLACE` `RETURN` `SPLIT` `WHEN` `WHILE` `WRITE`. Macro
+  calls are not expression statements: their first word is the macro's
+  name, and their arguments are text that the macro body places.
 
 ### Logical regions
 
@@ -3216,6 +3253,980 @@ other rules.
   `LIKE`, `OCCURS`, enumerated values, wrong lengths for `i`, a length with
   a leading zero and `TYPE n`.
 
+### ABAP-FIX-016: Additions of `CLASS … DEFINITION` in the documented order
+
+ABAP Cleaner rule: `CLASS_DEFINITION` ("Standardize CLASS ... DEFINITION").
+All its options concern layout: `MaxLineLength`, `IndentStyle`,
+`OneLinerAction` and ten `NewLineFor…` options (`ClassDefinitionRule.java`
+at tag `v1.29.2`, lines 139 to 155). origami has none of them; line breaks
+are for `format`. The rewrite is the order of the additions, which ABAP
+Cleaner sets whatever its options say (lines 212 to 244). Minimum release:
+none; the output does not depend on the release.
+
+**Pattern.** A statement is rewritten when all of these hold:
+
+1. Its first token is the `WORD` `CLASS` in keyword position, its second
+   token a `WORD`, the class name, and its third token the free `WORD`
+   `DEFINITION`, call it D.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. The tokens after D up to the tail (section "Terms") are a sequence of
+   additions, read from left to right, each starting at the token after the
+   one before. Each addition has one of the forms of the table, and no form
+   occurs twice. Every token of an addition is a `WORD` that is not glued;
+   the words the table names are free words, and c, b and the names after
+   `FRIENDS` are one `WORD` each.
+
+   | Rank | Addition |
+   |---:|---|
+   | 1 | `PUBLIC` |
+   | 2 | `INHERITING FROM` c |
+   | 3 | `ABSTRACT` |
+   | 4 | `FINAL` |
+   | 5 | `CREATE PUBLIC`, `CREATE PROTECTED` or `CREATE PRIVATE` |
+   | 6 | `SHARED MEMORY ENABLED` |
+   | 7 | `FOR TESTING` |
+   | 8 | `RISK LEVEL` followed by `CRITICAL`, `DANGEROUS` or `HARMLESS` |
+   | 9 | `DURATION` followed by `SHORT`, `MEDIUM` or `LONG` |
+   | 10 | `FOR BEHAVIOR OF` b, `FOR EVENTS OF` b |
+   | 11 | `FRIENDS` or `GLOBAL FRIENDS`, followed by one or more names up to the tail |
+
+   A friends list runs to the tail, so `FRIENDS` can only be the last
+   addition. A `PRAGMA` between D and the tail is no addition, so the
+   condition fails; pragmas in the tail do not matter.
+4. The additions are not ordered by rank: sorted by rank, some of them
+   change their position (their index in the sequence). Call the first of
+   these in the input P and the last Q.
+5. No comment is attached to a token from the first token of P to the last
+   token of Q.
+
+**After.** The edit names the range from the first token of P to the last
+token of Q; its anchor is the first token of P. Its sequence is the
+additions of the range in the order of their ranks, each with all its
+tokens, kept, in their order and with their own `glued` flags (none is
+glued, condition 3). Nothing else changes.
+
+```abap
+CLASS c DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
+CLASS c DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+```
+
+Here `RISK LEVEL HARMLESS` keeps its position, the third, and the others
+change theirs: the range runs from `FOR` to `FINAL`. In `CLASS c DEFINITION
+PUBLIC FINAL INHERITING FROM b CREATE PUBLIC.` only `FINAL` and `INHERITING
+FROM b` change places, and the range runs from `FINAL` to `b`.
+
+**Why the conditions.** Topic `ABAPCLASS_OPTIONS` gives the additions as
+`[PUBLIC] [INHERITING FROM superclass] [ABSTRACT] [FINAL] [CREATE
+{PUBLIC|PROTECTED|PRIVATE}] [SHARED MEMORY ENABLED] [FOR TESTING] [FOR
+BEHAVIOR OF] [[GLOBAL] FRIENDS class1 class2 ... intf1 intf2 ...]`; topic
+`ABAPCLASS_FOR_TESTING` gives `FOR TESTING [RISK LEVEL
+{CRITICAL|DANGEROUS|HARMLESS}] [DURATION {SHORT|MEDIUM|LONG}]`; topic
+`ABENCLASS_FOR_EVENTS` gives `PUBLIC [ABSTRACT] [FINAL] FOR EVENTS OF ent`
+at the place of `FOR BEHAVIOR OF`. The ranks are this order. Topic
+`ABENSYNTAX_CONVENTIONS`: "The syntax diagrams of the ABAP keyword
+documentation show the language elements in a syntactically correct order.
+In many statements, other orders are also possible, but are not
+mentioned." The sorted statement is therefore syntactically correct.
+
+That the input's order is allowed as well is what makes the rewrite a
+reordering and not a repair: the documentation names one constraint, "The
+addition `FRIENDS` must be specified as the last addition after the other
+additions" (`ABAPCLASS_OPTIONS`), which condition 3 keeps, and writes other
+orders in its own examples (`CLASS cl_demo_create_simple_data DEFINITION
+INHERITING FROM cl_demo_classrun PUBLIC CREATE PUBLIC.` in
+`ABENCREATE_SIMPLE_DATA_ABEXA` and the other demo classes). Each addition
+is described as a property of the class on its own: a global class, its
+superclass, abstract, final, where it can be instantiated, shared memory,
+a test class with its risk level and duration, a behavior pool, an event
+handler class, its friends. No description depends on the position of the
+addition, and the statement declares; nothing in it is evaluated. ABAP
+Cleaner uses the same order (`OptionType`, lines 28 to 41, read by
+`identifyOptions`, lines 318 to 334). The short reference
+(`ABAPCLASS_SHORTREF`) lists `FOR BEHAVIOR OF` in front of `FOR TESTING`;
+both orders are diagrams of the documentation, and the rule follows
+`ABAPCLASS_OPTIONS` and ABAP Cleaner.
+
+Condition 3 reads the whole statement, as ABAP Cleaner does, which leaves
+it when a word follows that is no addition (lines 340 to 343) and so leaves
+`DEFERRED`, `LOAD` and `LOCAL FRIENDS` (also lines 172 to 175). ABAP
+Cleaner moves additions across a pragma and puts the pragma at the end
+(lines 310 to 315); origami leaves the statement, since a pragma must keep
+a neighbour it had (section "Comments of removed and moved tokens").
+Condition 5 keeps every comment at its token; ABAP Cleaner leaves any
+statement with a comment in front of its period (lines 177 to 180).
+
+**Excluded, and why:**
+
+* `CLASS c DEFINITION DEFERRED`, `… LOAD`, `CLASS c DEFINITION LOCAL
+  FRIENDS …`: condition 3; the first two have no additions to order, the
+  last is a statement of its own with one.
+* A pragma between `DEFINITION` and the tail: condition 3.
+* A comment inside the range: condition 5.
+* An addition that is not in the table, or one written twice (a syntax
+  error): condition 3.
+* Chains (`CLASS c DEFINITION: FINAL.` loses its colon through ABAP-FIX-003
+  first): condition 2.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: CLASS ltcl_reader DEFINITION FOR TESTING DURATION SHORT RISK LEVEL HARMLESS FINAL.
+after:  CLASS ltcl_reader DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+
+before: CLASS lcl_buffer DEFINITION CREATE PRIVATE FINAL.
+after:  CLASS lcl_buffer DEFINITION FINAL CREATE PRIVATE.
+
+before: CLASS zcl_reader DEFINITION PUBLIC FINAL INHERITING FROM zcl_base CREATE PUBLIC.
+after:  CLASS zcl_reader DEFINITION PUBLIC INHERITING FROM zcl_base FINAL CREATE PUBLIC.
+
+before: CLASS lcl_util DEFINITION ABSTRACT INHERITING FROM lcl_base FRIENDS lcl_test.
+after:  CLASS lcl_util DEFINITION INHERITING FROM lcl_base ABSTRACT FRIENDS lcl_test.
+
+before: CLASS zcl_flights DEFINITION SHARED MEMORY ENABLED FINAL PUBLIC CREATE PRIVATE.
+after:  CLASS zcl_flights DEFINITION PUBLIC FINAL CREATE PRIVATE SHARED MEMORY ENABLED.
+
+before: " buffer of the reader
+        CLASS lcl_buffer DEFINITION FINAL INHERITING FROM lcl_base. " local
+after:  " buffer of the reader
+        CLASS lcl_buffer DEFINITION INHERITING FROM lcl_base FINAL. " local
+```
+
+The comments of the last pair lead `CLASS` and trail the period; neither
+token is in the range.
+
+Not rewritten:
+
+```abap
+CLASS ltcl_a DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+                                              " in order: condition 4
+CLASS ltcl_b DEFINITION FOR TESTING " test double
+  FINAL.                                      " a comment in the range: condition 5
+CLASS lcl_c DEFINITION FINAL ##NEEDED INHERITING FROM lcl_x.
+                                              " a pragma: condition 3
+CLASS lcl_d DEFINITION DEFERRED.              " condition 3
+CLASS zcl_e DEFINITION LOCAL FRIENDS ltcl_e.  " condition 3
+```
+
+**Interaction.** ABAP-FIX-003 runs first. None with the other rules: no
+other rule changes a `CLASS … DEFINITION` statement.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `pragma`: ABAP Cleaner reorders additions around a pragma and moves the
+  pragma to the end (`CLASS c DEFINITION FINAL ##NEEDED INHERITING FROM x.`
+  becomes `CLASS c DEFINITION INHERITING FROM x FINAL ##NEEDED.`); origami
+  leaves the statement. Expected: 0.
+* `comment`: ABAP Cleaner leaves a statement with any comment in front of
+  its period; origami rewrites when no comment is attached to the range
+  (`CLASS c DEFINITION " c` / `FINAL INHERITING FROM x.`). Expected: 0.
+* `realign`: ABAP Cleaner puts additions on lines of their own; that is
+  layout.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: all 403 statements ABAP Cleaner changes on the corpus, 377
+  of them test classes (`FINAL` in front of `FOR TESTING`; `RISK LEVEL`
+  in front of `DURATION`, in 205), the others with `INHERITING FROM` in
+  front of `PUBLIC`, `ABSTRACT` or `FINAL`, `FINAL` in front of `CREATE`,
+  `PUBLIC` first. Left by both: `DEFERRED`, `LOAD`, `LOCAL FRIENDS`,
+  statements already in order.
+
+### ABAP-FIX-017: Expectation in front of the actual value in `cl_abap_unit_assert` calls
+
+ABAP Cleaner rule: `ASSERT_PARAMETER_ORDER` ("Standardize assertion
+parameter order"). Options (`AssertParameterOrderRule.java`, lines 176 to
+182): `ComparisonParamOrder`, `NumTextTableParamOrder` and
+`ReturnCodeParamOrder`, each "expectation first" (the default), "actual
+value first" or "keep as is", and `AssertClassName`, the name of a
+project's own assert class with the same signatures (empty by default).
+origami does what the defaults do: the expectation first in all three
+groups of methods, and only in calls of `cl_abap_unit_assert`. Minimum
+release: none; the output does not depend on the release.
+
+**Pattern.** A statement is rewritten when all of these hold:
+
+1. Its first token is the `WORD` `cl_abap_unit_assert` (any letter case),
+   followed by a glued `SELECTOR` `=>`, a glued `WORD` M, one of the method
+   names of the table, and the `(` of a call bracket B (section "Terms")
+   glued to M. After the `)` of B follow only the tail and the period: the
+   statement is a standalone call.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. Inside B stand, optionally, a free `WORD` `EXPORTING` as the first token,
+   then an assignment list (section "Terms") up to the `)` of B: the
+   parameters, whose names are the formal parameters and whose values are
+   the actual parameters. No other free `EXPORTING`, `IMPORTING`,
+   `CHANGING`, `RECEIVING` or `EXCEPTIONS` stands in B at depth 0.
+4. The **lead parameters** of M are the names the table gives, in its
+   order, that the call passes (names compared without regard to letter
+   case). They are not the first parameters of the call in this order. The
+   **new order** is the lead parameters in the order of the table, followed
+   by the other parameters in their order in the input.
+
+   | Methods | Lead parameters |
+   |---|---|
+   | `assert_equals`, `assert_equals_float`, `assert_differs`, `assert_char_cp`, `assert_char_np` | `exp`, `act` |
+   | `assert_that`, `assume_that` | `exp`, `act`, `act_as_text` |
+   | `assert_number_between` | `lower`, `upper`, `number` |
+   | `assert_text_matches`, `assert_text_not_matches` | `pattern`, `text` |
+   | `assert_table_contains`, `assert_table_not_contains` | `line`, `table` |
+   | `assert_subrc`, `assert_return_code`, `assume_return_code` | `exp`, `act` |
+
+5. The actual parameters of every two parameters whose order the new order
+   reverses commute (section "Terms").
+6. Call P the first parameter of the input whose position the new order
+   changes and Q the last. No `PRAGMA` stands from the first token of P to
+   the last token of Q, and no comment leads a token in this range.
+
+**After.** The edit names the range from the name of P to the last token of
+Q; its anchor is the name of P. Its sequence is the parameters of the range
+in the new order, each with all its tokens, kept, with their own `glued`
+flags (the name of each parameter is not glued, condition 3). `EXPORTING`
+stays in front of the range.
+
+```abap
+cl_abap_unit_assert=>assert_equals( act = A exp = E ).
+cl_abap_unit_assert=>assert_equals( exp = E act = A ).
+```
+
+Comments: a comment that trails a token of a parameter moves with that
+parameter, as in ABAP Cleaner (`createTermFromLine`, lines 354 to 367): an
+end-of-line comment behind `act = lv_a` stays behind it. Comment lines in
+the range (a commented-out parameter between two that move) make condition
+6 fail.
+
+**Why the conditions.** Topic `ABAPCALL_METHOD_PARAMETERS`: "these
+additions assign actual parameters `a1 a2...` to the formal parameters `p1
+p2 ...`" by name, `p1 = a1 p2 = a2 ...`; the new order binds every actual
+parameter to the same formal parameter, in the same addition. The
+documentation fixes "the order of the additions", not the order of the
+parameters within one; that the order within one addition is free is not
+stated in so many words (see "Verification"), but the corpus does it in
+both directions: of the calls ABAP Cleaner changes, 85 name `exp` in front
+of `act` (with another parameter first) and most of the others `act` in
+front of `exp`.
+
+What the order does change is the order of evaluation. Topic
+`ABENTYPING_ARITH_EXPR`: "The parameters are evaluated from left to right
+(and from inside to outside) and the procedure is executed. A parameter
+cannot be affected by the method itself but by the evaluation of a
+preceding expression." In `act = lo_cut->get( ) exp = lv_exp` the call runs
+before `lv_exp` is read; in the new order after it, and if the call changes
+`lv_exp` the assertion compares another value. Which of two failing
+parameters raises its error first changes as well. Condition 5 allows only
+pairs whose order cannot matter: a constant is not changed by anything and
+evaluating it does nothing; reading data objects has no side effect, and at
+most one of the two can fail. Static attributes (`zcl_c=>attr`) count as
+data objects: reading one can start the static constructor of its class,
+but "The time of execution of the static constructor is not fixed" and
+"Static constructors must be implemented so that they can be executed in
+any order" (`ABAPCLASS-METHODS_CONSTRUCTOR`).
+
+The rule does not depend on what `cl_abap_unit_assert` is or does: the
+reordering is correct for a call of any method, and the class and method
+names only select what ABAP Cleaner selects (`AssertParameterOrderRule`,
+lines 36 and 73 to 89, and `executeOn`, lines 214 to 231, which looks at the
+first token of the statement only). A local class of that name changes
+nothing. Condition 1 takes standalone calls as ABAP Cleaner does; `CALL
+METHOD` gets its brackets from ABAP-FIX-012 first. Condition 6 keeps comment
+lines, often commented-out parameters, where they are, and pragmas next to
+their neighbours.
+
+**Excluded, and why:**
+
+* Actual parameters that do not commute, mostly a call as `act` and a
+  variable as `exp`: condition 5.
+* Calls of a project's own assert class, of an alias, of a wrapper method
+  or of a local helper: condition 1; none can be recognised from the
+  tokens, and ABAP Cleaner takes them only through its option.
+* Calls inside expressions (`lv_ok = xsdbool( … )` around a call), `CALL
+  METHOD … EXPORTING` without brackets: condition 1.
+* A comment line or a pragma in the range: condition 6.
+* Chains: condition 2.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: cl_abap_unit_assert=>assert_equals( act = lv_count exp = 3 ).
+after:  cl_abap_unit_assert=>assert_equals( exp = 3 act = lv_count ).
+
+before: cl_abap_unit_assert=>assert_equals( msg = 'wrong total' exp = 5 act = lo_cut->sum( ) ).
+after:  cl_abap_unit_assert=>assert_equals( exp = 5 act = lo_cut->sum( ) msg = 'wrong total' ).
+
+before: cl_abap_unit_assert=>assert_number_between( number = lv_n upper = 10 lower = 5 ).
+after:  cl_abap_unit_assert=>assert_number_between( lower = 5 upper = 10 number = lv_n ).
+
+before: cl_abap_unit_assert=>assert_subrc( act = lv_rc exp = 4 ).
+after:  cl_abap_unit_assert=>assert_subrc( exp = 4 act = lv_rc ).
+
+before: cl_abap_unit_assert=>assert_equals( EXPORTING act = <ls_line>-amount exp = lv_total ).
+after:  cl_abap_unit_assert=>assert_equals( EXPORTING exp = lv_total act = <ls_line>-amount ).
+
+before: cl_abap_unit_assert=>assert_equals( act = lv_a " actual
+                                            exp = 1 ).
+after:  cl_abap_unit_assert=>assert_equals( exp = 1 act = lv_a " actual
+                                            ).
+```
+
+In the second pair the new order reverses `msg` against `exp` and against
+`act`; `'wrong total'` is a constant, so both pairs commute, and the call in
+`act` keeps its place after `exp`. The line breaks of the last pair are for
+`format` to settle.
+
+Not rewritten:
+
+```abap
+cl_abap_unit_assert=>assert_equals( act = lo_cut->get_total( ) exp = lv_total ).
+                                                   " a call and a variable: condition 5
+cl_abap_unit_assert=>assert_equals( act = <ls_a>-x exp = lr_b->y ).
+                                                   " two fallible data objects: condition 5
+cl_abap_unit_assert=>assert_equals( exp = 3 act = lv_count msg = 'm' ).
+                                                   " in order: condition 4
+cl_abap_unit_assert=>assert_equals(
+*   msg = 'old message'
+    act = lv_count exp = 3 ).                      " a comment line: condition 6
+lo_assert->assert_equals( act = lv_count exp = 3 ). " another class: condition 1
+```
+
+**Interaction.** ABAP-FIX-008 runs first and may remove `EXPORTING`; the
+rule takes the call with or without it. ABAP-FIX-012 turns `CALL METHOD
+cl_abap_unit_assert=>assert_equals EXPORTING act = a exp = 1.` into a call
+with brackets that this rule takes in the same pass. ABAP-FIX-020 turns a
+concatenation in an actual parameter into a template with embedded
+expressions; neither is a constant or a data object, so whether the
+parameter commutes does not change. ABAP-FIX-018 and ABAP-FIX-019 are not
+specified (their sections).
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `side-effect`: ABAP Cleaner reorders parameters whose actual parameters do
+  not commute. On the corpus 832 statements, nearly all a call as `act`
+  with a data object as `exp`; in 150 of them `exp` is `abap_true` or
+  `abap_false`, which the tokens cannot tell from a variable of that name.
+* `own-class`: ABAP Cleaner's option `AssertClassName`; with its default
+  (empty) it changes no other class. Expected: 0.
+* `comment`: ABAP Cleaner also reorders across comment lines. Expected: 0.
+* `pragma`: ABAP Cleaner moves a pragma in front of a parameter along with
+  it. Expected: 0.
+* `realign`: ABAP Cleaner aligns the parameters; that is layout.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: 3,804 statements; `assert_equals` (most), `assert_char_cp`,
+  `assert_differs`, `assert_char_np`, `assert_text_matches`, with and
+  without `msg`, `EXPORTING` kept, end-of-line comments moved with their
+  parameter. Left by both: calls already in order, `CALL METHOD` without
+  brackets, `assert_subrc( )` without parameters.
+
+### ABAP-FIX-018: `assert_true` and `assert_false` instead of `assert_equals` (not planned)
+
+ABAP Cleaner rule: `ASSERT_EQUALS_BOOLEAN` ("Use assert_true and
+assert_false"), option `RemoveActIfOnlyParameter` (on by default,
+`AssertEqualsBooleanRule.java`, line 60). ADR 0001 lists the rule as
+planned; this section records why it does not meet the admission bar. The
+ID is reserved and has no pattern: listed in `rules`, it is a configuration
+error (E020), as every ID this document does not specify.
+
+**What ABAP Cleaner does.** In a standalone call
+`cl_abap_unit_assert=>assert_equals( … )` that passes `exp = abap_true`, it
+writes `assert_true` for `assert_equals` and removes `exp = abap_true`;
+likewise `abap_false` and `assert_false` (line 74,
+`AssertEqualsRuleBase.changeAssert`, lines 24 to 72). When `act` is the
+only parameter left, it removes `act =` too (lines 78 to 99). It keeps
+every other parameter. On the corpus it changes 324 statements in 61
+files; in 179 of them `act` is a method call.
+
+```abap
+cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv_is_json ).
+cl_abap_unit_assert=>assert_true( lv_is_json ).
+```
+
+**Why it is not planned.** The rewrite replaces the call of one method by
+the call of another method of the class `CL_ABAP_UNIT_ASSERT`. Whether the
+two calls test the same thing is a property of that class, its parameters
+and their typing, and its implementation: knowledge about another object,
+which ADR 0001 excludes ("without knowing types, visibility or other
+objects"). The keyword documentation names the class and some of its
+methods (`ABAPMETHODS_TESTING`: `ASSERT_EQUALS`, `ASSERT_BOUND`,
+`ASSERT_NOT_BOUND`, `ASSERT_INITIAL`, `ASSERT_NOT_INITIAL`, `ASSERT_SUBRC`,
+`FAIL`), but documents neither their parameters nor what they compare;
+`ASSERT_TRUE` is not among them. Two consequences the tokens cannot rule
+out:
+
+* A conversion. `assert_equals` compares `act` with `exp`. When `act` is a
+  method call or another expression, its result is "converted, if
+  necessary, to the type of the input parameter" (`ABENTYPING_ARITH_EXPR`)
+  of `assert_true`, whose type the file does not show. A method that
+  returns `'Y'`, a string or a number fails `assert_equals( exp = abap_true
+  … )`; whether it fails `assert_true( … )` depends on that type and on how
+  `assert_true` tests its parameter.
+* Parameters the other method may not have. ABAP Cleaner keeps them
+  unchecked: run on `cl_abap_unit_assert=>assert_equals( exp = abap_true
+  act = lv_flag tol = 1 ).` it writes `cl_abap_unit_assert=>assert_true(
+  act = lv_flag tol = 1 ).`, and likewise with `ignore_hash_sequence`.
+  Whether this compiles depends on the signature of `assert_true`.
+
+A restricted form (only data objects as `act`, only `msg`, `level` and
+`quit` besides) would still rest on the class doing what its method names
+suggest. ABAP Cleaner stays the tool for this rule.
+
+### ABAP-FIX-019: `assert_subrc` instead of `assert_equals` (not planned)
+
+ABAP Cleaner rule: `ASSERT_EQUALS_SUBRC` ("Use assert_subrc instead of
+assert_equals"), option `RemoveExpEqualsZero` (on by default,
+`AssertEqualsSubrcRule.java`, line 58). Planned in ADR 0001, not specified
+here, for the reasons below; the ID is reserved and listing it is E020.
+
+**What ABAP Cleaner does.** In a standalone call
+`cl_abap_unit_assert=>assert_equals( … )` that passes `act = sy-subrc`, it
+writes `assert_subrc` and removes `act = sy-subrc` (line 72), and it
+removes `exp = 0`, "because 0 is the default value for exp" (lines 76 to
+109, the quote from line 80). It keeps every other parameter (`tol = 1`
+included). On the corpus it changes 55 statements in 8 files, all with
+`act = sy-subrc`, most with `exp = 0`.
+
+```abap
+cl_abap_unit_assert=>assert_equals( exp = 0 act = sy-subrc ).
+cl_abap_unit_assert=>assert_subrc( ).
+```
+
+**Why it is not planned.** The same as for ABAP-FIX-018: the rewrite rests
+on `assert_subrc` reading `sy-subrc` itself and on the default values of its
+parameters, properties of another object. And the documentation shows that
+the two calls can test different things:
+
+* Topic `ABAPCALL_METHOD_STATIC_SHORT`: "Each method call sets the system
+  field `sy-subrc` to 0 in the moment the method is called."
+* Topic `ABENUSE_ACTUAL_PARAMETERS_GUIDL`: "Never use system fields as
+  actual parameters - especially not for passing by reference." "If the
+  value of a system field changes implicitly within a procedure, the value
+  of the parameter passed by reference, which refers to this system field,
+  also changes."
+* Topic `ABAPMETHODS_TESTING`: "To prevent inaccurate test results, the rule
+  that no system fields are passed as actual parameters must be observed,
+  especially for the `ASSERT` methods of the class `CL_ABAP_UNIT_ASSERT`.
+  The special method `ASSERT_SUBRC` is only used for checking the return
+  value."
+
+If `assert_equals` takes `act` by reference, `assert_equals( exp = 0 act =
+sy-subrc )` can see the 0 its own call set and pass whatever `sy-subrc` was
+before; `assert_subrc` may then fail where the old call passed. Whether
+`act` is passed by reference is again a property of the class. The rewrite
+may change the outcome of a test (by correcting a test the documentation
+calls inaccurate), so it is no rewrite that keeps behaviour, and no form of
+it can be checked from the tokens. ABAP Cleaner stays the tool for this
+rule.
+
+### ABAP-FIX-020: String template instead of a concatenation with `&&`
+
+ABAP Cleaner rule: `STRING_TEMPLATE` ("Use string templates to assemble
+text"). Options (`StringTemplateRule.java`, lines 100 to 105):
+`StringTemplateCondition` ("Embed operands with |{ ... }|", default "if
+result is shorter or equal"), `AlwaysConvertLiterals` (on),
+`RequireOperandsOnSameLine` (off), `IgnoreMultiLineOperands` (on) and
+`KeepControlCharsSeparate` (on). origami follows the defaults where they do
+not depend on line breaks: it embeds operands when the concatenation holds
+a text literal or a template, and keeps templates of control characters
+apart. It does not work line by line, and it does not convert text
+literals on their own (see "Why the conditions"). Minimum release: none.
+String templates and `&&` came with the same release, 7.0 EhP2 (topic
+`ABENNEWS-71-STRING_PROCESSING`; ABAP Cleaner: `REQUIRED_RELEASE_702`,
+line 51), so the input already needs it.
+
+**Terms of this rule.**
+
+* A **chain** is a token sequence O1 `&&` O2 … `&&` On with n ≥ 2, where
+  every `&&` is a free `WORD` `&&` that is not glued and every operand Oi
+  is one of:
+  * a **text literal**: a character literal or string literal that is not
+    followed by a glued `(`;
+  * a **template**: a `TEMPLATE_FULL`, or a `TEMPLATE_HEAD` with all
+    tokens up to and including the `TEMPLATE_TAIL` that closes it (section
+    "Terms", "Brackets");
+  * a data object (section "Terms") whose next token is not glued, or is a
+    period or comma: the data object is complete.
+
+  The first token of O1 is not glued. The token in front of O1 and the
+  token after On are not the `WORD` `&&` or `&`: a chain is never part of
+  a longer one and never touches the literal operator. A concatenation
+  with any other operand (a call, a table expression, a constructor
+  expression) is no chain.
+* The **embedded expressions** of a template are the token sequences
+  between its parts (`TEMPLATE_HEAD`, `TEMPLATE_MIDDLE`, `TEMPLATE_TAIL`).
+* The **text** of a text literal is the characters between its delimiters,
+  each doubled delimiter (two quotes, two backquotes) read as one, without
+  the trailing blanks of a character literal, and then with `\`, `|`, `{`
+  and `}` each preceded by `\`. The **text** of a template part is its token text
+  without its first and last character.
+* A text is **control-only** when it consists of blanks and the escape
+  sequences `\n`, `\r` and `\t` only, with at least one of them.
+* Two neighbouring operands are **kept apart** when both are text literals
+  or templates and the text facing the other one is control-only: the text
+  of the left operand's last part (a text literal's text, a
+  `TEMPLATE_FULL`'s or `TEMPLATE_TAIL`'s text) or of the right operand's
+  first part (a text literal's text, a `TEMPLATE_FULL`'s or
+  `TEMPLATE_HEAD`'s text).
+* The **runs** of a chain are its operands split between every two
+  neighbours kept apart. A run is **embedding** when it has an operand that
+  is a data object or a template with an embedded expression.
+
+**Pattern.** A chain C is rewritten when all of these hold:
+
+1. Its statement is an expression statement (section "Terms") whose first
+   token is not in keyword position with the word `DELETE` or `MODIFY`; if
+   that word is `INSERT`, the statement contains the free `WORD`s `INTO`
+   and `TABLE` as adjacent tokens at depth 0. The statement contains no
+   `COLON` and no `COMMA` token.
+2. C does not lie inside a template: no `TEMPLATE_HEAD` or
+   `TEMPLATE_MIDDLE` in front of C is closed after it.
+3. At least one operand of C is a text literal or a template, and at least
+   one run is embedding.
+4. Every embedded expression of a template operand is one data object, and
+   no text literal contains a character below U+0020.
+5. Of the operands that are data objects or constants and the data objects
+   of the embedded expressions, every two commute (section "Terms").
+6. No `PRAGMA` stands in C.
+7. For every embedding run (the runs the edits below write), no comment is
+   attached to a token from the run's first to its last token, except
+   comments that lead the first token and comments that trail the last
+   token when that token is a text literal or a template part.
+8. Each template the edits write is at most 120 characters long: the sum of
+   the text lengths of the edit's sequence plus one for every item after
+   the first that is not glued.
+
+**After.** One edit for every embedding run R. It names the range from the
+first to the last token of R; its anchor is R's first token. It writes one
+template that holds, in the order of R, the texts of R's text literals and
+template parts, and as embedded expressions the data-object operands of R
+and the embedded expressions of its templates. Its sequence is:
+
+1. a new token `|` + t0 + `{`, or `|` + t0 + `|` when the template has no
+   embedded expression; t0 is the text in front of the first embedded
+   expression (the texts of consecutive text literals and template parts
+   joined, possibly empty);
+2. for each embedded expression: its tokens, kept, the first not glued, the
+   others with their own flags; then a new token `}` + ti + `{`, or `}` + ti
+   + `|` after the last one, where ti is the text up to the next embedded
+   expression or to the end of R.
+
+The first new token has the `glued` flag of R's first token; every other
+new token is not glued. The `&&` tokens of R, its text literals and the
+parts of its templates are removed. Runs that are not embedding stay as
+they are, and so does every `&&` between two runs.
+
+```abap
+lv_x = 'a  ' && lv_b && `c `.            lv_x = |a{ lv_b }c |.
+lv_x = |{ lv_a }-| && lv_b.              lv_x = |{ lv_a }-{ lv_b }|.
+lv_x = lv_a && |\n| && 'b'.              lv_x = |{ lv_a }\n| && 'b'.
+```
+
+In the first line the range runs from `'a  '` to `` `c ` ``; the sequence
+is the new `|a{`, `lv_b` kept and the new `}c |`. In the last line
+`|\n|` and `'b'` are kept apart; the run `lv_a && |\n|` is rewritten and
+the run `'b'` is not embedding.
+
+Comments: those that lead R's first token lead the first new token, those
+that trail R's last token trail the last new token (section "Comments of
+removed and moved tokens"). A comment line in front of a statement stays
+in front of it.
+
+**Why the conditions.** Topic `ABENNEWS-71-STRING_PROCESSING`: "A string
+expression is either a string template or a concatenation with operator
+`&&`." Topic `ABAPCOMPUTE_STRING`: "The result of a string expression is a
+character string." Both forms are string expressions with the same result
+type, so the rewrite fits every operand position the concatenation stood
+in. The text of the result:
+
+* Data objects. Topic `ABENSTRING_OPERATORS`: "In the case of
+  character-like operands with a fixed length, trailing blanks are
+  ignored. An operand that does not have a character-like data type is
+  regarded implicitly as an embedded expression of a string template and
+  formatted as a text string before the concatenation in accordance with
+  the associated predefined format", and "The operand `operand` must be
+  elementary." Topic `ABENSTRING_TEMPLATES_PREDEF_FORMAT`: "For
+  character-like data types with fixed lengths (`c` and `n`) and the
+  date/time types (`d`, `t`), the content is passed ignoring trailing
+  blanks. The content of text strings with the type `string` is passed
+  completely", and "no formatting is applied to the data types `d` and `t`
+  and no separators are inserted". So `x` in a concatenation and `{ x }` in
+  a template give the same text for every type `x` can have: without
+  trailing blanks for `c`, `n`, `d` and `t`, completely for `string`, and
+  in the same predefined format for every other type. Enumerated objects
+  are not character-like and are formatted as embedded expressions in both
+  (`ABAPCOMPUTE_STRING`).
+* Text literals. Topic `ABENSTRING_TEMPLATES`: "For purely literal content,
+  [`|...| && |...|`] are the same as `` `...` && `...` ``. However, they are
+  different to … `'...' && '...'` … In the third case, trailing blanks are
+  ignored." Topic `ABENSTRING_TEMPLATES_LITERALS`: a literal text
+  "represents the exact character string it displays"; "blanks in string
+  templates are always significant"; `|`, `{`, `}` and `\` are written
+  with the escape character `\`. Hence the text of a text literal: the
+  trailing blanks of a character literal go, a string literal keeps all,
+  and the four special characters are escaped. Condition 4 leaves a
+  literal with a tab or another control character, which the documentation
+  does not describe in literal text.
+* Templates. Their parts and embedded expressions are taken over in order;
+  `|...| && |...|` and the joined template are the same string
+  (`ABENSTRING_TEMPLATES`).
+
+What the documentation does not state is the order in which `&&`
+evaluates its operands. Topic `ABENSTRING_TEMPLATES_EXPRESSIONS`: "The
+embedded expressions in a string template are evaluated from left to
+right. If functional methods are specified, they are executed during the
+analysis", and "Unlike arithmetic expressions and bit expressions,
+embedded functional methods are not executed before the entire expression
+is evaluated." A concatenation of a variable and a method that changes it
+could therefore give another text as a template. Conditions 4 and 5 make
+the order irrelevant: no operand calls anything, and the data objects
+commute. The same holds for a variable appended to itself: topic
+`ABENSTRING_EXPR_PERFO` lists `str = |{ str }...{ dobj1 }...|` with data
+objects among the forms optimised like `str &&= dobj1 && dobj2`, so the
+rewrite of `rv = rv && x` keeps the optimisation.
+
+Condition 1: in ABAP SQL `&&` concatenates SQL operands (`ABENSQL_STRING`),
+and templates are not SQL; `DELETE` and `MODIFY` have SQL forms the tokens
+do not tell apart from the forms for internal tables, `INSERT` its form
+for internal tables with `INTO TABLE`. Macro calls are no expression
+statements. Condition 2: ABAP Cleaner leaves a concatenation that is the
+embedded expression of a template, since a template inside a template is
+harder to read (lines 126 to 133); origami leaves every chain inside a
+template. Condition 3 is ABAP Cleaner's default "if result is shorter or
+equal", which embeds operands only when the line holds a literal or a
+template (lines 228 to 247). Runs and control characters are its
+`KeepControlCharsSeparate` (lines 344 to 361).
+
+Lines. ABAP Cleaner works on each line of a concatenation on its own (lines
+183 to 214): it joins only what stands on one line, and it converts text
+literals on their own (`AlwaysConvertLiterals`). origami's rule cannot
+depend on line breaks: `fix` formats its result, the formatter joins the
+lines of a statement that fits (ABAP-WIDTH-001), and a second run would
+then join what the first left apart (F.8). The rule therefore takes the
+whole chain, whatever its line breaks. It leaves the runs that hold text
+only: joining them gains nothing but removes the author's line structure,
+and the documentation recommends a text string literal over a template
+that holds literal text only, "for performance reasons"
+(`ABENSTRING_TEMPLATES_LITERALS`). Condition 8 bounds the result:
+"The maximum line width of an ABAP program is restricted to 255
+characters" (`ABENLINE_WIDTH_GUIDL`), "A string template that starts with
+`|` must be closed with `|` within the same line of source code. The only
+exceptions to this rule are line breaks in embedded expressions"
+(`ABENSTRING_TEMPLATES`), and `format` never splits a template. A chain
+that would give a longer template than 120 characters, the default line
+width, stays as written.
+
+Conditions 6 and 7 ask for what section "Comments of removed and moved
+tokens" needs: a pragma cannot keep its neighbours when the operands around
+it become one token, and a comment inside the range would end up inside
+the template or on another token.
+
+**Excluded, and why:**
+
+* Concatenations with a call, a table expression, a constructor expression
+  or another operand that is no text literal, template or data object (`'x'
+  && lo_obj->get( )`): no chain. Templates with an embedded expression that
+  is not one data object (`|{ lv_a WIDTH = 5 }|`, `|{ get( ) }|`):
+  condition 4.
+* Data objects that do not commute (`<ls_a>-x && ':' && <ls_b>-y`, two
+  offsets `lv_date+0(4) && '-' && lv_date+4(2)`): condition 5.
+* Concatenations without a text literal or template (`lv_a && lv_b`), and
+  runs of text only (`'a' && 'b'`): condition 3.
+* Concatenations inside a template, next to the literal operator `&`, in
+  ABAP SQL, in `DELETE` and `MODIFY`, in macro calls: conditions 1 and 2
+  and the definition of a chain.
+* A pragma in the chain, a comment inside a rewritten run: conditions 6
+  and 7.
+* A template longer than 120 characters: condition 8.
+* Chains of statements (`x = 'a' && b, …` after a colon): condition 1.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: lv_text = 'Name: ' && ` ` && lv_name.
+after:  lv_text = |Name: { lv_name }|.
+
+before: lv_url = mv_base && `/items/` && lv_id && '?x=1'.
+after:  lv_url = |{ mv_base }/items/{ lv_id }?x=1|.
+
+before: lv_key = ls_key-bukrs && '|' && ls_key-belnr.
+after:  lv_key = |{ ls_key-bukrs }\|{ ls_key-belnr }|.
+
+before: rv_html = rv_html && |<td>{ lv_cell }</td>|.
+after:  rv_html = |{ rv_html }<td>{ lv_cell }</td>|.
+
+before: lv_x = 'a\b{c}' && <ls_line>-name && 'Total'(001).
+after:  lv_x = |a\\b\{c\}{ <ls_line>-name }{ 'Total'(001) }|.
+
+before: lv_x = `first ` && lv_a
+            && `second ` && lv_b.
+after:  lv_x = |first { lv_a }second { lv_b }|.
+```
+
+In the first pair `'Name: '` loses its trailing blank and `` ` ` `` keeps
+its own. In the fifth the text symbol is a data object, embedded, and
+`<ls_line>-name` is the only fallible data object.
+
+Not rewritten:
+
+```abap
+lv_x = lv_a && lv_b.                          " no text literal: condition 3
+lv_x = 'x' && lo_obj->get( ).                 " a call: no chain
+lv_x = <ls_a>-x && ':' && <ls_b>-y.           " two fallible data objects: condition 5
+lv_x = 'a' & 'b' && lv_c.                     " next to the literal operator
+lv_x = `abc` && `def`.                        " text only: condition 3
+SELECT carrid && '_' && carrname AS name FROM scarr INTO TABLE @DATA(lt_names).
+                                              " ABAP SQL: condition 1
+```
+
+**Interaction.** ABAP-FIX-001 and ABAP-FIX-007 run first and touch
+neither `&&`, literals nor templates: ABAP-FIX-001 replaces comparison
+operators, ABAP-FIX-007 removes brackets around logical expressions; in
+`IF lv_a && 'x' EQ lv_b.` the first writes `=` and this rule the template,
+each in its own step. Every template this rule writes has an embedded
+expression, so it is no constant; ABAP-FIX-017 treats it as any other
+expression. A chain
+as the value of a component in `VALUE` is an expression for ABAP-FIX-021,
+before and after.
+
+**Differences from ABAP Cleaner 1.29.2** (default options, rule run alone):
+
+* `text-only`: ABAP Cleaner converts text literals on their own and joins
+  runs of text only (`'a' && 'b'` becomes `|ab|`, `'a'` alone in a line of
+  a longer chain becomes `|a|`); origami leaves them. On the corpus 183 statements,
+  many of them JSON and XML assembled from literals over many lines.
+* `call`: ABAP Cleaner embeds calls, table expressions and constructor
+  expressions, and templates with such embedded expressions or formatting
+  options; origami leaves the chain. On the corpus 105.
+* `long`: origami leaves a chain whose template would be longer than 120
+  characters; ABAP Cleaner converts it line by line. On the corpus 40.
+* `multi-line`: ABAP Cleaner converts each line of a chain on its own and
+  keeps `&&` between the lines; origami writes one template for the chain.
+  On the corpus 17 statements both rewrite, and 71 that only origami
+  rewrites (ABAP Cleaner leaves them because each of their lines holds one
+  operand only, mostly one template).
+* `can-fail`: data objects that do not commute (condition 5). On the
+  corpus 16.
+* `comment`: ABAP Cleaner rewrites across comments; origami leaves the
+  chain (condition 7). On the corpus 2.
+* `embedded`: ABAP Cleaner rewrites a chain inside a template when the
+  chain is not the embedded expression itself (`|{ COND #( WHEN … THEN `a`
+  && lv ) }|`); origami leaves it. On the corpus 2.
+* `out-of-scope`: ABAP Cleaner also rewrites in `DELETE … WHERE` for
+  internal tables. On the corpus 1.
+* `control-char`: a text literal with a character below U+0020 (condition
+  4). Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). On the corpus 1.
+* Same in both: 461 statements; assignments, actual parameters of calls,
+  `APPEND`; character and string literals with trailing blanks, quotes
+  and `|`, `{`, `}`, `\`; text symbols, field symbols, components,
+  `->` and `=>`; templates joined with their neighbours; templates of
+  control characters kept apart. Left by both: concatenations without a
+  text, inside templates, next to `&`, in ABAP SQL.
+
+### ABAP-FIX-021: Component values common to all rows of `VALUE` in front of the rows
+
+ABAP Cleaner rule: `VALUE_STATEMENT` ("Shorten VALUE statements"). Options
+(`ValueStatementRule.java`, lines 103 to 109): `MoveIntegerLiterals`,
+`MoveFloatLiterals`, `MoveStringLiterals`, `MoveIdentifiers` and
+`MoveComplexExpressions` (all on), `MoveMethodCalls` (off, "could change
+behavior if methods with side effects are called") and
+`SkipIfRowsCommentedOut` (on). origami moves literals and data objects, not
+other expressions (see "Why the conditions"), never method calls, and
+skips commented-out rows as the default does. Minimum release: none, as
+ABAP Cleaner (line 48: the short form "was immediately available with the
+VALUE constructor operator"); the input already has `VALUE`.
+
+**Pattern.** A `VALUE` expression, at a free `WORD` `VALUE` called V, is
+rewritten when all of these hold:
+
+1. The statement is an expression statement (section "Terms") and
+   contains no `COLON` and no `COMMA` token.
+2. V is followed by a `WORD` T that is not glued (`#` or a type) and the
+   `(` B glued to T, with the `)` that closes it.
+3. The **rows** are the `(` tokens inside B at depth 0 (counted from the
+   token after B) that are not glued, each with the `)` that closes it.
+   There are two or more. No free `WORD` `FOR` stands at depth 0 in front
+   of the first row R1. Between two rows stands nothing or an assignment
+   list (section "Terms"), after the last row only the `)` of B.
+4. The tokens inside each row are an assignment list.
+5. No comment of `*` syntax is attached to a token inside B whose text,
+   after its leading `*` characters and blanks, starts with `(` (a
+   commented-out row).
+6. An assignment `c = x` of R1 is **common** when every other row has an
+   assignment with the same name (letter case ignored) whose value has as
+   many tokens as x, of the same kinds, with the same texts (`WORD`s
+   compared without regard to letter case, all other tokens byte for byte)
+   and the same `glued` flags. A common assignment is **moved** when x is
+   a data object (section "Terms") and:
+   * if x is not a constant, no value in B, in a row or between rows, may
+     run code;
+   * if x is fallible, every assignment in front of c's assignment in each
+     row has a constant as value.
+
+   A value **may run code** when it contains the free `WORD` `NEW`, or a
+   call bracket (section "Terms") whose `(` is glued to a `WORD` that does
+   not directly follow a free `WORD` `VALUE`, `CONV`, `CORRESPONDING`,
+   `CAST`, `REF`, `EXACT`, `REDUCE`, `FILTER`, `COND` or `SWITCH`. Built-in
+   functions count as code: the tokens do not tell `lines( lt )` from a
+   method.
+7. At least one assignment of R1 is moved. The **removed** assignments are
+   the assignments of the other rows with the names of the moved ones.
+8. No comment is attached to a token of a moved or removed assignment, and
+   no `PRAGMA` is among them. The token after each removed assignment is
+   not glued.
+
+**After.** The edit names the range from the `(` of R1 to the last token of
+the last removed assignment, which lies in the last row; its anchor is the
+`(` of R1, the first token of the range. Its sequence is, in this order:
+
+1. the moved assignments, in the order of R1, each with all its tokens,
+   kept, with their own `glued` flags (a name is not glued);
+2. every other token of the range in the order of the input, kept, with its
+   own flag, except the moved and the removed assignments.
+
+```abap
+VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) ).       VALUE #( a = 1 ( b = 2 ) ( b = 3 ) ).
+VALUE #( BASE t ( b = 2 a = 1 ) ( a = 1 b = 3 ) ). VALUE #( BASE t a = 1 ( b = 2 ) ( b = 3 ) ).
+VALUE #( ( a = 1 ) ( a = 1 ) ).                    VALUE #( a = 1 ( ) ( ) ).
+```
+
+A row whose assignments all move becomes `( )`. When the ranges of two
+`VALUE` expressions of a statement overlap or touch (one inside a row of
+the other), the one whose V comes first is rewritten; the other is
+rewritten in the next pass, if it still qualifies (F.7).
+
+**Why the conditions.** Topic `ABENVALUE_CONSTRUCTOR_PARAMS_LSPC`, "Short
+Form for Structured Line Types": `VALUE dtype|#( [let_exp] [BASE itab]
+col1 = dobj11 ... ( col2 = dobj12 col3 = dobj13 ... ) ( col2 = dobj22 col3
+= dobj23 ... ) ... )` "has the same semantics as" `VALUE dtype|#(
+[let_exp] [BASE itab] ( col1 = dobj11 ... col2 = dobj12 col3 = dobj13 ... )
+( col1 = dobj11 ... col2 = dobj22 col3 = dobj23 ... ) ... )`. "Values can be
+assigned to individual structure components outside of the inner
+parentheses. An assignment of this type applies to all subsequent inner
+parentheses until the next assignment is made to the corresponding
+component. Assignments outside of the inner parentheses must be followed
+by at least one inner parenthesis. Since a component cannot be assigned a
+value more than once in the construction of a structure, a component that
+has been assigned a value outside of the inner parentheses can no longer
+be listed in an inner parenthesis." So the rewrite is the documented
+equivalence read from right to left, for a component that every row
+assigns the same data object: placed in front of R1 it applies to every
+row, and no outside assignment of the same component can stand between the
+rows, since the later rows list it (that would be a syntax error). The
+example of the same topic, `VALUE #( sign = 'I' option = 'BT' ( low = 1
+high = 10 ) … )`, and `VALUE t_itab( ( ) ( 1 ) … )` (an initial row) show
+the forms the rewrite writes.
+
+The documentation states the equivalence for data objects (`dobj11`), and
+places the outside assignments first in each row. Three differences remain
+that the conditions handle:
+
+* Expressions. Whether a value after an outside `=` is evaluated once or
+  once per row is not documented; for a method call ABAP Cleaner itself
+  warns that moving it "could change behavior". Condition 6 moves data
+  objects only, constants among them.
+* The order within a row. In the input `c = x` may stand behind other
+  assignments; the documented long form evaluates it first. If x is not a
+  constant and a value of the expression may run code, that code could
+  change x before or after it is read; condition 6 then leaves it. If x is
+  fallible, only constants may stand in front of it, so that no other
+  failure comes first.
+* The target. Topic `ABENVALUE_CONSTRUCTOR_PARAMS_ITAB`: the target table is
+  initialised or set to `BASE` first, and "Then, `line_spec` data is then
+  evaluated and inserted directly into the target table." A data object
+  that reads the target sees the rows inserted so far; the rule rests on
+  the documented "same semantics" here, see "Verification".
+
+Condition 3: the documentation shows the short form with `LET` and `BASE`,
+not after `FOR`; ABAP Cleaner moves assignments behind `FOR` (`VALUE #( FOR
+i = 1 UNTIL i > 2 a = i b = 1 ( ) ( ) )`), origami does not. Rows of `LINES
+OF` and rows with an elementary line type (`( 1 )`) are no assignment lists
+(condition 4); ABAP Cleaner leaves them too (lines 184 to 190). Condition 5
+is `SkipIfRowsCommentedOut` (lines 131 to 149): a row in a comment no longer
+agrees when it is commented in again. Condition 1 keeps macro calls, whose
+arguments are text for the macro body. Condition 8 asks for what section
+"Comments of removed and moved tokens" needs, and keeps `)` from being
+glued to a `(` (`()`).
+
+**Excluded, and why:**
+
+* Values that are no data object (`VALUE #( )`, `CORRESPONDING #( … )`,
+  `a + b`, `lt[ 1 ]-x`, calls): condition 6.
+* Data objects that are no constants, in a `VALUE` with a value that may run
+  code anywhere: condition 6.
+* Rows after `FOR`, rows that are not assignment lists, fewer than two rows:
+  conditions 3 and 4.
+* Commented-out rows, comments on the assignments that move or go, pragmas
+  among them: conditions 5 and 8.
+* Values that differ in letter case inside a literal (`'x'` and `'X'`):
+  condition 6.
+* Macro calls, chains: condition 1. Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: lt_range = VALUE #( ( sign = 'I' option = 'EQ' low = 'A' ) ( sign = 'I' option = 'EQ' low = 'B' ) ).
+after:  lt_range = VALUE #( sign = 'I' option = 'EQ' ( low = 'A' ) ( low = 'B' ) ).
+
+before: lt_seats = VALUE #( ( carrid = lv_carrier seatsmax = 100 ) ( carrid = lv_carrier seatsmax = 200 ) ).
+after:  lt_seats = VALUE #( carrid = lv_carrier ( seatsmax = 100 ) ( seatsmax = 200 ) ).
+
+before: lt_x = VALUE #( BASE lt_x ( b = 2 a = 'X' ) ( a = 'X' b = 3 ) ).
+after:  lt_x = VALUE #( BASE lt_x a = 'X' ( b = 2 ) ( b = 3 ) ).
+
+before: lt_x = VALUE #( ( a = 1 b = 2 ) d = 7 ( a = 1 b = 3 ) ).
+after:  lt_x = VALUE #( a = 1 ( b = 2 ) d = 7 ( b = 3 ) ).
+
+before: lt_x = VALUE #( ( a = 1 ) ( a = 1 ) ).
+after:  lt_x = VALUE #( a = 1 ( ) ( ) ).
+```
+
+Not rewritten:
+
+```abap
+lt_x = VALUE #( ( a = lv_a b = get( ) ) ( a = lv_a b = get( ) ) ).
+                                         " lv_a is no constant, get( ) may run code
+lt_x = VALUE #( ( a = VALUE #( ) b = 1 ) ( a = VALUE #( ) b = 2 ) ).
+                                         " no data object: condition 6
+lt_x = VALUE #( FOR i = 1 UNTIL i > 2 ( a = i b = 1 ) ( a = i b = 1 ) ).
+                                         " FOR: condition 3
+lt_x = VALUE #( ( a = 'x' b = 2 ) ( a = 'X' b = 3 ) ).
+                                         " different literals: condition 6
+lt_x = VALUE #( ( a = 1 b = 2 )
+*               ( a = 2 b = 3 )
+                ( a = 1 b = 4 ) ).       " a commented-out row: condition 5
+```
+
+**Interaction.** ABAP-FIX-003 runs first. ABAP-FIX-020 turns a
+concatenation in a value into a template, which is no data object; such a
+value stays in its rows before and after. The rule repeats itself in the
+next pass for a `VALUE` inside a row of one rewritten before.
+
+**Differences from ABAP Cleaner 1.29.2** (default options, rule run alone):
+
+* `call`: ABAP Cleaner moves a data object that is no constant out of the
+  rows although a value of the expression may run code (`%control-x =
+  if_abap_behv=>mk-on` next to `flightdate = cl_abap_context_info=>
+  get_system_date( ) + 10`); origami leaves that assignment. On the corpus
+  9.
+* `expression-value`: ABAP Cleaner also moves values that are expressions
+  (`%control = VALUE #( … )`, `t100 = CORRESPONDING #( … )`). On the corpus
+  7.
+* `comment`: comments on the assignments that move or go (condition 8). On
+  the corpus 1.
+* `for`: ABAP Cleaner moves assignments behind `FOR`. Expected: 0.
+* `realign`: ABAP Cleaner puts the moved assignments on lines of their own;
+  that is layout.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: 110 statements; ranges tables (`sign = 'I' option = 'EQ'`),
+  RAP structures (`%is_draft = if_abap_behv=>mk-on`), test data with
+  constants and variables, `BASE`, outside assignments already present,
+  nested `VALUE` rewritten in a later pass, `INSERT … FROM TABLE @( VALUE
+  … )`, `MODIFY ENTITIES … WITH VALUE`, `APPEND LINES OF VALUE`, rows that
+  become `( )`. Left by both: one row, `FOR`, rows without assignments,
+  commented-out rows, literals that differ in letter case.
+
 ## Verification
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
@@ -3476,3 +4487,92 @@ Not verified:
 * ABAP-FIX-014: whether `DESCRIBE TABLE … LINES` and the assignment of
   `lines( )` raise the same exception when the target cannot take the
   number (an `int1` target for more than 255 lines).
+
+### ABAP-FIX-016 to ABAP-FIX-021: ABAP Cleaner side
+
+ABAP-FIX-016, 017, 020 and 021 are specified, not yet implemented;
+ABAP-FIX-018 and 019 are not planned (their sections). What was run on
+2026-11-30, for the specification:
+
+* ABAP Cleaner 1.29.2, each of the six rules alone with its default options
+  and no release restriction, on the 1,964 `.abap` files of the corpus, as
+  for ABAP-FIX-004 to 015; the statements it changes counted with the same
+  splitter, paired one to one between input and output.
+* The patterns of ABAP-FIX-016, 017, 020 and 021, reimplemented on tokens
+  for this experiment (outside the repository, with an approximation of
+  origami's lexer and statements, repeated passes for ABAP-FIX-021), over
+  the 1,920 files of `corpus/manifest.toml`, compared statement by
+  statement with ABAP Cleaner's output. This gives the counts per key in
+  the sections; they are simulation numbers, and `fix-compare` will count
+  again.
+* The cases the sections attribute to ABAP Cleaner, as snippets through
+  ABAP Cleaner (each rule alone): the order of the additions, a pragma and a
+  comment among them; `exp` first in every method group, a call moved across
+  a variable, `CALL METHOD` left; `assert_true( act = lv_flag tol = 1 )` and
+  `assert_subrc( tol = 1 )`; trailing blanks, escapes, text symbols, `&`,
+  ABAP SQL, a chain over two lines, templates of control characters; `VALUE`
+  with `BASE`, `FOR`, an outside assignment between rows, a commented-out
+  row, literals in another letter case. The examples before and after went
+  through abaplint 2.120.112, which reads each "before" and "after" as the
+  same statement type (`ClassDefinition`, `Call`, `Move`), and also parses
+  `VALUE #( FOR i = 1 UNTIL i > 2 a = i b = 1 ( ) ( ) )`, ABAP Cleaner's
+  output behind `FOR`.
+* origami 0.5.0 (`format`), to confirm that it joins a concatenation over
+  two lines into one when it fits (the reason ABAP-FIX-020 does not work
+  line by line).
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/declarations/ClassDefinitionRule.java`,
+  `rules/commands/AssertParameterOrderRule.java`,
+  `AssertEqualsRuleBase.java`, `AssertEqualsBooleanRule.java`,
+  `AssertEqualsSubrcRule.java`, `rules/syntax/StringTemplateRule.java`,
+  `ValueStatementRule.java`), for the options, their defaults and the
+  release requirements.
+* The statements the sections rest on, in the ABAP keyword documentation
+  of the latest release: `ABAPCLASS_OPTIONS`, `ABAPCLASS_FOR_TESTING`,
+  `ABAPCLASS_FOR_BEHAVIOR_OF`, `ABENCLASS_FOR_EVENTS`, `ABAPCLASS_SHORTREF`,
+  `ABENSYNTAX_CONVENTIONS`, `ABENCREATE_SIMPLE_DATA_ABEXA`,
+  `ABAPCALL_METHOD_PARAMETERS`, `ABENTYPING_ARITH_EXPR`,
+  `ABAPCLASS-METHODS_CONSTRUCTOR`, `ABAPMETHODS_TESTING`,
+  `ABAPCALL_METHOD_STATIC_SHORT`, `ABENUSE_ACTUAL_PARAMETERS_GUIDL`,
+  `ABENNEWS-71-STRING_PROCESSING`, `ABAPCOMPUTE_STRING`,
+  `ABENSTRING_OPERATORS`, `ABENSTRING_TEMPLATES`,
+  `ABENSTRING_TEMPLATES_LITERALS`, `ABENSTRING_TEMPLATES_EXPRESSIONS`,
+  `ABENSTRING_TEMPLATES_PREDEF_FORMAT`, `ABENSTRING_EXPR_PERFO`,
+  `ABENSQL_STRING`, `ABENLINE_WIDTH_GUIDL`,
+  `ABENVALUE_CONSTRUCTOR_PARAMS_ITAB`, `ABENVALUE_CONSTRUCTOR_PARAMS_LSPC`.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Statements it changes (1,920) | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| ABAP-FIX-016 | `CLASS_DEFINITION` | 286 / 272 | 403 | 403 | none |
+| ABAP-FIX-017 | `ASSERT_PARAMETER_ORDER` | 225 / 215 | 4,636 | 3,804 | `side-effect` 832 |
+| ABAP-FIX-018 | `ASSERT_EQUALS_BOOLEAN` | 63 / 61 | 324 | not planned | |
+| ABAP-FIX-019 | `ASSERT_EQUALS_SUBRC` | 8 / 8 | 55 | not planned | |
+| ABAP-FIX-020 | `STRING_TEMPLATE` | 207 / 199 | 828 | 461 | `text-only` 183, `call` 105, `long` 40, `multi-line` 17 (and 71 statements only origami rewrites), `can-fail` 16, `comment` 2, `embedded` 2, `out-of-scope` 1, `macro-body` 1 |
+| ABAP-FIX-021 | `VALUE_STATEMENT` | 28 / 28 | 127 | 110 | `call` 9, `expression-value` 7, `comment` 1 |
+
+The keys not listed are expected at 0. Every difference is a statement only
+ABAP Cleaner changes, except the 71 of `multi-line`, which only origami
+changes. The 1,964 files include the 44 that `corpus/manifest.toml` does not
+take.
+
+Not verified:
+
+* ABAP-FIX-017: that the parameters of one addition may be written in any
+  order. The documentation assigns them by name and states that "The order
+  of the additions is fixed", but says nothing about the order within one;
+  the corpus, abaplint and ABAP Cleaner use both orders.
+* ABAP-FIX-016: that no addition of `CLASS … DEFINITION` has a meaning that
+  depends on its position. The documentation describes each addition on
+  its own and calls the order of its diagrams "syntactically correct", but
+  does not say that the order is free (apart from `FRIENDS`, which must be
+  last).
+* ABAP-FIX-020: whether a character below U+0020 may stand in the literal
+  text of a template (the rule leaves such literals), and the order in which
+  `&&` evaluates its operands (the rule does not depend on it).
+* ABAP-FIX-021: the release from which the short form of `VALUE` exists;
+  the rule follows ABAP Cleaner, which requires none. Whether a data object
+  after an outside `=` is read once or for each row; the rule rests on the
+  documented "same semantics" for data objects and excludes code.
+* ABAP-FIX-018 and 019: the signatures and the behaviour of
+  `CL_ABAP_UNIT_ASSERT`, which the keyword documentation does not describe;
+  this is the reason they are not planned.
