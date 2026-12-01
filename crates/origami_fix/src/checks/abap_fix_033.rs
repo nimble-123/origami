@@ -136,10 +136,27 @@ fn strip_dots(s: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::repeats;
+    use super::{repeats, strip_dots};
 
     fn opener(o: &[&'static str]) -> Vec<&'static str> {
         o.to_vec()
+    }
+
+    #[test]
+    fn the_longest_dot_suffix_goes_and_five_dots_leave_one() {
+        for (s, rest) in [
+            ("x", "x"),
+            ("x.", "x"),
+            ("x..", "x"),
+            ("x...", "x"),
+            ("x....", "x"),
+            ("x.....", "x."),
+            ("x......", "x.."),
+            ("....", ""),
+            (".....", "."),
+        ] {
+            assert_eq!(strip_dots(s), rest, "{s}");
+        }
     }
 
     #[test]

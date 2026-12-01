@@ -355,6 +355,9 @@ mod tests {
             ("NOTEXT", "some text")
         );
         assert_eq!(parse("\"#EC NOTEXT .").unwrap(), ("NOTEXT", "."));
+        // `#EC` in any letter case; R as written, inner blanks kept.
+        assert_eq!(parse("\"#Ec NEEDED").unwrap(), ("NEEDED", ""));
+        assert_eq!(parse("\"#EC NOTEXT a  b").unwrap(), ("NOTEXT", "a  b"));
         for bad in [
             "\"#EC  NEEDED",
             "\"#ECNEEDED",
