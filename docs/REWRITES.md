@@ -75,6 +75,9 @@ abap_release = "7.54"
   `ADD 1 TO x` as `x += 1` from 7.54 and as `x = x + 1` below). The rule
   and its check read the configured release; such a rule states the
   difference in its "After".
+* ABAP-FIX-043 and ABAP-FIX-044 are warning rules: listed in `rules`, they
+  report W006 and W007 and change nothing (section "Warnings without a
+  change"). They have no minimum release.
 * An unknown key in `[fix]` is W101, as for every other section.
   `origami format` does not read `[fix]`.
 
@@ -6555,6 +6558,508 @@ with `VALUE #( ##NO_TEXT` followed by a line break) and a pragma in front
 of a period glued to it. E3 specifies the moved pragma, so that a later
 rule could make such a move without a new engine stage.
 
+### Warnings without a change
+
+ABAP-FIX-043 and ABAP-FIX-044 are **warning rules**: they report a warning
+and change nothing in the file. ADR 0001 declined such diagnostics at
+first; the owner accepted these two on 2026-12-02 (ADR 0001, "Which rules
+are admitted"). Each corresponds to an ABAP Cleaner rule that does change
+the file: `UNUSED_PARAMETERS` adds TODO comments, `UNUSED_VARIABLES`
+deletes or comments out declarations or adds TODO comments. origami does
+none of that.
+
+ABAP Cleaner's form for unused parameters, a TODO comment that the rule
+adds, keeps and removes again once the parameter is used, was considered
+as a comment rule of engine stage E3 and declined by the owner in favour
+of the warning.
+
+**How a warning rule runs.**
+
+* Opt-in like every rule: it runs only when its ID is in `rules`. It runs on
+  ABAP files only and has no minimum release.
+* It runs once, after the last pass of the rewrite rules (F.7), on the
+  rewritten source of that pass: the source the formatter receives, which
+  is the input when no rewrite rule changed the file. A rewrite that
+  removes the last use of a name (ABAP-FIX-024 removes a `CLEAR`) is so
+  taken into account, and a run on `fix`'s own output gives the same
+  findings, since that output has the same tokens (F.8, F.10). A warning
+  rule makes no edit: it adds no pass, and F.1, F.2 and F.4 to F.6 have
+  nothing to check for it.
+* A **finding** names the rule, one token (the name in its declaration) and
+  a message. It is reported as a diagnostic of its own code: **W006** for
+  ABAP-FIX-043, **W007** for ABAP-FIX-044. Severity warning, scope file, the
+  run continues; exit 0, 5 with `--strict`. A finding is not a change:
+  `--check` does not exit 1 because of it. Its range is that of the token
+  in the rewritten source, as for every diagnostic of `fix` but W005 (the
+  rewritten source has the input's lines unless a rewrite moved a comment
+  to another line).
+* The findings appear in every diagnostics format (human, agent, json,
+  sarif) like the other warnings and count against `--max-diagnostics`; the
+  MCP tools `fix` and `fix_files` return them among the `diagnostics` of the
+  file. `--review` shows, in a file it shows (one that changes), a note
+  below the line of the token in the output (`↳ ABAP-FIX-043: parameter
+  IV_ID is never used in method GET`), located as the note of a rewrite; a
+  finding in a file that does not change is on stderr only.
+* A file with a structural error (E001 to E005) gets no finding (F.9).
+* When the rules ship, CLI.md lists W006 and W007, and W005 also covers a
+  finding withdrawn by its check (below).
+
+**Shared terms.**
+
+* A token **mentions** a name N when its text contains N, compared without
+  regard to letter case, at a place where neither the character in front of
+  N nor the character behind it is a letter (`A` to `Z`, `a` to `z`), a
+  digit or `_`. Any token but a `PRAGMA` can mention a name: words,
+  literals and the parts of string templates alike; comments are not
+  tokens and never mention a name. `iv_id` is mentioned by `iv_id`, `!iv_id`,
+  `iv_id-comp` (one word), `@iv_id`, `lv_x+iv_id`, `<iv_id>`, `'IV_ID'` and
+  `|id: { iv_id }|` (a word inside the template), and also by a component or
+  formal parameter of that name (`ls_s-iv_id`, `m( iv_id = 1 )`); not by
+  `iv_id2` or `xiv_id`. A mention that is not a use only suppresses a
+  warning; a use that is not a mention would make one false, and the
+  definition is wide for that reason.
+* The **body** of a procedure (section "Terms", "Blocks, procedures,
+  loops") is the statements between its opener and its closer. A procedure
+  is **analysable** when all of these hold:
+  1. Its opener is plain: `METHOD name.`, `FORM name …` or `FUNCTION
+     name.`; a method `BY DATABASE PROCEDURE`, `BY DATABASE FUNCTION`, `BY
+     DATABASE GRAPH WORKSPACE` or `BY KERNEL MODULE` is not.
+  2. origami's statement grammar recognizes every statement of the body:
+     `format` would report no W003 for it. A macro call is not recognized,
+     since its first word is the macro's name.
+  3. No statement of the body starts with the name of a macro that a
+     `DEFINE` of the file defines, and no token of the body is a verbatim
+     region (a macro body, `EXEC SQL`).
+  4. No statement of the body has the lead word `INCLUDE` (other than
+     `INCLUDE TYPE` and `INCLUDE STRUCTURE`), `TEST-SEAM`,
+     `TEST-INJECTION`, `ENHANCEMENT-POINT`, `ENHANCEMENT-SECTION` or
+     `ENHANCEMENT`, and no `ASSIGN` statement holds the free word
+     `INCREMENT`.
+  5. No token of the body is a **dynamic specification**: a `(` whose next
+     token is glued to it and which is either not glued to the token before
+     it or glued to a `SELECTOR`. `(name)`, `('IV_ID')`, `(lv_class)=>(lv_attr)`
+     and `lo->(lv_attr)` hold one; `m( a )`, `lv_x+2(3)`, `'Total'(001)`,
+     `DATA(lv_x)` and `VALUE(p)` do not.
+* A declaration is **marked as needed** when it holds a `PRAGMA` whose text
+  is `##NEEDED` (letter case ignored), or a comment attached to one of its
+  tokens starts with `"#EC NEEDED` (letter case ignored); for an element of
+  a chain, the pragmas in front of the chain's colon and the comments
+  attached to the colon count as well. `"#EC NEEDED` and `##NEEDED` are the
+  pair of pseudo comment and pragma that the documentation itself names as
+  its example (section "ABAP-FIX-032 to ABAP-FIX-037: ABAP Cleaner side",
+  "Not verified"); both tell the extended program check that a name is
+  unused on purpose, and ABAP Cleaner reads both (`RuleForDeclarations.java`,
+  lines 724 to 784).
+
+**Why the conditions of "analysable".** A local data object or a formal
+parameter is reached by its name in the body, statically or dynamically,
+or not at all: a procedure called from the body sees its own local data,
+not the caller's. Statically, the name is a token, and a token that
+mentions it is found. What hides a static use: a macro, whose body text
+stands elsewhere and is placed by the call (2, 3); an include program
+(4); a test injection, whose code stands in the test class and replaces the
+seam (4); an enhancement section or point, whose implementation lives in
+another object (4); `EXEC SQL`, whose host variables (`:lv_x`) are in a
+verbatim region (3). Dynamically, topic `ABAPASSIGN_MEM_AREA_DYNAMIC_DOBJ`:
+for `ASSIGN (dobj_name)`, "If the statement is located in a procedure,
+the system searches for the local data objects of the procedure" first;
+`ASSIGN dobj INCREMENT inc` reaches memory behind `dobj` (4). Dynamic
+`WHERE`, `HAVING` and `SET` clauses of ABAP SQL and of internal tables, the
+parameter tables of `EXPORT` and `IMPORT` and dynamic `WRITE` can name
+data objects in text as well. Rather than list which dynamic form can
+reach a local name, condition 5 takes every dynamic specification: abaplint
+reads one (`Dynamic`, `@abaplint/core`) only with no blank after `(` and
+none before `)`, and a `(` that opens anything else, a call or a bracket,
+is followed by a blank or glued to a word or literal in front of it. The
+cost on the corpus: 726 of the 14,417 procedures are not analysable, 563 of
+them for a dynamic specification (simulation, "ABAP-FIX-043 and
+ABAP-FIX-044: ABAP Cleaner side"). A literal that holds the name counts as
+a mention for the same reason: it may be a name used dynamically
+elsewhere in the body, and in the open-abap repository `WRITE '@KERNEL
+…'` statements reach parameters from JavaScript that the transpiler runs
+(43 parameters on the corpus).
+
+What the file cannot show: an implicit enhancement implementation at the
+start or the end of a procedure, which lives in another object and sees the
+procedure's parameters and local data. A finding is false when such an
+enhancement uses the name; the warning says what the file shows.
+
+**The check (proof at run time).** Each finding is checked before it is
+reported, by a check written apart from the rule from this document, as
+F.3 checks an edit. The check derives the conditions of the rule's
+pattern for the one finding from the tokens of the rewritten source, with
+code of its own; it does not use the rule's lists of procedures,
+declarations or mentions. A finding that fails its check is not reported,
+and W005 is reported instead, for the statement that holds the finding's
+token: ``Warning of ABAP-FIX-043 withdrawn: failed check 043.6 (…)``. The
+check guards against the failure that matters, a false warning; that the
+rule found every unused name is not checked, since a missed warning
+changes nothing.
+
+**In CI (proof 2).** `cargo xtask fix-oracle` runs each warning rule alone,
+and with all rules, on every ABAP file of the corpus. It fails when
+
+* the output with the rule alone is not byte for byte the output of
+  `origami format`, or the output with all rules not that with all rules
+  but the warning rules (a warning rule changes nothing);
+* a second run over the output gives other findings (by rule and name);
+* abaplint does not confirm a finding. abaplint (as in
+  `tools/abaplint-oracle`) parses the rewritten source; the finding's
+  procedure, a `MethodImplementation`, `Form` or `FunctionModule` up to its
+  end statement, holds no statement of the types `Unknown`, `MacroCall`,
+  `MacroContent`, `Include`, `Define`, `ExecSQL`, `NativeSQL`, `TestSeam`,
+  `TestInjection`, `EnhancementPoint`, `EnhancementSection` or
+  `Enhancement` and no token of the type `WParenLeft` (and no `ParenLeft`
+  behind `->` or `=>`), and no token of the procedure mentions the name,
+  apart from the tokens of the declaration (ABAP-FIX-044). This reads the
+  claim of the finding with another lexer and parser.
+
+abaplint's own rule `unused_variables` is no such proof: run on each file
+of the corpus alone, it reports in 92 of the 1,920 files, since it needs
+the types of other objects to analyse a file.
+
+**Locally (proof 3).** `cargo xtask fix-compare` runs the corresponding
+ABAP Cleaner rule alone with its default options, and the warning rule
+alone, on the same files, and compares the **units** each marks: for
+ABAP-FIX-043 the parameters ABAP Cleaner writes a `" TODO: parameter NAME …
+(ABAP cleaner)` line for, matched by file, method and parameter name; for
+ABAP-FIX-044 the declarations ABAP Cleaner deletes, comments out, marks
+with a TODO comment or a `##NEEDED`, matched by the declaration in the
+input. A unit that only one tool marks gets the key of the first
+documented difference of the rule whose condition holds, or "unexplained";
+the command fails on an unexplained unit. The counts go to the unit columns
+of `fix-compare.tsv` (`cleaner_units`, `origami_units`, `same_units`), the
+units to `fix-compare-statements.tsv`. The keys of the two sections explain
+only units that ABAP Cleaner marks and origami does not; a unit that only
+origami marks stays unexplained until it is reviewed and a key with its
+reason is added here. The simulation found none.
+
+**Comments ABAP Cleaner wrote.** A TODO comment of ABAP Cleaner in the
+source (`" TODO: parameter IV_ID is never used (ABAP cleaner)`, `" TODO:
+variable is never used (ABAP cleaner)`) is a comment like any other: it is
+not a mention (so it never counts as a use), it is not read as a finding or
+as the reason for one, and it stays as written. A comment that has become
+stale (the parameter is used now) stays as well; origami reports nothing
+for that name. The corpus holds no such comment.
+
+### ABAP-FIX-043: Warning for parameters a method never uses
+
+ABAP Cleaner rule: `UNUSED_PARAMETERS` ("Report unused parameters", class
+`UnusedParametersRule`). Options (`UnusedParametersRule.java`, lines 113
+to 118): `ImportingParamScope` and `ChangingParamScope` ("in non-interface
+methods", the defaults), `ExportingParamScope` ("in all methods"),
+`ReturningParamScope` ("never"), `IgnoreEmptyMethods` (on: "Only add TODO
+comments in methods with executable statements") and
+`IgnoreExportingByValue` (on). It reads the signature from the `METHODS`
+statement of the same file (`RuleForDeclarations.java`, lines 291 to 377),
+skips a method with a macro call, a test seam or a dynamic `ASSIGN` (lines
+167 to 182 and 218 to 220 there; `UnusedParametersRule.java`, line 147),
+and writes `" TODO: parameter NAME is never used (ABAP cleaner)` ("is never
+cleared or assigned" for `EXPORTING`, "is never used or assigned" for
+`CHANGING`, "is only used in commented-out code" and similar when the name
+appears in a `*` comment that looks like code) directly behind the `METHOD`
+statement, keeps such lines that match and removes the others (lines 198
+to 225). origami reports W006 instead and writes nothing (section "Warnings
+without a change"). Minimum release: none.
+
+**Pattern.** A parameter P of a method implementation M is reported when all
+of these hold:
+
+1. M is a procedure whose opener has the lead word `METHOD`, it lies in
+   `CLASS c IMPLEMENTATION`, and its name (the word behind `METHOD`) holds
+   no `~`: no interface method.
+2. The file holds `CLASS c DEFINITION` (not `DEFERRED`, not `LOAD`), and in
+   it exactly one **declaration** D of M: a `METHODS` or `CLASS-METHODS`
+   statement, or an element of such a chain, whose first word after the
+   lead word (and the colon) equals M's name, without a leading `!` and
+   without regard to letter case. D holds neither the free word
+   `REDEFINITION` nor the free words `FOR EVENT` (an event handler).
+3. The **parameters** of D. The **signature** is D's tokens up to the first
+   free `RAISING` or `EXCEPTIONS`, or its end. A **candidate** is a word
+   directly in front of a free word `TYPE` or `LIKE`, or the word inside a
+   glued `VALUE( )` or `REFERENCE( )` directly in front of it. D is taken
+   only if no two words `TYPE` or `LIKE` (letter case ignored) follow each
+   other in the signature: then no parameter is named `type` or `like`, and
+   the candidates are exactly the parameter names. Each candidate is a
+   parameter of the **section** named by the last of the free words
+   `IMPORTING`, `EXPORTING`, `CHANGING`, `RETURNING` in front of it that is
+   not itself a candidate. P's name is the candidate's text without `!`.
+4. P is in scope: its section is `IMPORTING` or `CHANGING`, or it is
+   `EXPORTING` and P is not written `VALUE(P)`. `RETURNING` and `EXPORTING
+   VALUE( )` are not. Optional parameters (`OPTIONAL`, `DEFAULT`) and the
+   `PREFERRED PARAMETER` are.
+5. D is not marked as needed (section "Warnings without a change").
+6. M is analysable (section "Warnings without a change").
+7. M's body is not **empty**: at least one of its statements holds a token
+   other than periods, colons, commas and pragmas (unlike an empty
+   statement, ABAP-FIX-022), and has a lead word other than `DATA`,
+   `TYPES`, `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS`, `ASSERT`,
+   `BREAK-POINT` and `LOG-POINT`.
+8. No token of M's body mentions P's name.
+
+**Finding.** W006 at the token of P's name in D, with the message
+``ABAP-FIX-043: parameter `IV_ID` is never used in method `GET` `` for
+`IMPORTING`, ``… is never used or changed …`` for `CHANGING` and ``… is
+never assigned or cleared …`` for `EXPORTING`; the names in upper case, as
+ABAP Cleaner writes them. All three say the same: M's body does not name P.
+The check verifies conditions 1 to 8 for the finding (043.1 to 043.8).
+
+**Why the conditions.** Conditions 6 and 8 make the claim (section
+"Warnings without a change"): nothing in the body reaches P. Inside the
+body a formal parameter is addressed like local data, by its name, so the
+reasoning given there for local data holds for it. Conditions 1 to 3 find P's
+declaration in the file, without types or other objects: an interface
+method takes its signature from the interface, usually another object; a
+redefinition from the superclass; an event handler's parameters are the
+event's, and a handler that ignores some of them is normal. Condition 3
+reads the signature as ABAP Cleaner does (the word in front of `TYPE` or
+`LIKE`, lines 330 to 347 there) and leaves a signature with a parameter
+named `type` or `like`, where that reading is ambiguous (`IMPORTING type
+TYPE string` holds two candidates, `IMPORTING` and `type`). Conditions 4 and
+7 are ABAP Cleaner's defaults: an `EXPORTING VALUE( )` parameter starts
+initial and its value is passed back, which its example calls
+"automatically cleared, because it is passed by value"; a `RETURNING`
+parameter likewise; an empty method may be a stub for redefinitions or not
+implemented yet (`IgnoreEmptyMethods`). Condition 5 respects the developer's
+statement that P is not used on purpose; origami reads it for the whole
+declaration, ABAP Cleaner only on P's line (lines 724 to 784 there), so
+origami may stay silent where ABAP Cleaner writes.
+
+**Excluded, and why:**
+
+* Interface methods, aliases, redefinitions, event handlers, methods
+  without a declaration in the file: conditions 1 and 2.
+* Signatures with a parameter named `type` or `like`: condition 3.
+* `RETURNING` and `EXPORTING VALUE( )` parameters: condition 4.
+* Declarations with `##NEEDED` or `"#EC NEEDED`: condition 5.
+* Methods with a macro call, an include, a test seam or injection, an
+  enhancement, `EXEC SQL`, a dynamic specification, a statement origami
+  does not recognize, AMDP and kernel methods: condition 6.
+* Empty methods: condition 7.
+* A name in a literal or in a template: condition 8.
+* `FORM` and `FUNCTION` parameters: ABAP Cleaner reports only methods,
+  and so does this rule.
+
+**Examples** (the class definition holds `METHODS get IMPORTING iv_id TYPE
+i iv_mode TYPE c OPTIONAL EXPORTING es_data TYPE ty_data CHANGING
+ct_log TYPE ty_log.`):
+
+```abap
+METHOD get.                       " W006: IV_MODE is never used
+  es_data = read( iv_id ).        " W006: CT_LOG is never used or changed
+ENDMETHOD.
+```
+
+Not reported:
+
+```abap
+METHOD get.
+  IF iv_mode IS SUPPLIED.         " a mention: IV_MODE is used
+  ENDIF.
+  WRITE '@KERNEL ct_log.set(…);'. " a literal mentions CT_LOG
+  ASSIGN ('ES_DATA') TO FIELD-SYMBOL(<ls>).  " dynamic: no finding at all
+ENDMETHOD.
+
+METHOD get.
+  " TODO: parameter IV_ID is never used (ABAP cleaner)
+ENDMETHOD.                        " empty (condition 7); the comment stays
+```
+
+**Interaction.** The rule reads the source after all rewrites (section
+"Warnings without a change"); no rewrite rule of this document removes the
+last mention of a parameter. ABAP-FIX-044 reports local data, not
+parameters.
+
+**Differences from ABAP Cleaner 1.29.2** (parameters; the counts are the
+simulation's, "ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side"):
+
+* `literal`: the name stands only in a literal or template of the body;
+  ABAP Cleaner reports P, origami does not (condition 8). On the corpus 43,
+  all in open-abap, whose methods reach parameters through `WRITE '@KERNEL
+  …'`; there ABAP Cleaner's TODO is false.
+* `mentioned`: a word of the body mentions the name, but ABAP Cleaner does
+  not read it as a use: a parameter named like an ABAP word (`request`,
+  `data`, `xstring`, `name`, `source`), a formal parameter or component of
+  that name. In the three methods of `zcl_adf_service_blob` the body passes
+  `request` on (`set_binary_body( request )`), and ABAP Cleaner's TODO is
+  false. On the corpus 7.
+* `not-assigned`: an `EXPORTING` parameter that the body mentions but
+  never assigns; ABAP Cleaner reports it (its assignment analysis),
+  origami does not. On the corpus 2.
+* `empty`: ABAP Cleaner counts a method of empty statements (`...`) as
+  having executable statements. On the corpus 22.
+* `dynamic`, `unrecognized`, `macro`: condition 6; ABAP Cleaner skips only
+  macros, test seams and dynamic `ASSIGN`. On the corpus 6, 4 and 0.
+* `type-named`: condition 3. On the corpus 4.
+* `needed`: condition 5, a `##NEEDED` on another line of D. On the corpus 2.
+* `interface-method`: ABAP Cleaner reports `EXPORTING` parameters of an
+  interface method whose interface the file declares. On the corpus 0.
+* Same in both: 211 parameters in 60 files, and none that only origami
+  reports. ABAP Cleaner writes 332 TODO lines (330 parameters) in 84 files;
+  29 of them belong to a signature the simulation could not read and are
+  expected to be the same.
+
+**What 043 needs from engine stage E5 ("local declarations").** When E5
+(specified for ABAP-FIX-040 to 042) provides these, 043 uses them instead
+of its own reading:
+
+* the procedures of a file with their bodies and, for a method, its class
+  and the `CLASS … IMPLEMENTATION` it lies in;
+* for a method implementation, its declaration in the same file (condition
+  2) and the parameters of condition 3, each with its token, section and
+  `VALUE( )`, or "no signature" when the reading is ambiguous;
+* analysability of a procedure (section "Warnings without a change"), with
+  the condition that fails;
+* the mention test over a body, comments excluded, literals included;
+* the needed marking of a declaration;
+* the empty-body test of condition 7 (043 only).
+
+### ABAP-FIX-044: Warning for local data a procedure never uses
+
+ABAP Cleaner rule: `UNUSED_VARIABLES` ("Delete unused variables", class
+`UnusedVariablesRule`). Options (`UnusedVariablesRule.java`, lines 106 to
+112): `MeasureForVarsNeverUsed` ("delete"), `MeasureForVarsOnlyUsedInComment`
+("comment out with *"), `MeasureForAssignedVars` and
+`MeasureForAssignedVarsOnlyUsedInComment` ("add TODO comment"),
+`MeasureForVarsOnlyAssignedInMessageInto` ("add pragma ##NEEDED"),
+`MeasureForConstantsNeverUsed` and `MeasureForConstantsOnlyUsedInComment`
+("comment out with *"). It distinguishes data that is never used, used
+only in commented-out code, and assigned but never read (lines 291 to 330),
+reads `DATA`, `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS` and inline
+declarations of methods, forms, function modules and the event blocks `AT
+SELECTION-SCREEN` and `GET` (`Command.java`, lines 390, 391, 491 and 402 to
+410), and skips a procedure with a macro call, a test seam or a dynamic `ASSIGN`
+(line 157). origami reports W007 for data that is never used and changes
+nothing. Minimum release: none.
+
+**"Assigned but never read" is left out.** ABAP Cleaner reports a variable
+that the body only writes (`lv_x = 1.`, `CLEAR lv_x.`, an inline
+declaration never read again) with a TODO comment. Whether a mention reads
+or writes needs, for every operand position, the direction of the
+parameter of a called method, function module or form (`m( lv_x )` reads
+for an importing parameter and writes for a changing one), which the
+tokens do not show; and the variable of `MESSAGE … INTO lv_x` is needed for
+what the statement does (without `INTO` the message is sent), not for its
+value, which ABAP Cleaner's own option for it acknowledges.
+A false "never read" is the failure to avoid, so origami reports only data
+whose name no other token mentions, and inline declarations (`DATA( )`,
+`FINAL( )`, `FIELD-SYMBOL( )`), which are always written where they are
+declared, not at all. ABAP Cleaner's 1,580 such units on the corpus are the
+key `assigned`.
+
+**Pattern.** A declaration E in a procedure S is reported when all of these
+hold:
+
+1. S is a procedure (opener `METHOD`, `FORM` or `FUNCTION`), and S is
+   analysable (section "Warnings without a change").
+2. E is a **local declaration** of S: a statement of S's body, or an element
+   of such a chain, whose lead word is `DATA`, `CONSTANTS`, `STATICS` or
+   `FIELD-SYMBOLS`, at structure level 0 (section ABAP-FIX-003); its **name**
+   is the first word of the element without a leading `!` (`lv_text` of
+   `lv_text(30) TYPE c`, `<ls_line>` of a field symbol). An element whose
+   first words are `BEGIN OF` declares the word behind them and takes,
+   as its **extent**, every element and statement up to the matching `END
+   OF` (nested `BEGIN OF` included); `BEGIN OF COMMON PART` is not taken.
+   The extent of any other E is the element itself, up to its comma or
+   period.
+3. No other local declaration of S has the same name, letter case ignored.
+4. E is not marked as needed (section "Warnings without a change"); for a
+   `BEGIN OF` group, no element of its extent is.
+5. No token of S's body outside E's extent mentions the name.
+
+**Finding.** W007 at the token of the name, with the message
+``ABAP-FIX-044: variable `LV_COUNT` is never used`` (``constant`` for
+`CONSTANTS`, ``field symbol`` for `FIELD-SYMBOLS`, ``static variable`` for
+`STATICS`). The check verifies conditions 1 to 5 for the finding (044.1 to
+044.5).
+
+**Why the conditions.** Local data of a procedure is visible only in the
+procedure and is reached by its name in the body or not at all (section
+"Warnings without a change"); a `STATICS` variable keeps its value between
+calls but has the same visibility. Condition 1 takes procedures only:
+`DATA` in an event block or a dialog module declares global data of the
+program (ABAP Cleaner's
+comment on `startsLocalVariableContext`, `Command.java`, lines 402 to 405,
+quotes `ABENEVENT_BLOCKS`), which other includes of the program can use.
+The extent of condition 2 keeps the declaration from counting as its own
+use, the `END OF ls_s` of a structure included; a mention in another
+declaration (`DATA lv_b LIKE lv_a.`) is a mention, as in ABAP Cleaner.
+Condition 3 leaves names that the file declares twice in one procedure, which
+the compiler rejects; origami does not decide which is meant. `TYPES` and
+`RANGES` are not taken: types are not data, and ABAP Cleaner leaves
+`TYPES` as well (line 162); `RANGES` is obsolete and declares a table that
+origami would have to read differently.
+
+**Excluded, and why:**
+
+* Data that is written but never read, inline declarations: "Assigned but
+  never read is left out" above.
+* Attributes (`DATA` in a class definition), global data of programs and
+  function groups, data in event blocks and modules: condition 1.
+* `TYPES`, `RANGES`, components of a `BEGIN OF` structure: condition 2.
+* Names declared twice: condition 3.
+* Declarations marked as needed: condition 4.
+* A name in a literal or template, in another declaration, as a component
+  or formal parameter name: condition 5 (a mention).
+* Procedures that are not analysable: condition 1.
+
+**Examples** (each in a method without dynamic access):
+
+```abap
+DATA lv_count TYPE i.                 " W007: variable LV_COUNT is never used
+CONSTANTS lc_max TYPE i VALUE 10.     " W007: constant LC_MAX is never used
+FIELD-SYMBOLS <ls_line> TYPE ty_line. " W007: field symbol <LS_LINE> is never used
+DATA: BEGIN OF ls_pair,               " W007: variable LS_PAIR is never used
+        a TYPE i,
+      END OF ls_pair.
+```
+
+Not reported:
+
+```abap
+DATA lv_total TYPE i.
+lv_total = 1.                         " assigned, never read: left out
+DATA(lv_msg) = get( ).                " inline declaration: left out
+DATA lv_flag TYPE abap_bool ##NEEDED. " marked as needed
+DATA lv_name TYPE string.
+WRITE '@KERNEL lv_name.set("x");'.    " a literal mentions LV_NAME
+```
+
+**Interaction.** The rule reads the source after all rewrites: when
+ABAP-FIX-024 removes the only `CLEAR` of a local variable, the variable is
+reported in the same run. ABAP-FIX-025 splits declaration chains; each
+element keeps its name and extent.
+
+**Differences from ABAP Cleaner 1.29.2** (declarations; the counts are the
+simulation's):
+
+* `assigned`: ABAP Cleaner marks data that is written but never read with a
+  TODO comment or a `##NEEDED` (`MESSAGE … INTO`); origami leaves it. On
+  the corpus 739.
+* `inline`: the same for inline declarations. On the corpus 841.
+* `not-analysable`: condition 1 (dynamic specifications, statements origami
+  does not recognize, …); ABAP Cleaner skips only macros, test seams and
+  dynamic `ASSIGN`. On the corpus 38.
+* `literal`: a literal of the body mentions the name. On the corpus 2.
+* `event-block`: ABAP Cleaner also reads `AT SELECTION-SCREEN` and `GET`
+  blocks. Not measured: the simulation reads no event blocks, and
+  `fix-compare` will count it.
+* Same in both: 416 declarations in 85 files (361 `DATA`, 36 `CONSTANTS`,
+  13 `FIELD-SYMBOLS`, 6 `BEGIN OF`), none that only origami reports. Of
+  ABAP Cleaner's 464 declarations that are never used or used only in
+  commented-out code, 16 more could not be attributed by the simulation
+  (the same name declared in several procedures of a file); `fix-compare`
+  matches by declaration.
+
+**What 044 needs from engine stage E5 ("local declarations").** Next to the
+procedures, analysability, mention test and needed marking of 043:
+
+* the local declarations of a procedure (condition 2) with their names,
+  name tokens, kinds (`DATA`, `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS`,
+  inline) and extents, `BEGIN OF` groups as one declaration;
+* the names declared more than once in a procedure (condition 3);
+* the mention test with an extent left out.
+
 ## CDS
 
 ### CDS sources (E4)
@@ -7686,6 +8191,87 @@ Not verified:
 * ABAP-FIX-032: whether the ABAP Workbench or ADT regenerates or reads
   other `*` lines than the generated ones the section names; the test for
   code-like lines is a heuristic, one-sided towards leaving lines.
+
+### ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side
+
+ABAP-FIX-043 and 044 are specified, not implemented; they make no edit
+(section "Warnings without a change"). What was run on 2026-12-02, for the
+specification:
+
+* ABAP Cleaner 1.29.2 (`Compare rule`, the binaries of the VS Code
+  extension), `UNUSED_PARAMETERS` and `UNUSED_VARIABLES` each alone with
+  its default options, on the 1,920 files of `corpus/manifest.toml`. It
+  parses 1,891 of them. Its changes were read from a line diff of input and
+  output: for `UNUSED_PARAMETERS` the added `" TODO: parameter …` lines with
+  the method they stand in; for `UNUSED_VARIABLES` the declarations
+  deleted, commented out, preceded or followed by a TODO comment, or given a
+  `##NEEDED`, named by the declaration's first word. No file of the corpus
+  holds a TODO comment of ABAP Cleaner before the run.
+* The patterns of ABAP-FIX-043 and 044, reimplemented for this experiment
+  (outside the repository) on abaplint 2.120.112's statements and tokens
+  (`@abaplint/core` as installed in the main checkout's
+  `tools/abaplint-oracle`), over the same
+  1,920 files. The simulation reads statements as abaplint does: a
+  statement abaplint does not parse is `Unknown` (condition 2 of
+  "analysable"), and a `METHODS` statement it does not parse is no
+  declaration. It compared its findings with ABAP Cleaner's, for 043 by
+  file, method and parameter, for 044 by file and name.
+* abaplint's rule `unused_variables` on each file alone (release 7.58):
+  1,181 findings in 92 files; it needs the types of other objects for the
+  rest.
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/declarations/UnusedParametersRule.java`, `UnusedParameterScope.java`,
+  `UnusedVariablesRule.java`, `rulebase/RuleForDeclarations.java`,
+  `rulehelpers/Variables.java`, `VariableInfo.java`, `ClassInfo.java`,
+  `parser/Command.java`), for the options, the reading of signatures and
+  declarations, and what makes it skip a method.
+* The statement the section "Warnings without a change" rests on, in the
+  ABAP keyword documentation of the latest release:
+  `ABAPASSIGN_MEM_AREA_DYNAMIC_DOBJ` (the search for a dynamic name starts
+  with the local data objects of the procedure; `INCREMENT`).
+
+| Rule | ABAP Cleaner rule | Files it changes (1,920) | Units it marks | Same in origami | Only origami | Expected differences |
+|---|---|---:|---:|---:|---:|---|
+| ABAP-FIX-043 | `UNUSED_PARAMETERS` | 84 | 330 parameters (332 TODO lines) | 211 | 0 | `literal` 43, `empty` 22, `mentioned` 7, `dynamic` 6, `unrecognized` 4, `type-named` 4, `not-assigned` 2, `needed` 2, and 29 of a signature abaplint does not parse |
+| ABAP-FIX-044 | `UNUSED_VARIABLES` | 287 | 2,044 declarations | 416 | 0 | `inline` 841, `assigned` 739, `not-analysable` 38, `literal` 2, and 16 the simulation did not attribute |
+
+ABAP Cleaner's 332 TODO lines are 275 "is never used", 55 "is never
+cleared or assigned" and 2 "is never used or assigned"; none is "only used
+in commented-out code", and none stands in an interface method. Its 2,044
+declarations are 403 deleted and 6 marked "is never used" (data never
+used), 55 commented out with `*` (constants never used, data used only in
+commented-out code), and 1,580 written but never read: 1,567 marked "is
+assigned but never used" (835 of them inline declarations), 10 "assigned
+but only used in commented-out code" (6 inline) and 3 given `##NEEDED`
+(`MESSAGE … INTO`). The line diff attributes declarations by name, which
+is approximate where one file declares a name in several procedures (the
+16 of the table); `fix-compare` will match by declaration and count again.
+
+The simulation's procedures: 14,417 (14,224 method implementations), of
+which 726 are not analysable, 563 for a dynamic specification, 137 for a
+statement abaplint does not parse, the rest for `DEFINE`, `EXEC SQL`,
+test seams and injections. ABAP-FIX-043 leaves 4,332 interface methods,
+171 redefinitions, 35 event handlers, 7 AMDP methods and 199 empty methods.
+25 declarations and 8 method declarations are marked as needed.
+
+What the CI proof can be, since a warning rule changes nothing: the second
+implementation of the absence claim on abaplint's parse, as the
+simulation was (section "Warnings without a change", "In CI"). The
+simulation is that check run over all files; it found no finding that
+ABAP Cleaner does not also mark.
+
+Not verified:
+
+* That every dynamic form that can name local data writes its `(` without a
+  blank behind it; abaplint's grammar says so for the forms it knows, and
+  the ABAP documentation writes them so. A test on the owner's system
+  (`ASSIGN ( lv_name ) TO <fs>.` with blanks) would settle it.
+* Implicit enhancements: whether any object of the corpus is enhanced is
+  not in the corpus.
+* origami's statement grammar recognizes fewer statements than abaplint
+  (W003 is still reported for some): procedures that abaplint parses but
+  origami does not are not analysable for origami, so origami may report
+  fewer findings than the simulation, not more.
 
 ### CDS-FIX-001: ABAP Cleaner side
 
