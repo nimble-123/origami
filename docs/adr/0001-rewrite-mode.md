@@ -152,7 +152,7 @@ class" (marked † below).
 `EXCEPTIONS` and without a dynamic type); `docs/REWRITES.md` will state the
 limits per rule.
 
-### Planned (35)
+### Planned (37)
 
 | Issue | Rules |
 | --- | --- |
@@ -160,13 +160,23 @@ limits per rule.
 | #132 | `CHECK_IN_LOOP`, `CHECK_OUTSIDE_LOOP`, `EXIT_OUTSIDE_LOOP`, `IF_BLOCK_AT_LOOP_END`, `IF_BLOCK_AT_METHOD_END` |
 | #133 | `CHAIN_OF_ONE`, `DECLARATION_CHAIN`, `ESCAPE_CHAR_FOR_PARAMS`, `EMPTY_SECTIONS`, `IMPLICIT_TYPE`, `NEEDLESS_CLEAR`, `CLASS_DEFINITION` |
 | #134 | `EMPTY_COMMAND`, `NEEDLESS_PARENTHESES`, `EXPORTING_KEYWORD`, `RECEIVING_KEYWORD` |
-| #135 | `COMMENT_TYPE`, `END_OF_COMMENT`, `PSEUDO_COMMENT` |
+| #135 | `COMMENT_TYPE`, `END_OF_COMMENT`, `PSEUDO_COMMENT`, `TYPO` |
 | #136 | `ASSERT_PARAMETER_ORDER`, `ASSERT_EQUALS_BOOLEAN` †, `ASSERT_EQUALS_SUBRC` † |
-| #137 | `DDL_ANNO_NESTING` |
+| #137 | `DDL_ANNO_NESTING`, `CAMEL_CASE_NAME` |
 
 `CLASS_DEFINITION` as a rewrite rule is the fixed order of the additions
 (`FINAL`, `FOR TESTING`, `RISK LEVEL`, `DURATION`, …), which ABAP Cleaner
 1.29.2 changes on the corpus; its line breaks are a matter for `format`.
+
+`TYPO` and `CAMEL_CASE_NAME` were "scope, not proof" until the owner
+ordered them on 2026-12-02. Both are planned in a restricted form that
+meets the three proofs, each with a word or name list taken over from ABAP
+Cleaner 1.29.2 (`docs/REWRITES.md`, ABAP-FIX-038 and 039): `TYPO` only in
+comments of text, without literals, ABAP Doc and British spellings;
+`CAMEL_CASE_NAME` only for components behind `-` and view names, each only
+in a spelling that ABAP style could not have written, since a change of
+letter case of a name is neutral anywhere but the tokens do not show where
+a CDS name is meant.
 
 ### Not planned: not provable from the tokens (12)
 
@@ -183,11 +193,11 @@ limits per rule.
 | `ABAP_DOC_PARAMETERS` | adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings (`docs/REWRITES.md`, ABAP-FIX-036) |
 | `PRAGMA_POSITION` | its default moves only wrongly placed pragmas, which have no effect, so the move gives them one (`docs/REWRITES.md`, ABAP-FIX-037) |
 
-### Not planned: scope, not proof (6)
+### Not planned: scope, not proof (4)
 
-- `TYPO`, `DDL_TYPO`: need a maintained word list and change prose.
-- `DDL_CAMEL_CASE_NAME`, `CAMEL_CASE_NAME`, `CAMEL_CASE_IN_CDS_TEST`: need a
-  maintained list of released SAP names.
+- `DDL_TYPO`: needs a maintained word list and changes prose.
+- `DDL_CAMEL_CASE_NAME`, `CAMEL_CASE_IN_CDS_TEST`: need a maintained list
+  of released SAP names.
 - `CDS_TEST_CLASS_LINES`: concerns generated test classes only.
 
 ## Order
