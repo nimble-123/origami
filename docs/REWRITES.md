@@ -28,7 +28,8 @@ specification both are written from.
 [fix]
 rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-006", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009",
          "ABAP-FIX-010", "ABAP-FIX-011", "ABAP-FIX-012", "ABAP-FIX-013", "ABAP-FIX-014", "ABAP-FIX-015",
-         "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-020", "ABAP-FIX-021"]
+         "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-020", "ABAP-FIX-021", "ABAP-FIX-022",
+         "ABAP-FIX-023", "ABAP-FIX-024", "ABAP-FIX-025", "ABAP-FIX-026"]
 abap_release = "7.54"
 ```
 
@@ -58,6 +59,8 @@ abap_release = "7.54"
   templates and the short form of `VALUE`, but only where the input
   already uses `&&` (which came with string templates) or `VALUE`.
   ABAP-FIX-018 and ABAP-FIX-019 are not specified (their sections).
+  ABAP-FIX-022 to 026 have no minimum release; they need engine stage E2
+  (section "Edits").
 * A rule may also depend on the release in what it writes (for example
   `ADD 1 TO x` as `x += 1` from 7.54 and as `x = x + 1` below). The rule
   and its check read the configured release; such a rule states the
@@ -274,9 +277,16 @@ needs the complete `NOT … IS` predicate pattern.
 A rule reports each change as an **edit**: its rule ID, its anchor token
 (where its pattern starts), a **range** and a **sequence**.
 
+Removed statements and periods in a sequence (the bullets "Removed
+statement" and "Split" below, and what refers to them in this section and
+in "Fix invariants") are engine stage **E2**: specified here, not yet
+implemented. ABAP-FIX-022 to 026 and the chain forms of ABAP-FIX-004 and
+005 need them; the other rules do not use them.
+
 * The **range** is one or more consecutive tokens of one statement. It
-  never holds the period or a verbatim token. An edit **names** the tokens
-  of its range; every other token stays as it is.
+  never holds a verbatim token, and it holds the period only when it is a
+  removed statement (below). An edit **names** the tokens of its range;
+  every other token stays as it is.
 * The **sequence** is what stands in the place of the range in the output,
   in order. Each item is either a **kept** token, a token of the range with
   its kind and text unchanged byte for byte, which appears at most once, or
@@ -294,28 +304,69 @@ A rule reports each change as an **edit**: its rule ID, its anchor token
   before or after it, and it does not open a literal or comment that runs
   on. A part of a string template (`|…|`, `|…{`, `}…{`, `}…|`) is one
   token and may be new; the rule on brackets below keeps the template
-  closed. A new token is no period, comma, colon or pragma, and no
-  verbatim region. Statements are not split or joined, and chains not
-  changed, by a new token; that is for a later version of this document.
-  A comma or colon may be removed or kept.
-* Brackets introduced or removed leave the brackets of the statement
-  balanced: `(`/`)`, `[`/`]`, `{`/`}` and string templates, where a new
-  `|…{`, `}…{` or `}…|` counts as a bracket ("Terms"). Removing both
-  brackets of a pair, or inserting both, keeps the balance.
+  closed. A new token is no comma, colon or pragma, and no verbatim
+  region; it is a period only in a split (below). A comma or colon may be
+  removed or kept, and a comma may be kept as a period (below).
+* **Removed statement.** An edit may name a whole statement, from its first
+  token to its period, with an empty sequence: the statement is removed
+  from the output. Such a statement holds no `PRAGMA` (an edit never
+  removes one), and it opens or closes no block (section "Terms",
+  "Blocks"). The edits of other statements may stand directly in front of
+  or after it.
+* **Split.** A sequence may hold periods: a new token with the text `.`,
+  or a `COMMA` of the range kept as a period, a **converted comma**, the
+  only kept token whose text changes (to `.`, kind `PERIOD`); it keeps its
+  comments, its place in the sequence and its `glued` flag. Each such
+  period ends an **output statement**, and the tokens after it start the
+  next one; the statement's own period stays its last token. An output
+  statement is never empty: each period of a sequence stands, in the
+  output, after a token of its output statement that is no period, colon
+  or comma, and at least one token that is no period follows it before the
+  next period. A statement that opens or closes a block is never split.
+  New tokens that copy kept tokens (as in ABAP-FIX-005) repeat the part a
+  chain shares in front of its colon.
+* The **statement groups**: each input statement corresponds to a group of
+  consecutive output statements, none for a removed statement, otherwise
+  one plus one for each period its edits add. The groups stand in the
+  order of the input statements. Kept tokens move only inside the group of
+  their statement. What stays excluded: joining statements (a range never
+  holds tokens of two statements), moving a token into the group of
+  another statement, a new comma or colon (no chain is created), a split
+  or removal of a block's opener or closer.
+* Brackets introduced or removed leave the brackets of the statement, and of
+  each output statement of a split, balanced: `(`/`)`, `[`/`]`, `{`/`}` and
+  string templates, where a new `|…{`, `}…{` or `}…|` counts as a bracket
+  ("Terms"). Removing both brackets of a pair, or inserting both, keeps the
+  balance.
 * Who verifies what of a new token: the generic checker compares its text
-  and `glued` flag with the sequence (F.2) and rejects a period, comma,
-  colon, pragma or verbatim token (F.4 to F.6), but does not compare its
-  kind. That a new template part lexes as the part the rule means
-  (`TEMPLATE_HEAD`, `TEMPLATE_MIDDLE`, `TEMPLATE_TAIL` or `TEMPLATE_FULL`)
-  is verified by the rule's check (ABAP-FIX-020). That brackets and
-  templates stay balanced is verified by the structural pass over the
-  rewritten source of the step ("What happens on a violation", 3).
+  and `glued` flag with the sequence (F.2) and rejects a comma, colon,
+  pragma or verbatim token, and a period outside a split (F.4 to F.6), but
+  does not compare its kind. That a new template part lexes as the part the
+  rule means (`TEMPLATE_HEAD`, `TEMPLATE_MIDDLE`, `TEMPLATE_TAIL` or
+  `TEMPLATE_FULL`) is verified by the rule's check (ABAP-FIX-020). That
+  brackets and templates stay balanced is verified by the structural pass
+  over the rewritten source of the step ("What happens on a violation", 3).
 * The ranges of the edits a rule reports in one step neither overlap nor
-  touch: at least one token no edit names stands between two of them. Two
-  changes close together are one edit.
-* The **position** of an edit in the output is its first new token; without
-  one, its first item; with an empty sequence, the token after its range.
+  touch: at least one token no edit names stands between two of them,
+  unless they lie in different statements (two removed statements may
+  follow each other). Two changes close together are one edit.
+* The **position** of an edit in the output is its first new token or
+  converted comma; without one, its first item; with an empty sequence (a
+  removed statement or removed tokens), the token after its range, which
+  for a removed statement is the first token that stays after it.
   `--review` puts the edit's note below the line of its position.
+* Line breaks, blanks and blank lines are not tokens. Where a statement is
+  removed or split, the output keeps the trivia in front of the tokens
+  that stay, and `format` settles the layout (one statement per line,
+  ABAP-BLANK-001 for blank lines).
+
+Not in E2, and needed by the control-flow rules of a later package
+(`CHECK_IN_LOOP`, `IF_BLOCK_AT_LOOP_END` and the like): new statements that
+copy no part of their input statement (an `IF … ENDIF.` written around
+kept statements), statements moved into another block, the removal of a
+block's opener with its closer, and therefore a correspondence between
+several input statements and their output. That is for a later version of
+this document.
 
 A rule whose output depends on `abap_release` reads the configured release;
 so does its check.
@@ -359,6 +410,21 @@ Comments are attached to tokens; where they go after an edit:
 * A token after an end-of-line comment or a comment line is not glued. A
   sequence that glues such a token is not made (F.2): a rule that moves a
   comment in front of a glued period, for example, leaves the statement.
+* A removed statement (E2): the comments that lead its first token lead
+  the first token of the file that stays after it, in front of that
+  token's own leading comments; a comment line in front of the statement
+  so stays where it was. Any other comment attached to a removed statement
+  (an end-of-line comment, a comment inside it) cannot keep its place, and
+  the edit is not made; so is an edit after which no token of the file
+  stays behind the removed statement while it has leading comments.
+* A split (E2): a converted comma keeps its comments, so an end-of-line
+  comment behind the comma of a chain stays behind the period that ends
+  the element. When an output statement other than the first of its group
+  begins with new tokens (the repeated part of a chain), the comments that
+  lead its first kept token lead the first of those new tokens instead: a
+  comment line between two elements of a chain stays in front of the
+  statement made of the second element. Comments of a removed colon or
+  comma follow the rules above.
 
 For the first rules this gives: the comments of T stay with the new token
 of ABAP-FIX-001. Those that led the `NOT` of ABAP-FIX-002 or the colon of
@@ -392,11 +458,11 @@ against this document and the repeated pass; `fix_rules.rs`
 | # | Rule | Test |
 |---|---|---|
 | F.1 | A rule reports each edit with its rule ID, its anchor token (the operator for ABAP-FIX-001, the `NOT` for ABAP-FIX-002, the colon for ABAP-FIX-003), which lies in the edit's range, and its range and sequence. | `fix.rs` |
-| F.2 | With the ranges of the edits left out of both, the input and output token sequences are identical: same number, kinds, texts byte for byte and `glued` flags, and the same comments attached to the same tokens in the same position. In the place of each range the output holds exactly the edit's sequence: each kept token, a token of the range kept at most once, with its kind and text and the `glued` flag of the sequence, and each new token as one token with exactly the text and `glued` flag of the sequence. The ranges of one step neither overlap nor touch. A statement without an edit is identical as a whole. | `fix.rs`, `fix_sequences.rs` |
+| F.2 | With the ranges of the edits left out of both, the input and output token sequences are identical: same number, kinds, texts byte for byte and `glued` flags, and the same comments attached to the same tokens in the same position. In the place of each range the output holds exactly the edit's sequence: each kept token, a token of the range kept at most once, with its kind and text and the `glued` flag of the sequence (a converted comma: kind `PERIOD` and text `.` in the place of the comma, E2), and each new token as one token with exactly the text and `glued` flag of the sequence; a removed statement (E2) holds nothing. The ranges of one step neither overlap nor touch. A statement without an edit is identical as a whole. | `fix.rs`, `fix_sequences.rs` |
 | F.3 | Each edit satisfies the preconditions of exactly one enabled rule at its anchor, and its range and sequence are exactly the rule's "after" for that anchor. The checker derives the "after" from this document, not from the rule's code. Its check sees the input, the output, the edit, where each input token went and where the sequence stands; F.2 already holds there, so the check reads the "after" from the edit and the output agrees with it. | `fix.rs`, `checks.rs` |
-| F.4 | No comment and no pragma is lost, duplicated, changed or moved to another statement. Within a statement, the comments keep their order, text, syntax and placement, and each ends on the token that "Comments of removed and moved tokens" names; no token carries two end-of-line comments. No pragma is created or removed by an edit, and a moved pragma keeps a neighbour it had. | `fix.rs`, `fix_sequences.rs` |
+| F.4 | No comment and no pragma is lost, duplicated, changed or moved out of the group of its statement; the one exception are the leading comments of a removed statement, which lead the next token that stays (E2). Within a group, the comments keep their order, text, syntax and placement, and each ends on the token that "Comments of removed and moved tokens" names; no token carries two end-of-line comments. No pragma is created or removed by an edit, and a moved pragma keeps a neighbour it had. | `fix.rs`, `fix_sequences.rs` |
 | F.5 | A verbatim region (an `OPAQUE` token: AMDP body, `EXEC SQL`, macro body) is never in a range, no new token is one, and it is unchanged byte for byte. | `fix.rs`, `fix_sequences.rs` |
-| F.6 | A range lies in one statement and never holds its period, and no new token is a period, comma or colon, so the statements of the rewritten file correspond one to one to those of the input. No rule specified here spans statements. | `fix.rs`, `fix_sequences.rs` |
+| F.6 | A range lies in one statement; it holds the period only as a removed statement, with an empty sequence. No new token is a comma or colon. Each period of a sequence, new or a converted comma, ends a non-empty output statement. The statements of the rewritten file form, in the order of the input, one group per input statement: none for a removed statement, one plus the number of periods its edits add for any other (with no E2 edit, one to one). No statement that opens or closes a block is removed or split, and no rule specified here joins statements. | `fix.rs`, `fix_sequences.rs` (E2: tests come with the engine stage) |
 | F.7 | The rules run in the order of their IDs, each on the output of the one before. The checker checks each step against the input of that step. The pass over the rules is repeated until a pass makes no edit, at most four times, because a rule can make room for an earlier one (`CHECK a AND: NOT b IS INITIAL.`: ABAP-FIX-003 removes the colon, then ABAP-FIX-002 matches). | `fix.rs`, `passes.rs` |
 | F.8 | `fix` is idempotent: run on its own output, no rule makes an edit. | `fix.rs`, `fix_rules.rs`, `passes.rs` |
 | F.9 | A file with a structural error (E001 to E005) is neither rewritten nor formatted. | `fix.rs` |
@@ -404,8 +470,9 @@ against this document and the repeated pass; `fix_rules.rs`
 
 ### What happens on a violation
 
-The unit of fallback is the **statement** as defined above, a chain
-included.
+The unit of fallback is the **statement** of the input as defined above, a
+chain included, with its group of output statements (E2): a statement that
+was removed comes back, one that was split is restored as one.
 
 1. If any edit in a statement fails F.2 to F.6, in any step, all edits of
    all rules in that statement are discarded. The statement goes to the
@@ -415,8 +482,8 @@ included.
    the rule whose step failed. The other statements of the file keep their
    edits.
 3. When the rewritten source of a step does not lex, fails the structural
-   pass (an unbalanced bracket, for example) or has another number of
-   statements, the edits of each statement of that step are applied alone;
+   pass (an unbalanced bracket, for example) or its statements do not form
+   the groups of F.6, the edits of each statement of that step are applied alone;
    each statement whose edits fail so (a new token that is a period or
    opens a literal) is discarded as in 1.
 4. A difference the checker cannot attribute to one statement (an anchor
@@ -942,10 +1009,10 @@ TYPES: END OF ty_s.                  " level 1
 ### ABAP-FIX-004: Assignment instead of `MOVE … TO`
 
 ABAP Cleaner rule: `MOVE_TO` ("Replace obsolete MOVE ... TO with ="). Its
-one option, `ProcessChains` ("Unchain MOVE: chains", on by default), has no
-counterpart: an edit never splits a statement (section "Edits"), so a chain
-of two or more elements stays as written. A chain of one loses its colon
-through ABAP-FIX-003 first. Minimum release: none; the output does not
+one option, `ProcessChains` ("Unchain MOVE: chains", on by default), is
+followed for chains whose colon directly follows `MOVE` (section "Chains"
+below, engine stage E2); other chains stay as written. A chain of one loses
+its colon through ABAP-FIX-003 first. Minimum release: none; the output does not
 depend on the release.
 
 **Pattern.** An anchor token M (the `MOVE`) is rewritten when all of these
@@ -953,7 +1020,8 @@ hold:
 
 1. M is the first token of its statement, the `WORD` `MOVE` in keyword
    position. A pragma in front of `MOVE` makes it not the first token.
-2. The statement contains no `COLON` and no `COMMA` token.
+2. The statement contains no `COLON` and no `COMMA` token (for chains,
+   see section "Chains" below).
 3. Exactly one token of the statement is a free `WORD` `TO` or `?TO` at
    depth 0. Call it T.
 4. The tokens between M and T, the source S, contain at least one token
@@ -985,6 +1053,23 @@ and in front of D's own; comments that trailed T trail the last token of S,
 the previous kept token. Pragmas in S move with S and keep both neighbours
 they had inside it: `MOVE a ##NEEDED TO b.` becomes `b = a ##NEEDED.` Pragmas
 after D stay: `MOVE a TO b ##NEEDED.` becomes `b = a ##NEEDED.` too.
+
+**Chains (E2).** A chain whose colon directly follows M, `MOVE: e1, e2, …
+en.` with n ≥ 2, is rewritten when all of these hold: the statement has no
+other `COLON`, and every `COMMA` of it stands at depth 0; the **elements**
+e1 … en are the tokens after the colon, separated by the commas, each of
+them not empty; conditions 3 to 5 hold for each element with the element in
+the place of the tokens between M and the period; no comment is attached to
+a token of the statement except comments that lead M and comments that trail
+a comma or the period; and no `PRAGMA` stands in the statement. One edit
+names the range from M to the last token of en's D, with M as its anchor.
+Its sequence is, for each element in order, the items 1 to 3 above for that
+element (the first item of e1 with M's `glued` flag, the first item of every
+later element not glued), each element but the last followed by its comma,
+kept as a period (a converted comma, section "Edits"). M, the colon and
+every T are removed; the period stays. `MOVE: a TO b, c TO d.` becomes `b =
+a. d = c.`; an end-of-line comment behind a comma stays behind the period
+that takes its place.
 
 **Why the conditions.** The keyword documentation, topic `ABAPMOVE_OBS`:
 "Without the addition `EXACT`, this statement works in the same way as
@@ -1019,7 +1104,10 @@ generic, and the current type is used at runtime"); the corpus has one
 
 **Excluded, and why:**
 
-* Chains (`MOVE: a TO b, c TO d.`, `MOVE a TO: b, c.`): condition 2.
+* Chains whose colon does not directly follow `MOVE` (`MOVE a TO: b, c.`,
+  `MOVE EXACT: a TO b, c TO d.`), and chains of the form `MOVE: …` with an
+  element that fails conditions 3 to 5, a pragma or a comment inside:
+  condition 2 and section "Chains".
 * `MOVE EXACT a TO b`: condition 4.
 * Obsolete additions after the target (`MOVE a TO b PERCENTAGE 50.`):
   condition 5.
@@ -1054,6 +1142,11 @@ after:  lo_toolbar->text = 'Payload'(111).
 before: MOVE a ##NEEDED TO b.
 after:  b = a ##NEEDED.
 
+before: MOVE: view_action TO maint_mode, " mode
+              corr_number TO corr_nbr.
+after:  maint_mode = view_action. " mode
+        corr_nbr = corr_number.                (chains: E2)
+
 before: " status of the view
         MOVE <vim_total_struc> TO zadf_v_config. " whole line
 after:  " status of the view
@@ -1066,7 +1159,7 @@ The last pair keeps both comments: the first led `MOVE` and now leads
 Not rewritten:
 
 ```abap
-MOVE: a TO b, c TO d.                " a chain
+MOVE a TO: b, c.                     " a chain with the colon after TO
 MOVE EXACT a TO b.                   " condition 4
 MOVE a TO b PERCENTAGE 50.           " condition 5
 MOVE a TO lt_tab[ 1 ]-comp.          " condition 5
@@ -1082,12 +1175,14 @@ rewritten by ABAP-FIX-008 independently.
 
 **Differences from ABAP Cleaner 1.29.2** (default options, rule run alone):
 
-* `chain`: ABAP Cleaner splits a `MOVE` chain of two or more elements into
-  statements and rewrites each; origami leaves it. The corpus has eight such
-  chains: `MOVE: view_action TO maint_mode, corr_number TO corr_nbr.` in seven
-  generated view maintenance modules and one `MOVE EXACT:` chain of four
-  elements (abapGit, `zcl_abapgit_repo_requirements`). A chain counts here
-  whatever else it contains.
+* `chain`: ABAP Cleaner splits every `MOVE` chain of two or more elements
+  into statements and rewrites each; origami rewrites only a chain whose
+  colon directly follows `MOVE` (section "Chains"). With the chains of E2,
+  the corpus's seven `MOVE: view_action TO maint_mode, corr_number TO
+  corr_nbr.` in generated view maintenance modules are the same in both;
+  one chain stays a difference, the `MOVE EXACT:` chain of four elements
+  (abapGit, `zcl_abapgit_repo_requirements`), whose colon follows `EXACT`.
+  Until E2 is implemented, all eight count here.
 * `exact`: ABAP Cleaner turns `MOVE EXACT a TO b` into `b = EXACT #( a )`;
   origami leaves it. Expected on the corpus: 0 (its one `MOVE EXACT` is a
   chain).
@@ -1119,8 +1214,9 @@ etc."). Options: `AddToReplacementStyle` ("If cleanup is restricted to
 NetWeaver < 7.54 syntax", default "replace with 'a = a + ...' etc.") and
 `ProcessChains` (on). origami does what the defaults do: from release 7.54
 it writes the calculation assignment, `x += 1`, below it the assignment of
-an arithmetic expression, `x = x + 1`. `ProcessChains` has no counterpart,
-as in ABAP-FIX-004.
+an arithmetic expression, `x = x + 1`. `ProcessChains` is followed for
+chains whose colon directly follows the keyword, as in ABAP-FIX-004
+(section "Chains", engine stage E2).
 
 Minimum release: none; the rule always runs. Its output depends on the
 release: with `abap_release` set to 7.54 or later the calculation
@@ -1131,7 +1227,8 @@ without the setting origami does not know that `+=` exists.
 
 1. K is the first token of its statement, a `WORD` in keyword position whose
    text is `ADD`, `SUBTRACT`, `MULTIPLY` or `DIVIDE`.
-2. The statement contains no `COLON` and no `COMMA` token.
+2. The statement contains no `COLON` and no `COMMA` token (for chains,
+   see section "Chains" below).
 3. The tokens after K are, in this order: a data object A; a free `WORD` J,
    which is `TO` after `ADD`, `FROM` after `SUBTRACT` and `BY` after
    `MULTIPLY` and `DIVIDE`; a data object B; nothing but `PRAGMA` tokens;
@@ -1172,6 +1269,19 @@ next kept token in the order of the input (the first token of D after `ADD`
 and `SUBTRACT`, the first token of S after `MULTIPLY` and `DIVIDE`); comments
 that trailed J trail the last token of A.
 
+**Chains (E2).** A chain whose colon directly follows K, such as `ADD:
+retcode TO rc, 1 TO count.`, is rewritten in the same way as a chain of
+ABAP-FIX-004 (its section "Chains"): every element, the tokens between the
+colon, the commas (all at depth 0) and the period, satisfies conditions 3
+to 5 for K with the element in the place of the tokens after K; no other
+`COLON`, no `PRAGMA`, and no comment except comments that lead K and
+comments that trail a comma or the period. One edit names the
+range from K to the last token of the last element's B; its sequence is the
+"After" sequence of each element in order (for the release the
+configuration names), each element but the last followed by its comma kept
+as a period. `ADD: retcode TO rc, 1 TO count.` becomes `rc += retcode.
+count += 1.`, below 7.54 `rc = rc + retcode. count = count + 1.`
+
 **Why the conditions.** The keyword documentation, topic `ABAPADD`: `ADD
 dobj1 TO dobj2.` "has the same effect as the statement `dobj2 += dobj1.`
 that is the same as `dobj2 = dobj2 + dobj1.`"; "The data objects `dobj1`
@@ -1199,7 +1309,9 @@ where B ended, so Z cannot end up behind a moved comment.
 
 **Excluded, and why:**
 
-* Chains (`ADD: 1 TO a, 2 TO b.`, `ADD 10 TO: a, b.`): condition 2.
+* Chains whose colon does not directly follow the keyword (`ADD 10 TO: a,
+  b.`), and chains with an element that fails conditions 3 to 5: condition
+  2 and section "Chains".
 * The other forms of `ADD` (`ADD n1 THEN n2 UNTIL nz GIVING m.`, `… TO m.`,
   `… ACCORDING TO sel GIVING m.`): condition 3, `THEN` follows the first
   operand. `ADD-CORRESPONDING` and its siblings: their first word differs.
@@ -1232,6 +1344,9 @@ after:  lv_date+4(2) += 1.
 
 before: SUBTRACT 255 FROM bytes_remain. " Solix has length 255
 after:  bytes_remain -= 255. " Solix has length 255
+
+before: ADD: retcode TO rc, 1 TO count.
+after:  rc += retcode. count += 1.             (chains: E2)
 ```
 
 Below 7.54, or without `abap_release`:
@@ -1247,7 +1362,7 @@ after:  iv_value = iv_value * 2.
 Not rewritten:
 
 ```abap
-ADD: retcode TO rc, 1 TO count.      " a chain
+ADD 10 TO: a, b.                     " a chain with the colon after TO
 ADD n1 THEN n2 UNTIL nz GIVING m.    " another form of ADD
 ADD a + b TO c.                      " not a data object
 ADD 1 " one more
@@ -1262,10 +1377,12 @@ the same pass. ABAP-FIX-006 runs only from 7.54, where this rule writes
 **Differences from ABAP Cleaner 1.29.2** (default options, no release
 restriction, rule run alone; origami with `abap_release = "7.58"`):
 
-* `chain`: ABAP Cleaner splits `ADD`, `SUBTRACT`, `MULTIPLY` and `DIVIDE`
-  chains and rewrites each statement; origami leaves them. The corpus has
-  seven (`ADD: retcode TO rc, 1 TO count.`, all in one generated table
-  maintenance include).
+* `chain`: ABAP Cleaner splits every `ADD`, `SUBTRACT`, `MULTIPLY` and
+  `DIVIDE` chain and rewrites each statement; origami only chains whose
+  colon directly follows the keyword (section "Chains"). The corpus's seven
+  (`ADD: retcode TO rc, 1 TO count.`, all in one generated table
+  maintenance include) are of that form and the same in both once E2 is
+  implemented; until then they count here. Expected with E2: 0.
 * `expression-operand`: ABAP Cleaner also rewrites operands that are
   expressions, calls or table expressions, which ABAP does not allow there
   (`ADD a + b TO c.` becomes `c += a + b.`); below 7.54 it changes their
@@ -4306,6 +4423,641 @@ next pass for a `VALUE` inside a row of one rewritten before.
   become `( )`. Left by both: one row, `FOR`, rows without assignments,
   commented-out rows, literals that differ in letter case.
 
+### ABAP-FIX-022: No empty statements
+
+ABAP Cleaner rule: `EMPTY_COMMAND` ("Remove empty commands"), no option
+(`EmptyCommandRule.java`). It removes statements that consist of nothing
+but periods, colons and commas (lines 64 to 73), keeping their comments.
+Minimum release: none. The rule needs engine stage E2 (removed statements).
+
+**Pattern.** A statement is rewritten when all of these hold:
+
+1. Every token of the statement is a `PERIOD`, `COLON` or `COMMA`: a lone
+   period (`.` after another statement, as in `lv_x = 1..` or the three
+   statements of `...`), or an empty chain (`:,.`).
+2. No comment is attached to a token of the statement except comments that
+   lead its first token, and when there are such comments, a token of the
+   file stands after the statement.
+
+**After.** The edit names the whole statement, its period included, with an
+empty sequence (a removed statement, section "Edits"); its anchor is the
+first token of the statement. Comments that led the first token lead the
+first token of the file that stays after it.
+
+```abap
+lv_x = 1..                                lv_x = 1.
+...                                       (removed)
+:,.                                       (removed)
+```
+
+**Why the conditions.** A statement without an ABAP word, operand or
+operator has nothing that could act: topic `ABENABAP_STATEMENTS`, "ABAP
+statements consist of the following tokens and always end with a period":
+ABAP words, operands and operators, combined with special characters; a
+period, colon or comma alone is none of them. Topic
+`ABENCHAINED_STATEMENTS` describes the colon and the commas only as the
+notation of a chain ("If further colons are listed after the first colon
+of a chained statement, they are handled like blanks"), so `:,.` stands for
+statements with no tokens at all. The documentation does not mention a
+statement of a period alone (see "Verification"); ABAP Cleaner calls such
+code "syntactically correct" (its example, lines 33 to 55) and removes it,
+and the corpus has it in 17 files (`...` as a placeholder in the cheat
+sheets). Condition 2 asks for what section "Comments of removed and moved
+tokens" needs: an end-of-line comment behind a removed period would have
+to move to another line; ABAP Cleaner moves it to the line before or onto
+a line of its own (lines 87 to 110), origami leaves the statement.
+
+**Excluded, and why:**
+
+* A statement with an end-of-line comment or a comment inside it (`...
+  " placeholder`): condition 2.
+* A statement that holds a pragma (`##NEEDED.`) or any other token:
+  condition 1.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: lv_percent = '0.1'..
+after:  lv_percent = '0.1'.
+
+before: LOOP AT lt_items ASSIGNING FIELD-SYMBOL(<ls_item>).
+          ...
+        ENDLOOP.
+after:  LOOP AT lt_items ASSIGNING FIELD-SYMBOL(<ls_item>).
+        ENDLOOP.
+
+before: " next step
+        :,.
+        lv_x = 2.
+after:  " next step
+        lv_x = 2.
+```
+
+Not rewritten:
+
+```abap
+LOOP AT lt_items INTO ls_item.
+  ... " handle the item                  " an end-of-line comment: condition 2
+ENDLOOP.
+```
+
+The first two periods of `...` in the last block are removed; the third
+carries the comment and stays.
+
+**Interaction.** None: no other rule writes or reads empty statements.
+ABAP-FIX-003 leaves `:,.` (it has a comma).
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `comment`: ABAP Cleaner removes an empty statement that carries an
+  end-of-line comment and moves the comment (condition 2). On the corpus
+  15, each the third period of `... " comment`.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: 133 statements in 17 files, almost all the periods of
+  `...` placeholders, and the second period of `x = 1..`, `ENDIF..`.
+
+### ABAP-FIX-023: No empty visibility sections
+
+ABAP Cleaner rule: `EMPTY_SECTIONS` ("Remove empty class definition
+SECTIONs"). Option `EmptySectionsMeasure` (`EmptySectionsInClassDefRule.java`,
+lines 92 and 93): "Remove empty PROTECTED SECTIONs from FINAL classes",
+"Remove any empty SECTION from non-empty class definitions" (the default)
+or "Remove any empty SECTION". origami does what the default does. Minimum
+release: none. The rule needs engine stage E2 (removed statements).
+
+**Pattern.** A statement S is rewritten when all of these hold:
+
+1. S is `PUBLIC SECTION.`, `PROTECTED SECTION.` or `PRIVATE SECTION.`: two
+   free `WORD`s, the first in keyword position, and the period; no
+   `PRAGMA`.
+2. S lies in the block of a statement `CLASS c DEFINITION …` (section
+   "Terms", "Blocks"), the opener O.
+3. The next statement is another of the three section statements or the
+   `ENDCLASS` of O.
+4. The class is not empty: between O and its `ENDCLASS` stands at least one
+   statement that is not one of the three section statements.
+5. If O contains the addition `PUBLIC` (a free `WORD` `PUBLIC` that does not
+   follow `CREATE`), it also contains the free `WORD` `FINAL` and no free
+   `WORD` `INHERITING`.
+6. No comment is attached to a token of S except comments that lead its
+   first token, and no comment leads the first token of the next
+   statement.
+
+**After.** The edit names S, its period included, with an empty sequence (a
+removed statement); its anchor is the first token of S. Two empty sections
+in a row are two edits of the same step. Comments that led S stand in the
+section in front of S; they lead the next statement afterwards, and so
+stay where they were.
+
+**Why the conditions.** Topic `ABAPCLASS_DEFINITION`: "Each component must
+be listed in a visibility section after one of the statements `PUBLIC
+SECTION`, `PROTECTED SECTION`, or `PRIVATE SECTION` which must be specified
+in the order above. The class does not need to contain all the `SECTION`
+statements." A section that lists no component declares nothing:
+conditions 3 and 6 make sure that no statement and no comment stands in it
+(a macro call or an `INCLUDE` is a statement and keeps the section).
+Friendship and inheritance concern components (topic `ABAPCLASS_OPTIONS`:
+friends "have unrestricted access to all components of the class"; "The
+class `class` inherits all components of `superclass`, without changing
+their visibility sections"), so an empty section changes neither.
+
+Conditions 4 and 5 follow ABAP Cleaner and are not documented. Condition 4
+is its default: a class whose sections are all empty "was probably freshly
+created with a template" (its example, lines 80 to 89). Condition 5: "For
+technical reasons, the statement "PROTECTED SECTION" or "PRIVATE SECTION"
+must exist in non-final global classes", a message of the syntax check
+quoted in the source (lines 155 to 159), and a syntax error ADT shows for a
+global class that inherits from a class with `CREATE PROTECTED` when both
+sections are missing (lines 161 to 171). Both concern global classes
+(`PUBLIC`), and the rule leaves every global class that is not final or
+that inherits. The corpus does not settle the question: of its 980 global
+classes, 257 have neither a `PROTECTED SECTION` nor a `PRIVATE SECTION`,
+205 of them not final, most in `open-abap`, whose classes are not activated
+on an SAP system. Condition 6 keeps comments in their section; ABAP Cleaner
+deletes the comment lines a class builder generated (`*"* do not include
+other source files here!!!`, lines 199 to 204), origami never removes a
+comment.
+
+**Excluded, and why:**
+
+* A section with a statement or a comment in it: conditions 3 and 6.
+* All sections of a class that has no other statement: condition 4.
+* Global classes that are not final or that inherit: condition 5.
+* Sections with the generated comment lines of the class builder:
+  condition 6.
+* Sections of an interface do not exist; macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: CLASS lcl_reader DEFINITION FINAL.
+          PUBLIC SECTION.
+            METHODS read.
+          PROTECTED SECTION.
+          PRIVATE SECTION.
+        ENDCLASS.
+after:  CLASS lcl_reader DEFINITION FINAL.
+          PUBLIC SECTION.
+            METHODS read.
+        ENDCLASS.
+
+before: CLASS ltcl_reader DEFINITION FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+          PUBLIC SECTION.
+          PRIVATE SECTION.
+            METHODS read FOR TESTING.
+        ENDCLASS.
+after:  CLASS ltcl_reader DEFINITION FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+          PRIVATE SECTION.
+            METHODS read FOR TESTING.
+        ENDCLASS.
+
+before: CLASS zcl_reader DEFINITION PUBLIC FINAL CREATE PUBLIC.
+          PUBLIC SECTION.
+            METHODS read.
+          PROTECTED SECTION.
+          PRIVATE SECTION.
+        ENDCLASS.
+after:  CLASS zcl_reader DEFINITION PUBLIC FINAL CREATE PUBLIC.
+          PUBLIC SECTION.
+            METHODS read.
+        ENDCLASS.
+```
+
+Not rewritten:
+
+```abap
+CLASS lcl_empty DEFINITION.
+  PUBLIC SECTION.
+  PROTECTED SECTION.
+  PRIVATE SECTION.
+ENDCLASS.                                 " an empty class: condition 4
+
+CLASS zcl_base DEFINITION PUBLIC CREATE PUBLIC.
+  PUBLIC SECTION.
+    METHODS run.
+  PROTECTED SECTION.
+  PRIVATE SECTION.
+ENDCLASS.                                 " global, not final: condition 5
+
+CLASS lcl_c DEFINITION.
+  PUBLIC SECTION.
+    METHODS run.
+  PROTECTED SECTION.
+    " nothing here yet
+  PRIVATE SECTION.
+ENDCLASS.                                 " PROTECTED holds a comment: condition 6;
+                                          " PRIVATE SECTION is removed
+```
+
+**Interaction.** ABAP-FIX-016 orders the additions of O and changes none
+of the words condition 5 reads. None with the other rules.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `include-warning`: ABAP Cleaner removes a section that holds only the
+  comment lines the class builder generated, and the comments with it;
+  origami leaves it (condition 6). On the corpus 21.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: 332 statements, mostly `PROTECTED SECTION.`
+  of final global classes, and empty sections of local and test classes.
+  Left by both: empty classes, non-final and inheriting global classes,
+  sections with comments.
+
+### ABAP-FIX-024: No `CLEAR` of a local variable at the start of a procedure
+
+ABAP Cleaner rule: `NEEDLESS_CLEAR` ("Remove needless CLEAR"). Options
+(`NeedlessClearRule.java`, lines 96 to 98): `ActionAtStart` ("delete", the
+default), `ActionAtEnd` ("add TODO comment", the default) and
+`KeepStrucBeforeAssign` (on). origami deletes at the start, as the default
+does, and changes nothing at the end: it writes no comments. Minimum
+release: none. The rule needs engine stage E2 when it removes a whole
+statement.
+
+**Pattern.** A statement S is rewritten when all of these hold:
+
+1. Its first token is the `WORD` `CLEAR` in keyword position. If a `COLON`
+   follows `CLEAR`, it follows directly, and S has no other colon. The
+   **elements** of S are the token sequences after `CLEAR` (and the colon),
+   separated by the `COMMA`s at depth 0; none is empty. S holds no
+   `PRAGMA`.
+2. S lies in a procedure (section "Terms", "Blocks"), and every statement
+   of the procedure in front of S has the lead word `DATA`, `TYPES`,
+   `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS` or `CLEAR`: S stands at the
+   start of the procedure, behind declarations and other `CLEAR`s only.
+3. An element E is **needless** when it is one `WORD` V, a name (section
+   "Terms", "Data object") without `-`, that does not start with `<`, and:
+   * V is a local variable for S (section "Terms"), and the chain element
+     that declares it contains no free `WORD` `VALUE` other than in `VALUE
+     IS INITIAL`;
+   * the next statement after S does not start with a `WORD` in name
+     position whose text starts with V's text followed by `-` (an
+     assignment to a component of V, ABAP Cleaner's
+     `KeepStrucBeforeAssign`).
+4. At least one element is needless.
+5. When every element is needless: no comment is attached to a token of S
+   except comments that lead `CLEAR`, and when there are such comments, a
+   token of the file stands after S. Otherwise: no comment is attached to
+   a needless element or to the comma removed with it.
+
+**After.**
+
+* Every element needless: the edit names S, its period included, with an
+  empty sequence (a removed statement).
+* Otherwise: each needless element is removed with the comma after it, or,
+  for the last element, with the comma in front of it; needless elements
+  next to each other are one edit, with an empty sequence, its anchor the
+  element's `WORD`. `CLEAR: ev_result, lv_count.` becomes `CLEAR: ev_result.`,
+  a chain of one, which ABAP-FIX-003 takes in the next pass.
+
+**Why the conditions.** Topic `ABAPCLEAR`: "Without the optional
+additions, `dobj` is assigned the type-dependent initial value"; for an
+internal table, "All lines of an internal table are deleted". Topic
+`ABAPDATA`: without the addition `VALUE`, "data objects are filled with
+their type-specific initial values", and `VALUE IS INITIAL` gives the same.
+A local variable lives only during one call of its procedure and starts
+initial in each (section "Terms", "Local variable", and ABAP-FIX-010,
+"Why the conditions"; `STATICS` are not local variables). In
+front of S stand only declarations and other `CLEAR`s (condition 2), and
+no statement in front of S can set V: declarations execute nothing, and a
+`CLEAR` of another data object reaches V only through a field symbol or
+reference to V, which nothing has set yet. So V holds its initial value
+when S runs, and the `CLEAR` changes nothing. Condition 3 takes only the
+variable itself, not a component (`ls_s-a`), a field symbol or a
+dereference, as ABAP Cleaner does (lines 209 to 213), and only the plain
+form of `CLEAR` (no `WITH`, no `WITH NULL`: the element is one word,
+lines 183 to 185). The structure before an assignment to one of its
+components is ABAP Cleaner's option, on by default (lines 230 to 236):
+clarity, not meaning.
+
+What the file cannot show, as in ABAP-FIX-010: no enhancement
+implementation inserted at the start of the procedure sets V. ABAP Cleaner
+also skips every method with a macro call or a test seam (lines 112 to
+114); in origami a macro call or `TEST-SEAM` in front of S makes
+condition 2 fail, and one after S does not matter. ABAP Cleaner also lets
+`ASSERT`, `BREAK-POINT` and `LOG-POINT` stand in front of S (lines 129 and
+130); origami does not, since a method called in an `ASSERT` condition can
+change a variable passed to it.
+
+At the end of a procedure, ABAP Cleaner's default adds the comment line `"
+TODO: remove needless CLEAR (ABAP cleaner)`; origami does not write
+comments and leaves those statements.
+
+**Excluded, and why:**
+
+* A `CLEAR` after any statement other than a declaration or a `CLEAR`:
+  condition 2.
+* Parameters, attributes, global variables, `STATICS`, structures declared
+  with `BEGIN OF`, variables declared with a `VALUE`: condition 3.
+* Components, field symbols, dereferences, `CLEAR … WITH …`: condition 3.
+* A structure assigned to by the next statement: condition 3.
+* Comments on what would be removed, pragmas: conditions 1 and 5.
+* `CLEAR` at the end of a procedure (ABAP Cleaner's comment).
+* Outside procedures (event blocks, where `DATA` declares global
+  variables): condition 2.
+* Macro bodies: verbatim (F.5).
+
+**Examples** (each in a method):
+
+```abap
+before: DATA lv_count TYPE i.
+        CLEAR lv_count.
+        lv_count = lines( lt_items ).
+after:  DATA lv_count TYPE i.
+        lv_count = lines( lt_items ).
+
+before: DATA lv_text TYPE string.
+        DATA lv_max TYPE i VALUE 5.
+        CLEAR: ev_result, lv_text, lv_max.
+after:  DATA lv_text TYPE string.
+        DATA lv_max TYPE i VALUE 5.
+        CLEAR: ev_result, lv_max.
+```
+
+Not rewritten:
+
+```abap
+DATA ls_line TYPE ty_line.
+CLEAR ls_line.
+ls_line-id = 1.                          " assigned next: condition 3
+
+DATA lv_count TYPE i.
+lv_count = 1.
+CLEAR lv_count.                          " not at the start: condition 2
+
+DATA lv_flag TYPE abap_bool VALUE abap_true.
+CLEAR lv_flag.                           " VALUE: condition 3
+```
+
+**Interaction.** ABAP-FIX-003 removes the colon of what remains as a chain
+of one in the next pass. ABAP-FIX-025 does not touch `CLEAR:` chains.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `end-of-procedure`: ABAP Cleaner adds a TODO comment in front of a `CLEAR`
+  of a local variable at the end of a procedure; origami changes nothing
+  there. On the corpus 9 comments.
+* `assert-before`: ABAP Cleaner also removes a `CLEAR` behind `ASSERT`,
+  `BREAK-POINT` or `LOG-POINT`. Expected: 0.
+* `comment`: comments on what would be removed (condition 5). Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: all 14 statements ABAP Cleaner changes at the start of a
+  procedure, in 10 files: whole `CLEAR` statements and elements of `CLEAR:`
+  chains next to parameters (`CLEAR: query_table, query_string.` becomes
+  `CLEAR: query_string.`). Left by both: structures assigned to next,
+  variables with `VALUE`, parameters.
+
+### ABAP-FIX-025: One declaration per statement
+
+ABAP Cleaner rule: `DECLARATION_CHAIN` ("Unchain into multiple
+statements", class `ChainRule`). Options (`ChainRule.java`, lines 128 to
+133): `ExecuteOnInterfaces`, `ExecuteOnClassDefinitionSections`,
+`ExecuteOnLocalDeclarations` (all on), `KeepTablesWithStructures` (on),
+`ExecuteOnSimpleCommands` (off: `CLEAR:`, `CHECK:` and the like) and
+`ExecuteOnComplexCommands` (on: a colon after more than the keyword).
+origami does the declarations, in interfaces, class definitions and
+procedures, and no other statement; chains of structures stay. Minimum
+release: none. The rule needs engine stage E2 (splits).
+
+**Pattern.** A statement S is rewritten when all of these hold:
+
+1. Its first token is a `WORD` in keyword position with one of the words
+   `DATA`, `TYPES`, `CONSTANTS`, `STATICS`, `CLASS-DATA`, `FIELD-SYMBOLS`,
+   `METHODS`, `CLASS-METHODS`, `EVENTS`, `CLASS-EVENTS`, `INTERFACES`,
+   `ALIASES`, call it K, and its second token is a `COLON` C, the only one
+   of S.
+2. The **elements** of S are the token sequences after C, separated by the
+   `COMMA` tokens; there are two or more, none is empty, and every `COMMA`
+   of S stands at depth 0.
+3. S contains no `BEGIN OF` and no `END OF` (section ABAP-FIX-003,
+   "Structure level"), and its structure level is 0.
+4. No element starts with a `PRAGMA`, and no `PRAGMA` stands between K and
+   C.
+5. No comment that trails C is a pseudo comment `"#EC CHAIN_DECL_USAG`
+   (ABAP Cleaner skips the statement, lines 198 to 202).
+
+**After.** The edit names the range from K to the last token of the last
+element; its anchor is K. Its sequence is, for each element in order:
+
+1. for the first element K, kept; for every later element a new token that
+   copies K (kind and text byte for byte), not glued;
+2. the tokens of the element, kept, the first not glued, the others with
+   their own flags;
+3. for every element but the last, the comma after it, kept as a period (a
+   converted comma).
+
+C is removed. The period stays at the end of the last element.
+
+```abap
+DATA: a TYPE i, b TYPE string.            DATA a TYPE i. DATA b TYPE string.
+```
+
+Comments (sections "Comments of removed and moved tokens", "Split"): an
+end-of-line comment behind a comma stays behind the period that takes its
+place; a comment line in front of an element stays in front of its new
+`DATA`; a comment that trailed C trails K.
+
+**Why the conditions.** Topic `ABENCHAINED_STATEMENTS`: "When the syntax
+is checked and the program is executed, a chained statement is handled in
+the same way as the corresponding sequence of individual ABAP statements",
+and its example spells `DATA: BEGIN OF struc, col1 …, col2 …, END OF
+struc.` as four statements. Topic `ABENCHAINED_STATEMENTS_GUIDL`: "During
+the syntax check and the compilation, a chained statement is handled like
+the respective sequence of individual ABAP statements, where the shared
+starting part is put in front of each remaining part." The rewrite writes
+that sequence. Condition 2 keeps each statement's brackets balanced (no
+comma inside a bracket); condition 1 keeps the shared part to the keyword,
+which the rule repeats as new tokens.
+
+Condition 3 keeps structures chained, as ABAP Cleaner does (lines 187 to
+196): the guideline recommends chains for `BEGIN OF … END OF`, and a
+structure with other elements in one chain would need a new colon, which
+E2 does not allow. Condition 4: a pragma at the start of an element
+belongs to the element in front of it more often than not; ABAP Cleaner
+moves it there (lines 287 to 301), origami leaves the statement. Condition
+5 follows ABAP Cleaner. The rule leaves `CLEAR:`, `WRITE:` and other
+operational chains (ABAP Cleaner's default leaves the simple ones and
+`WRITE:` always), and chains whose colon stands after more than the
+keyword (`lv_x = : 1, 2.`), which ABAP Cleaner's option takes; for those
+the documentation warns that "it must be ensured that no syntactically
+correct statements with incorrect behavior are created by mistake"
+(`ABENCHAINED_STATEMENTS`), and origami keeps out of them.
+
+**Excluded, and why:**
+
+* Chains with `BEGIN OF` or `END OF`, statements at a structure level other
+  than 0: condition 3.
+* Chains of other statements and chains with the colon after more than the
+  keyword: condition 1.
+* A pragma at the start of an element or in front of the colon: condition
+  4.
+* Empty elements, commas inside brackets: condition 2.
+* The pseudo comment `"#EC CHAIN_DECL_USAG` after the colon: condition 5.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: DATA: lv_count TYPE i, " counter
+              " the result
+              lv_text TYPE string.
+after:  DATA lv_count TYPE i. " counter
+        " the result
+        DATA lv_text TYPE string.
+
+before: METHODS: read IMPORTING iv_id TYPE i, write.
+after:  METHODS read IMPORTING iv_id TYPE i. METHODS write.
+
+before: CONSTANTS: c_on TYPE abap_bool VALUE abap_true, c_off TYPE abap_bool VALUE abap_false.
+after:  CONSTANTS c_on TYPE abap_bool VALUE abap_true. CONSTANTS c_off TYPE abap_bool VALUE abap_false.
+```
+
+`format` puts the statements of the second and third pair on lines of their
+own.
+
+Not rewritten:
+
+```abap
+TYPES: BEGIN OF ty_s, a TYPE i, END OF ty_s, tt TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.
+                                          " a structure: condition 3
+DATA: a TYPE i, ##NEEDED b TYPE i.        " a pragma at an element's start: condition 4
+CLEAR: lv_a, lv_b.                        " not a declaration: condition 1
+lv_x = : 1, 2.                            " condition 1
+```
+
+**Interaction.** ABAP-FIX-003 takes a chain of one (no comma); this rule
+takes chains of two or more. ABAP-FIX-009 and ABAP-FIX-015 change the
+elements of declaration chains, before this rule in each pass and
+independently of it; their edits of one element and this rule's edit of
+the whole chain are in different steps. ABAP-FIX-004 and ABAP-FIX-005 split
+their own chains (sections "Chains").
+
+**Differences from ABAP Cleaner 1.29.2** (default options, rule run alone):
+
+* `structure`: ABAP Cleaner unchains a chain that holds a structure and
+  other elements, and keeps the structure chained; origami leaves the whole
+  chain (condition 3). On the corpus 97.
+* `complex`: ABAP Cleaner unchains chains whose colon stands after more than
+  the keyword (`CREATE OBJECT : regex EXPORTING …, matcher EXPORTING …`,
+  `DELETE FROM: /dmo/trvl_stat, …`, `APPEND lc_initial_line TO : lt_fc,
+  lt_fc.`). On the corpus 6.
+* `pragma`: ABAP Cleaner moves a pragma that follows a comma to the element
+  in front of it (condition 4). Expected: 0.
+* `colon-comment`: ABAP Cleaner moves comments that stand after the colon
+  onto lines of their own; origami lets them trail the keyword, as
+  ABAP-FIX-003 does. The simulation ignores comments and does not count
+  them.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: 3,345 statements in 715 files (`DATA`, `TYPES`,
+  `CONSTANTS`, `FIELD-SYMBOLS`, `METHODS`, `CLASS-METHODS`, `CLASS-DATA`,
+  `INTERFACES`, `ALIASES`, `EVENTS`), with comments behind the commas and
+  comment lines between the elements. Left by both: `CLEAR:`, `WRITE:`,
+  `PARAMETERS:`, `SELECT-OPTIONS:`, `TABLES:`, structures alone in their
+  chain, chains inside `BEGIN OF … END OF`.
+
+### ABAP-FIX-026: One assignment per statement
+
+ABAP Cleaner rule: `EQUALS_SIGN_CHAIN` ("Resolve equals sign chain into
+several commands"), no option (`EqualsSignChainRule.java`). Minimum
+release: none. The rule needs engine stage E2 (splits).
+
+**Pattern.** A statement is rewritten when all of these hold:
+
+1. Its first token is a `WORD` in name position. It contains no `COLON`, no
+   `COMMA` and no `PRAGMA`.
+2. At depth 0 it holds two or more free `WORD`s `=`, E1 … En (n ≥ 2), so
+   that it reads `D1 = D2 = … = Dn = R.`: the tokens in front of E1, and
+   those between two of them, are each one data object (section "Terms")
+   whose head is a name, D1 … Dn; R, the tokens after En up to the period,
+   is not empty.
+3. No comment is attached to a token of the statement except comments
+   that lead its first token and comments that trail its period.
+
+**After.** The edit names the range from the first token of D1 to the last
+token of R; its anchor is E1. Its sequence writes the assignments from
+right to left:
+
+1. `Dn = R.`: the tokens of Dn, kept, the first with D1's first token's
+   `glued` flag; En, kept; the tokens of R, kept; a new period, glued.
+2. For i from n − 1 down to 2, `Di = Di+1.`: the tokens of Di, kept, the
+   first not glued; Ei, kept; new tokens that copy the tokens of Di+1 (kind,
+   text and `glued` flag), the first not glued; a new period, glued.
+3. `D1 = D2`: new tokens that copy D1, the first not glued; E1, kept; new
+   tokens that copy D2, the first not glued. The statement's period stays
+   behind them.
+
+The tokens of D1 are removed and written anew, so that the comments that
+led the statement's first token lead its first item, `Dn` (section
+"Comments of removed and moved tokens").
+
+```abap
+a = b = c.                                b = c. a = b.
+a = b = c = 1.                            c = 1. b = c. a = b.
+```
+
+**Why the conditions.** Topic `ABAPMOVE_MULTIPLES`: `destination1 =
+destination2 = ... = destination = rhs.` "This statement is the same as:
+`destination = rhs`, `... = destination`, `destination2 = ...`,
+`destination1 = destination2.`"; "Only existing variables can be specified
+for `destination`, `destination1`, `destination2`, but no inline
+declarations." The rewrite writes that sequence, with each destination read
+in the next statement as the source, so every conversion happens as in the
+statement ("Any conversions are performed for each assignment"; R is not
+repeated, as ABAP Cleaner notes, lines 130 to 132). Condition 2 takes
+destinations that are data objects, which contain no call and can be
+written twice. Condition 3 asks for what section "Comments of removed and
+moved tokens" needs; a pragma would have to stay with one of the new
+statements.
+
+**Excluded, and why:**
+
+* Destinations that are no data object (table expressions, calls), inline
+  declarations (a syntax error anyway): condition 2.
+* Chains (`a = b = : 1, 2.`), pragmas: condition 1.
+* Comments inside the statement: condition 3.
+* Calculation assignments (`a += b = c` is no multiple assignment; it has
+  one `=`): condition 2.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: <lf_list>-key = <lf_list>-text = <lf_archtab>-variant.
+after:  <lf_list>-text = <lf_archtab>-variant. <lf_list>-key = <lf_list>-text.
+
+before: " both rights alike
+        update_granted = delete_granted = is_create_granted( ).
+after:  " both rights alike
+        delete_granted = is_create_granted( ). update_granted = delete_granted.
+```
+
+`format` puts each statement on a line of its own.
+
+Not rewritten:
+
+```abap
+lt_tab[ 1 ]-a = lv_b = 1.                 " a table expression: condition 2
+lv_a = lv_b " the second
+  = 1.                                    " a comment inside: condition 3
+```
+
+**Interaction.** After the split, `lv_x = lv_y = lv_y + 1.` gives `lv_y =
+lv_y + 1. lv_x = lv_y.`, whose first statement ABAP-FIX-006 may take in the
+next pass. Rules that change R (ABAP-FIX-020, for example) run before this
+one and leave the statement a multiple assignment.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `comment`, `pragma`: statements condition 1 or 3 leaves. Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: all 6 statements in 5 files, with field symbols,
+  components and a method call as R.
+
 ## Verification
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
@@ -4692,3 +5444,73 @@ Not verified:
 * ABAP-FIX-018 and 019: the signatures and the behaviour of
   `CL_ABAP_UNIT_ASSERT`, which the keyword documentation does not describe;
   this is the reason they are not planned.
+
+### ABAP-FIX-022 to ABAP-FIX-026: ABAP Cleaner side
+
+These rules and the chain forms of ABAP-FIX-004 and 005 are specified, not
+yet implemented; they need engine stage E2 (section "Edits"). With E2,
+`cargo xtask fix-oracle` has to compare abaplint's statement types per
+statement group instead of one to one. What was run on 2026-12-01, for the
+specification:
+
+* ABAP Cleaner 1.29.2, each of the five rules alone with its default
+  options and no release restriction, on the 1,964 `.abap` files of the
+  corpus; `MOVE_TO` and `ADD_TO_ETC` once more on the chains as snippets.
+* The patterns of the five sections, reimplemented on tokens for this
+  experiment (outside the repository, with an approximation of origami's
+  lexer, statements and blocks), over the 1,920 files of
+  `corpus/manifest.toml`, compared with ABAP Cleaner's output per block of
+  changed statements, since a statement can become none or several. The
+  comparison ignores comments; ABAP Cleaner's comment-only changes
+  (`end-of-procedure`) were counted from its output. The counts are
+  simulation numbers; `fix-compare` will count again. For ABAP-FIX-025, 40
+  of the 3,345 statements stand in a block together with a structure chain
+  that origami leaves, and were compared by their own output only.
+* The cases the sections attribute to ABAP Cleaner, as snippets through
+  ABAP Cleaner (each rule alone): `...`, `x = 1..`, `:,.`; a final local
+  class, an empty class, a section with a comment line, a non-final global
+  class; `CLEAR` of variables with and without `VALUE`, of a parameter, of a
+  structure assigned next, at the end of a method; a declaration chain with
+  comments, with a structure, with a pragma after a comma, `CLEAR:`; a
+  multiple assignment with a call as source; `MOVE:` and `ADD:` chains,
+  with a comment behind a comma. The examples before and after went
+  through abaplint 2.120.112, which reads each as the expected statement
+  type (`Move`, `Add`, `Data`, `MethodDef`, `Clear`, `Public`, `Empty` for a
+  lone period) and `:,.` as an unknown statement.
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/syntax/EmptyCommandRule.java`, `EqualsSignChainRule.java`,
+  `rules/declarations/EmptySectionsInClassDefRule.java`,
+  `NeedlessClearRule.java`, `ChainRule.java`,
+  `rulebase/RuleForDeclarations.java`, `rules/commands/MoveToRule.java`,
+  `AddToEtcRule.java`), for the options, their defaults and the conditions.
+* The statements the sections rest on, in the ABAP keyword documentation
+  of the latest release: `ABENABAP_STATEMENTS`, `ABENCHAINED_STATEMENTS`,
+  `ABENCHAINED_STATEMENTS_GUIDL`, `ABAPCLASS_DEFINITION`,
+  `ABAPCLASS_OPTIONS`, `ABAPCLEAR`, `ABAPDATA`, `ABAPCALL_METHOD_PARAMETERS`,
+  `ABAPMOVE_MULTIPLES`.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Statements it changes (1,920) | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| ABAP-FIX-022 | `EMPTY_COMMAND` | 17 / 17 | 148 | 133 | `comment` 15 |
+| ABAP-FIX-023 | `EMPTY_SECTIONS` | 236 / 235 | 353 | 332 | `include-warning` 21 |
+| ABAP-FIX-024 | `NEEDLESS_CLEAR` | 16 / 16 | 14, and 9 comments | 14 | `end-of-procedure` 9 |
+| ABAP-FIX-025 | `DECLARATION_CHAIN` | 716 / 715 | 3,449 | 3,345 | `structure` 97, `complex` 6 (one statement not mapped) |
+| ABAP-FIX-026 | `EQUALS_SIGN_CHAIN` | 5 / 5 | 6 | 6 | none |
+| ABAP-FIX-004, chains | `MOVE_TO` | | 8 | 7 | `chain` 1 |
+| ABAP-FIX-005, chains | `ADD_TO_ETC` | | 7 | 7 | none |
+
+The keys not listed are expected at 0. Every difference is a statement only
+ABAP Cleaner changes; origami changes no statement that ABAP Cleaner
+leaves.
+
+Not verified:
+
+* ABAP-FIX-022: a statement of a lone period is not described in the
+  documentation; the rule rests on such a statement having no token that
+  could act. abaplint does not parse `:,.`.
+* ABAP-FIX-023: the two exclusions for global classes are ABAP Cleaner's
+  (a message of the syntax check and an ADT error it quotes), not the
+  documentation's; whether a global final class may omit both sections in
+  every system is not documented either, and the rule follows ABAP Cleaner.
+* ABAP-FIX-024 assumes, as ABAP-FIX-010, that no enhancement implementation
+  inserted at the start of a procedure sets the variable.
