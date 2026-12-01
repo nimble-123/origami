@@ -420,6 +420,31 @@ impl<'a> Statement<'a> {
         self.range.end - 1
     }
 
+    /// The token ranges from `from` to the period, separated by the
+    /// `COMMA`s outside brackets, each with the comma that ends it (`None`
+    /// for the last, which ends at the period): the elements of a chain
+    /// whose colon stands in front of `from`.
+    pub fn split(&self, from: usize) -> Vec<(Range<usize>, Option<usize>)> {
+        let period = self.period();
+        let mut start = from;
+        let mut out = Vec::new();
+        for k in from..period {
+            if kind(self.step, k) == COMMA && !self.in_bracket(k) {
+                out.push((start..k, Some(k)));
+                start = k + 1;
+            }
+        }
+        out.push((start..period, None));
+        out
+    }
+
+    /// The first `COMMA` of the statement that stands inside a bracket.
+    pub fn comma_in_bracket(&self) -> Option<usize> {
+        self.range
+            .clone()
+            .find(|&k| kind(self.step, k) == COMMA && self.in_bracket(k))
+    }
+
     /// Whether the bracket opened at `i` is nested: a glued `(`, a `(`
     /// before the free word `SELECT`, a `[`, or an embedded expression of a
     /// string template.

@@ -46,6 +46,12 @@ fn begins_and_ends(step: &Step, r: &Range<usize>) -> (i64, i64) {
         })
 }
 
+/// Whether statement `r` holds a `BEGIN OF` or an `END OF` outside brackets
+/// (ABAP-FIX-003, "Structure level").
+pub(super) fn begin_or_end(step: &Step, r: &Range<usize>) -> bool {
+    begins_and_ends(step, r) != (0, 0)
+}
+
 /// The number of `BEGIN OF` minus the number of `END OF` outside brackets
 /// in a declaration; 0 for every other statement.
 pub(super) fn balance(step: &Step, r: &Range<usize>) -> i64 {
@@ -208,13 +214,34 @@ impl<'a> Blocks<'a> {
     /// `s`, at structure level 0, without `BEGIN OF` and `END OF`, with an
     /// element that starts with a `WORD` whose text is `v`'s variable name.
     pub fn local(&self, o: usize, s: usize, v: &str) -> Option<usize> {
+        self.local_elements(o, s, v).first().map(|e| e.start)
+    }
+
+    /// Every chain element that declares `v` as a local variable for
+    /// statement `s` in the procedure opened by `o`, in the order of the
+    /// file (see [`Self::local`]); empty when `v` is no local variable.
+    pub fn local_elements(&self, o: usize, s: usize, v: &str) -> Vec<Range<usize>> {
         let step = self.step;
         let name = variable_name(v);
         (o + 1..s)
             .filter(|&k| self.lead(k).as_deref() == Some("DATA") && self.levels[k] == 0)
             .filter(|&k| begins_and_ends(step, &step.statements[k]) == (0, 0))
             .flat_map(|k| elements(step, &step.statements[k]))
-            .map(|e| e.start)
-            .find(|&f| kind(step, f) == WORD && text(step, f).eq_ignore_ascii_case(name))
+            .filter(|e| {
+                e.start < e.end
+                    && kind(step, e.start) == WORD
+                    && text(step, e.start).eq_ignore_ascii_case(name)
+            })
+            .collect()
+    }
+
+    /// The structure level of statement `s` (ABAP-FIX-003).
+    pub fn level(&self, s: usize) -> i64 {
+        self.levels[s]
+    }
+
+    /// The innermost block statement `s` lies in, as (opener, closer).
+    pub fn innermost(&self, s: usize) -> Option<(usize, usize)> {
+        self.around(s).max_by_key(|&(o, _)| o)
     }
 }
