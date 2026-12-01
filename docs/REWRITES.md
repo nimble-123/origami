@@ -1,7 +1,7 @@
 # origami rewrite rules
 
-`origami fix` rewrites ABAP code with rules that change tokens, not only
-layout, and then formats the result like `origami format`. The decision and
+`origami fix` rewrites ABAP code, and CDS annotations (section "CDS"),
+with rules that change tokens, not only layout, and then formats the result like `origami format`. The decision and
 its limits are recorded in [ADR 0001](adr/0001-rewrite-mode.md). This
 document specifies each rule exactly enough that the rule and its checker
 can be written independently of each other.
@@ -31,16 +31,21 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-F
          "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-020", "ABAP-FIX-021", "ABAP-FIX-022",
          "ABAP-FIX-023", "ABAP-FIX-024", "ABAP-FIX-025", "ABAP-FIX-026",
          "ABAP-FIX-027", "ABAP-FIX-028", "ABAP-FIX-029", "ABAP-FIX-030", "ABAP-FIX-031",
-         "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034"]
+         "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034",
+         "CDS-FIX-001"]
 abap_release = "7.54"
 ```
 
 * `rules` is a list of rule IDs. The first version has no per-rule options.
+  `ABAP-FIX-…` rules run on ABAP files, `CDS-FIX-…` rules on CDS files
+  (section "CDS sources (E4)"); one list holds both, and a rule never runs
+  on a file of the other family.
 * An ID that is not specified in this document is a configuration error
   (E020), and so is a value that is not a list of strings. A rule listed
   twice runs once.
 * The order of the list does not matter: the rules always run in the order
   of their IDs (F.7).
+* `abap_release` does not concern the CDS rules.
 * `abap_release` is the ABAP release the code must compile against, as a
   string in one of two spellings: `"7.54"`, as in ABAP Cleaner's list of
   releases and in SAP's release notes, or `"754"`, as in ABAP Cleaner's
@@ -6341,6 +6346,246 @@ with `VALUE #( ##NO_TEXT` followed by a line break) and a pragma in front
 of a period glued to it. E3 specifies the moved pragma, so that a later
 rule could make such a move without a new engine stage.
 
+## CDS
+
+### CDS sources (E4)
+
+Engine stage **E4** lets `origami fix` rewrite files of the CDS family.
+Today it only formats them (CLI.md, "origami fix": "Files that are not ABAP
+(the CDS family) are only formatted"); with E4, a file that origami reads as
+DDLS, DDLX, DCL or SRVD gets the `CDS-FIX-…` rules listed in `rules`, then
+formatting. BDEF files get none: they have no annotations and no rule
+concerns them. The IDs follow the layout rules of the CDS family in
+STYLE.md (`CDS-UNIT-001`, `CDS-ANNO-001`): `CDS-FIX-001`. CLI.md changes
+with the implementation.
+
+What carries over unchanged from the sections above, with the CDS tokens
+of `crates/origami_cds/src/lexer.rs` in the place of the ABAP ones: a
+token's kind, text and `glued` flag; comments attached to tokens
+(INVARIANTS.md, section 3; `//`, `/* */`, and `--` in DDLS, DDLX and DCL);
+an edit as a range and a sequence of kept and new tokens; F.1, F.2, F.4,
+F.7 to F.10; the fallback of "What happens on a violation" with W005; the
+`--review` position (the first new token of an edit). A file with a
+structural error (E001, E002) is neither rewritten nor formatted (F.9).
+The CDS family has no verbatim regions, so F.5 has nothing to protect.
+`abap_release` plays no part.
+
+What is new, because CDS has no statements in the ABAP sense:
+
+* **Annotation.** An `AT` (`@`) or `AT_LT` (`@<`) token, its **name** and
+  optionally a `COLON` and a **value**. The name is an `IDENT` followed by
+  any number of pairs of a glued `DOT` and a glued `IDENT`; its **path** is
+  the list of these identifiers. A value is:
+  * an **object**: `{`, items separated by `COMMA`, `}`; an item is a name
+    (as above, without `@`), optionally a `COLON` and a value;
+  * an **array**: `[`, values separated by `COMMA`, `]`;
+  * a **scalar**: a `STRING`; an `ENUM_VALUE`; an `IDENT` `true`, `false` or
+    `null` (any letter case); a `NUMBER`, optionally with a glued `-` in
+    front and followed by the glued tokens of an exponent (`E`, `-`,
+    `NUMBER`); or a `#` with a glued `(` and the tokens up to the `)` that
+    closes it (an unchecked expression).
+
+  Anything else, an empty object `{ }` among it, makes the annotation
+  unreadable for the rules, and its scope is left. An annotation is one
+  unit of CDS-UNIT-001.
+* **Scope.** A maximal sequence of annotations with no token between them
+  other than annotations: the annotations in front of one entity, element,
+  parameter or `annotate` block. Comments may stand between them. This is
+  topic `ABENCDS_ANNOTATIONS_SCOPES`'s notion of a source code position for
+  annotations.
+* **Leaves.** The leaves of an annotation are its (introducer, path,
+  value) triples, read in order: an annotation without value or with a
+  scalar or array value is one leaf; an object value adds the item names to
+  the path, recursively, each item one or more leaves. Arrays are leaves as
+  a whole: their elements are not descended into. The value of a leaf is
+  its tokens. The **model** of a sequence of annotations is the
+  concatenation of their leaves.
+* **Edits on annotations.** A range is a **run**: one or more whole,
+  consecutive annotations of one scope, with no comment between or inside
+  them; the range may hold the comments that lead its first token and the
+  comment that trails its last. Its sequence is one or more whole
+  annotations of the same introducer. The tokens of every leaf value are
+  kept tokens, each kept once and in the order of the model; new tokens
+  are only the introducer, `IDENT`s of the paths (copies of identifiers of
+  the run, with their text), `DOT`, `COLON`, `COMMA`, `LBRACE` and
+  `RBRACE`. Comments that led the run's first token lead the output's
+  first token; a comment that trailed its last token trails the output's
+  last token. A run is the unit of correspondence, of fallback (W005) and
+  of F.6, which for CDS reads: every range is a run, and the output of
+  each run is a sequence of whole annotations.
+* **The model check.** The generic checker for CDS verifies, besides F.1,
+  F.2 and F.4, that the model of each run and the model of its output are
+  equal: the same leaves in the same order, with the same introducer, the
+  same path (identifiers compared byte for byte) and the same value tokens.
+  The checker reads the annotations with its own reader, apart from the
+  rule's. A rule may change how annotations are written, never what they
+  say or in which order.
+
+### CDS-FIX-001: Structured annotations from the third level on
+
+ABAP Cleaner rule: `DDL_ANNO_NESTING` ("Rearrange annotations", class
+`DdlAnnotationNestingRule`), for DDL and DCL sources
+(`RuleForDdlAnnotationScopes.java`, line 20). Options
+(`DdlAnnotationNestingRule.java`, lines 92 to 102): `NestingMinDepth`
+("Starting from level 3", the default), `NestingAllowList` and
+`NestingBlockList` (empty), `SortOrder` ("Sort by first and second level,
+keep others as they are"), `EmptyLinesMain` ("For multi-liners or if first
+element differs") and `EmptyLinesList` ("Never"); the rule reuses the
+layout of `DDL_ANNO_LAYOUT` (line 129). It rewrites each scope as a whole
+(lines 120 to 150): nesting by the depth option, then sorting, then
+blank lines. origami takes the nesting of the default, keeps the order of
+the annotations, and leaves blank lines to `format` (CDS-BLANK-001).
+Minimum release: none. The rule needs engine stage E4.
+
+**Pattern.** In a DDLS, DDLX, DCL or SRVD file, a scope S is taken when all
+of these hold:
+
+1. Every annotation of S is readable (section "CDS sources (E4)").
+2. The paths of S's leaves, compared without regard to letter case, are
+   all different, and none is the beginning of another.
+3. For a run R of S (maximal: consecutive annotations of the same
+   introducer, no comment between or inside them), the **canonical
+   writing** W(R) of R's leaves differs from R in its tokens.
+
+W(R), with L the leaves of R in their order:
+
+* L is split into **groups**, in order: a group is a maximal sequence of
+  consecutive leaves whose paths have more than two identifiers and whose
+  first two identifiers are equal (byte for byte); every other leaf is a
+  group of its own.
+* A group of one leaf is written as one annotation: the introducer, the
+  path joined by `.`, and, if the leaf has a value, `:` and the value.
+* A group of several leaves is written as one annotation: the introducer,
+  P, `:`, `{`, the items of the group relative to P, `}`, where P is the
+  longest common beginning of the group's paths (at least two
+  identifiers).
+* The items of leaves M with relative paths: M is split into maximal
+  sequences of consecutive leaves whose first identifiers are equal; a
+  sequence of one leaf is the item `q: value` (q its relative path joined
+  by `.`; `q` alone without value); a sequence of several leaves is the
+  item `Q: { … }`, with Q their longest common beginning and, inside, the
+  items of the rest. Items are separated by `,`.
+
+**After.** One edit per run of item 3: the run is replaced by W(R), value
+tokens kept. `format` then lays the result out (CDS-UNIT-001,
+CDS-ANNO-001).
+
+**Why the conditions.** Topic `ABENCDS_ANNOTATIONS_SYNTAX`: an annotation is
+`@[<]Anno` followed by a value, "Subannotations … specified in curly
+brackets `{ ... }`", array elements in square brackets, or "The main
+annotation `Anno` chained with a subannotation `subAnno` using a period
+(`.`)"; its example shows "the alternatives to specifying a structured
+annotation using a comma-separated list in curly brackets and by using
+structured names" (`@DemoAnno.vAnnot4:{ annot0, annot1:'abc', annot2:123 }`
+and `@DemoAnno.vAnnot5.annot0`, `.annot1:'abc'`, `.annot2:123`). Topics
+`ABENCDS_ANNOTATIONS_SYNTAX_SUBANNO` and `ABENCDS_ANNOTATIONS_SYNTAX_NAME`
+each say of their example: "This example has the same semantics as the
+example using structured names" and "… using comma-separated lists", and
+both allow a subannotation inside the brackets to be chained again with
+`.subAnno`. So `@A.b.c: 1 @A.b.d: 2` and `@A.b: { c: 1, d: 2 }` are the
+same annotations, and so are the forms in between; the model check
+(section "CDS sources (E4)") confirms for each run that the leaves are
+unchanged.
+
+What the documentation does not say, and the rule therefore does not do:
+
+* **Order.** No topic says that the order of annotations in a scope does
+  not matter. The metadata is stored by name (`ABENCDS_ANNOTATIONS_SYNTAX`:
+  the tables `DDHEADANNO`, `DDFIELDANNO`, `DDPARAMETERANNO`), which
+  suggests it, but frameworks evaluate the annotations themselves ("The
+  evaluation of the annotations of CDS source code is currently the
+  responsibility of the framework"). The rule keeps the order of the
+  leaves, so it groups only leaves that stand next to each other, and does
+  not sort as ABAP Cleaner's default does.
+* **Duplicates.** "An annotation name must be unique within a scope", and
+  "A structured annotation name must be unique within the scope of the
+  annotation" (`ABENCDS_ANNOTATIONS_SYNTAX_NAME`); which one wins when a
+  source breaks this is not documented. Condition 2 leaves such scopes,
+  and also scopes where a name stands both alone and with
+  subannotations.
+* **Arrays.** "Arrays are not intended to be nested directly and one
+  element in an array represents an annotation to which the same rules
+  apply as to single annotations" (`ABENCDS_ANNOTATIONS_SYNTAX_ARRAY`);
+  the elements are indexed (`$1$`, `$2$`). The rule never changes an
+  array, its order or its elements: an array value is one leaf.
+* **`@` and `@<`.** `@<` places an annotation after a list element
+  (`ABENCDS_ANNOTATIONS_SYNTAX`; not in view entities and not in metadata
+  extensions). A run never mixes the two.
+* **Comments.** A comment between two annotations ends a run, and a
+  comment inside one leaves its scope: the rule moves no comment.
+* **Letter case.** Whether annotation names are case-insensitive is not
+  stated; the rule groups only identifiers that are equal byte for byte,
+  and keeps every identifier as written.
+* **Values.** Strings with special characters, enumeration symbols `#X`,
+  unchecked expressions `#( … )`, `true`, `false`, `null` and numbers are
+  kept tokens; the rule neither reads nor changes them
+  (`ABENCDS_ANNOTATIONS_SYNTAX_VALUE`).
+
+Element and entity annotations are separate scopes by construction; the
+annotations of a DDLX `annotate` block (`ABENCDS_ANNOTATIONS_SYNTAX`: "the
+annotations are specified with the same syntax as in the DDL source code of
+a CDS entity") are treated alike. The canonical writing depends only on
+the leaves, so a second run writes the same text (F.8). Admission (ADR
+0001): the rewrite is checked from the tokens alone, by the model check,
+without the annotation definitions.
+
+**Excluded, and why:**
+
+* Annotations that stand apart (another annotation or a comment between):
+  the order is kept, item 3.
+* Scopes with an unreadable annotation, an empty object, a comment inside
+  an annotation, or a repeated name: conditions 1 and 2.
+* The inside of arrays: the leaves.
+* BDEF files: no annotations.
+
+**Examples.**
+
+```cds
+before: @ObjectModel.usageType.serviceQuality: #X
+        @ObjectModel.usageType.sizeCategory: #S
+        @ObjectModel.usageType.dataClass: #MIXED
+after:  @ObjectModel.usageType: { serviceQuality: #X, sizeCategory: #S, dataClass: #MIXED }
+
+before: @UI: { lineItem:       [ { position: 20, label: '1st Operand' } ],
+               identification: [ { position: 20, label: '1st Operand' } ] }
+after:  @UI.lineItem: [ { position: 20, label: '1st Operand' } ]
+        @UI.identification: [ { position: 20, label: '1st Operand' } ]
+
+before: @UI: { headerInfo: { typeName: 'Calculation', typeNamePlural: 'Calculations' } }
+after:  @UI.headerInfo: { typeName: 'Calculation', typeNamePlural: 'Calculations' }
+```
+
+Not rewritten:
+
+```cds
+@ObjectModel.usageType.serviceQuality: #X
+@EndUserText.label: 'Travel'                -- stands between: item 3
+@ObjectModel.usageType.sizeCategory: #S
+
+@Consumption.valueHelpDefinition: [ { entity.name: 'I_CurrencyStdVH',
+                                      entity.element: 'Currency' } ]
+                                            -- inside an array: the leaves
+```
+
+**Interaction.** None; it is the only CDS rule.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `sort`: ABAP Cleaner sorts the annotations of a scope by their first two
+  identifiers. On the corpus 258 scopes: in 133 of them the two outputs
+  hold the same annotations in another order, in 125 ABAP Cleaner only
+  reorders.
+* `array-element`: ABAP Cleaner also nests and un-nests inside the
+  elements of arrays (`{ entity: { name: …, element: … } }`). On the
+  corpus 1 scope.
+* `comment`: ABAP Cleaner skips comment lines between annotations and
+  treats the scope as one; origami ends a run there. Expected: 0.
+* `blank-line`: ABAP Cleaner adds blank lines between annotations
+  (`EmptyLinesMain`); layout, which the comparison does not see.
+* Same in both: 45 of the 304 scopes ABAP Cleaner changes (in 94 files);
+  origami changes 179 scopes in 31 files, each of them a scope ABAP
+  Cleaner changes too.
+
 ## Verification
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
@@ -6980,3 +7225,75 @@ Not verified:
 * ABAP-FIX-032: whether the ABAP Workbench or ADT regenerates or reads
   other `*` lines than the generated ones the section names; the test for
   code-like lines is a heuristic, one-sided towards leaving lines.
+
+### CDS-FIX-001: ABAP Cleaner side
+
+CDS-FIX-001 is specified, not yet implemented; it needs engine stage E4
+(section "CDS sources (E4)"). What was run on 2026-12-01, for the
+specification:
+
+* ABAP Cleaner 1.29.2, `DDL_ANNO_NESTING` alone with its default options,
+  on the 226 CDS files of the corpus (all in the repositories and paths of
+  `corpus/manifest.toml`): 132 DDLS, 27 DDLX, 12 DCL, 36 BDEF, 19 SRVD.
+  It changes 94 files (71 DDLS, 21 DDLX, 2 SRVD) and cannot parse 37 (the
+  36 BDEF and one more). The 1,920 files of the other sections are the
+  ABAP files of the same manifest.
+* The pattern of CDS-FIX-001, reimplemented for this experiment (outside
+  the repository: a CDS tokenizer, the annotation reader, the leaves and
+  the canonical writing), over the 190 DDLS, DDLX, DCL and SRVD files,
+  compared scope by scope with ABAP Cleaner's output, without whitespace.
+  ABAP Cleaner changes 304 scopes (162 in DDLS, 140 in DDLX, 2 in SRVD,
+  none in DCL); the simulation changes 179 in 31 files (55, 123 and 1).
+  The counts are simulation numbers; `fix-compare` will count again.
+* abaplint 2.120.112's CDS parser (`CDSParser` of `@abaplint/core`, as
+  installed in `tools/abaplint-oracle`) on the DDLS and DDLX files: it
+  parses all 71 DDLS inputs and ABAP Cleaner's outputs, and the 30 DDLS and
+  DDLX files of the simulation's output, and returns a tree with the nodes
+  `CDSAnnotation`, `CDSAnnotationObject`, `CDSAnnotationArray` and
+  `CDSAnnotationSimple`. It does not parse DCL or SRVD.
+* origami 0.5.0 (`format`) on the 30 simulated outputs: no error, and a
+  second run changes nothing.
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/ddl/annotations/DdlAnnotationNestingRule.java`,
+  `rulehelpers/RuleForDdlAnnotationScopes.java`, `DdlAnnotationScope.java`,
+  `DdlAnnotation.java`, `DdlAnnotationNestingDepth.java`,
+  `DdlAnnotationNestingRange.java`, `DdlAnnotationElement.java`,
+  `DdlAnnotationWriter.java`), for the options and the scopes.
+* The statements the section rests on, in the ABAP keyword documentation
+  of the latest release: `ABENCDS_ANNOTATIONS_SYNTAX`,
+  `ABENCDS_ANNOTATIONS_SYNTAX_SUBANNO`, `ABENCDS_ANNOTATIONS_SYNTAX_NAME`,
+  `ABENCDS_ANNOTATIONS_SYNTAX_ARRAY`, `ABENCDS_ANNOTATIONS_SYNTAX_VALUE`,
+  `ABENCDS_ANNOTATIONS_SCOPES`.
+
+| Rule | ABAP Cleaner rule | Files it changes (226) | Scopes it changes | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| CDS-FIX-001 | `DDL_ANNO_NESTING` | 94 | 304 | 45 | `sort` 258 (133 of them the same annotations in another order), `array-element` 1 |
+
+The keys not listed are expected at 0. Every difference is a scope only
+ABAP Cleaner changes or changes further; origami changes no scope that ABAP
+Cleaner leaves.
+
+What the CI proof can be, since abaplint reads no statement types in CDS:
+`cargo xtask fix-oracle` runs `fix` with CDS-FIX-001 on every DDLS and DDLX
+file, has abaplint's `CDSParser` parse input and output (a failure on the
+output fails the job), and flattens abaplint's annotation tree of both into
+the ordered list of (introducer, path, value) leaves of "CDS sources (E4)",
+compared without whitespace and without regard to the letter case of
+keywords. This is a second implementation of the model check, independent
+of origami's reader. For DCL and SRVD, which abaplint does not parse, the
+run-time model check is the only proof. `fix-compare` needs ABAP Cleaner's
+`DDL_ANNO_NESTING` with `SortOrder` "Keep as is (as far as nestings
+allows)" as a second profile: with it, the `sort` key should fall to 0,
+and the remaining differences are those listed above. The 1.29.2 binaries
+handle DDL through the same Java API (`Job.createForSingleCodeDocument`),
+which detects the language from the code.
+
+Not verified:
+
+* That the order of annotations within a scope never matters to a
+  framework; the rule does not depend on it, but the `sort` difference
+  does.
+* Whether annotation names are case-insensitive; the rule does not depend
+  on it.
+* ABAP Cleaner's output with `SortOrder` "Keep as is" on the corpus; the
+  expectation above follows from the option's description.

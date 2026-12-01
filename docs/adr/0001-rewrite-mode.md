@@ -109,13 +109,14 @@ compiler.
 ## Classification
 
 The 53 ABAP Cleaner rules of issues #131 to #137, classified on 2026-11-30
-and revised on 2026-12-01, when the specification of `ASSERT_EQUALS_BOOLEAN`
-and `ASSERT_EQUALS_SUBRC` showed that they are not provable from the tokens.
+and revised on 2026-12-01, when the specifications of `ASSERT_EQUALS_BOOLEAN`
+and `ASSERT_EQUALS_SUBRC`, and of `ABAP_DOC_LANG`, `ABAP_DOC_PARAMETERS` and
+`PRAGMA_POSITION`, showed that they are not provable from the tokens.
 "Planned" often means a restricted form (for example `CREATE_OBJECT` without
 `EXCEPTIONS` and without a dynamic type); `docs/REWRITES.md` will state the
 limits per rule.
 
-### Planned (36)
+### Planned (33)
 
 | Issue | Rules |
 | --- | --- |
@@ -123,7 +124,7 @@ limits per rule.
 | #132 | `CHECK_IN_LOOP`, `CHECK_OUTSIDE_LOOP`, `EXIT_OUTSIDE_LOOP`, `IF_BLOCK_AT_LOOP_END`, `IF_BLOCK_AT_METHOD_END` |
 | #133 | `CHAIN_OF_ONE`, `DECLARATION_CHAIN`, `ESCAPE_CHAR_FOR_PARAMS`, `EMPTY_SECTIONS`, `IMPLICIT_TYPE`, `NEEDLESS_CLEAR`, `CLASS_DEFINITION` |
 | #134 | `EMPTY_COMMAND`, `NEEDLESS_PARENTHESES`, `EXPORTING_KEYWORD`, `RECEIVING_KEYWORD` |
-| #135 | `COMMENT_TYPE`, `END_OF_COMMENT`, `PSEUDO_COMMENT`, `ABAP_DOC_LANG`, `ABAP_DOC_PARAMETERS`, `PRAGMA_POSITION` |
+| #135 | `COMMENT_TYPE`, `END_OF_COMMENT`, `PSEUDO_COMMENT` |
 | #136 | `ASSERT_PARAMETER_ORDER` |
 | #137 | `DDL_ANNO_NESTING` |
 
@@ -131,7 +132,7 @@ limits per rule.
 (`FINAL`, `FOR TESTING`, `RISK LEVEL`, `DURATION`, …), which ABAP Cleaner
 1.29.2 changes on the corpus; its line breaks are a matter for `format`.
 
-### Not planned: not provable from the tokens (11)
+### Not planned: not provable from the tokens (14)
 
 | Rule | Reason |
 | --- | --- |
@@ -143,6 +144,9 @@ limits per rule.
 | `CONDENSE`, `TRANSLATE` | the statements accept flat structures, the functions do not; the type is not visible in the tokens |
 | `UNUSED_PARAMETERS` | a diagnostic without a change, declined above |
 | `ASSERT_EQUALS_BOOLEAN`, `ASSERT_EQUALS_SUBRC` | replace the call of one method of `CL_ABAP_UNIT_ASSERT` by another; that they behave alike rests on that class, not on the tokens (`docs/REWRITES.md`, ABAP-FIX-018 and 019) |
+| `ABAP_DOC_LANG` | whether `lang="en"` names the original language is not in the file; removing it loses documented information or hides a syntax check warning (`docs/REWRITES.md`, ABAP-FIX-035) |
+| `ABAP_DOC_PARAMETERS` | adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings (`docs/REWRITES.md`, ABAP-FIX-036) |
+| `PRAGMA_POSITION` | its default moves only wrongly placed pragmas, which have no effect, so the move gives them one (`docs/REWRITES.md`, ABAP-FIX-037) |
 
 ### Not planned: scope, not proof (6)
 
