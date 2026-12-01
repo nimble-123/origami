@@ -234,5 +234,14 @@ CLASS lcl_flow IMPLEMENTATION.
       h = 8.
       i = 9.
     ENDIF.
-  ENDMETHOD.
-ENDCLASS.
+  ENDMETHOD. "finish
+ENDCLASS. "lcl_flow
+
+* ABAP-FIX-032: text that the formatter indents
+* and a second line of it
+DATA gv_note TYPE string.
+* kept: code
+* gv_note = 'x'.
+DATA: gv_p TYPE i, "#EC NEEDED
+      gv_q TYPE i.
+gv_note = 'abc'. "#EC NOTEXT texts

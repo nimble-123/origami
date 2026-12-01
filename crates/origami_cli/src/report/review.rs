@@ -117,6 +117,12 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "ABAP-FIX-031",
         "long IF block at the end of a procedure replaced by IF ... RETURN",
     ),
+    ("ABAP-FIX-032", "comment lines of text changed from * to \""),
+    (
+        "ABAP-FIX-033",
+        "end-of comment that repeats its opener removed",
+    ),
+    ("ABAP-FIX-034", "pseudo comment replaced by a pragma"),
 ];
 
 /// The note of one rewrite.

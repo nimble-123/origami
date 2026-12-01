@@ -17,7 +17,7 @@ use origami_core::{
 };
 use std::path::{Path, PathBuf};
 
-const IDS: [&str; 29] = [
+const IDS: [&str; 32] = [
     "ABAP-FIX-001",
     "ABAP-FIX-002",
     "ABAP-FIX-003",
@@ -47,6 +47,9 @@ const IDS: [&str; 29] = [
     "ABAP-FIX-029",
     "ABAP-FIX-030",
     "ABAP-FIX-031",
+    "ABAP-FIX-032",
+    "ABAP-FIX-033",
+    "ABAP-FIX-034",
 ];
 
 fn rule(id: &str) -> FixRule {
