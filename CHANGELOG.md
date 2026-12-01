@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.6.0](https://github.com/nimble-123/origami/compare/v0.5.0...v0.6.0) (2026-12-01)
+
+
+### Features
+
+* **abap:** add the rewrite rules ABAP-FIX-004, 005, 007, 008 and 009 ([#161](https://github.com/nimble-123/origami/issues/161)) ([f5e957c](https://github.com/nimble-123/origami/commit/f5e957ccd841143f802b6ebbc840c0b66bc313f9))
+* **abap:** add the rewrite rules ABAP-FIX-006 and 010 to 015 ([#172](https://github.com/nimble-123/origami/issues/172)) ([188492b](https://github.com/nimble-123/origami/commit/188492b2881d5f9fabd7ed7c6e737dcc6114bd36))
+* **abap:** add the rewrite rules ABAP-FIX-016, 017, 020 and 021 ([#176](https://github.com/nimble-123/origami/issues/176)) ([806223e](https://github.com/nimble-123/origami/commit/806223e772ac27142fcf76a0fe68570e8724f093))
+* **abap:** add the rewrite rules ABAP-FIX-022 to 026 and unchain ABAP-FIX-004 and 005 ([#187](https://github.com/nimble-123/origami/issues/187)) ([682ba68](https://github.com/nimble-123/origami/commit/682ba685d6a531ba26fa907fadb9b6eda0f8c461))
+* **abap:** add the rewrite rules ABAP-FIX-027 to 031 ([#190](https://github.com/nimble-123/origami/issues/190)) ([bf46444](https://github.com/nimble-123/origami/commit/bf4644410bc1b5a53166c89ed72b36c185d41166))
+* **abap:** add the rewrite rules ABAP-FIX-032 to 034 ([#196](https://github.com/nimble-123/origami/issues/196)) ([da56173](https://github.com/nimble-123/origami/commit/da561737f8194f42991b6f30f440d0f948c8386c))
+* **cds:** add the rewrite rule CDS-FIX-001 ([#201](https://github.com/nimble-123/origami/issues/201)) ([c1f16cb](https://github.com/nimble-123/origami/commit/c1f16cb943e70fceef7c5dd8352804dc3848c3d2))
+* **cli:** add origami fix, an opt-in command that rewrites code with verified rules (experimental) ([#150](https://github.com/nimble-123/origami/issues/150)) ([70ca397](https://github.com/nimble-123/origami/commit/70ca397f926546484886e64db15d7778f75d5cff))
+* **core:** let origami fix rewrite CDS sources ([#192](https://github.com/nimble-123/origami/issues/192)) ([027ec85](https://github.com/nimble-123/origami/commit/027ec85e59453bbfad249f06f4c1d626aed234a7))
+* **core:** let rewrite edits add statements and re-close a block ([#183](https://github.com/nimble-123/origami/issues/183)) ([b34ef62](https://github.com/nimble-123/origami/commit/b34ef6237facebbcf2eaf687543fad6cc6f4d8c4))
+* **core:** let rewrite edits change and remove comments and create a pragma ([#189](https://github.com/nimble-123/origami/issues/189)) ([8ff848b](https://github.com/nimble-123/origami/commit/8ff848b37b5786580385a0d56d4e3cf2a5223db4))
+* **core:** let rewrite edits remove and split statements ([#178](https://github.com/nimble-123/origami/issues/178)) ([78cbc42](https://github.com/nimble-123/origami/commit/78cbc4229609278dc9eac391a641e30d18f4095b))
+* **core:** let rewrite rules replace token sequences, and add the abap_release setting ([#159](https://github.com/nimble-123/origami/issues/159)) ([8d04294](https://github.com/nimble-123/origami/commit/8d04294c9fa5532937e08d4ba02245747bbe34be))
+
+
+### Fixes
+
+* **abap:** leave chains of one in multi-statement structures as ABAP Cleaner does (ABAP-FIX-003) ([#156](https://github.com/nimble-123/origami/issues/156)) ([9fb1667](https://github.com/nimble-123/origami/commit/9fb1667ec095740b3c28dd7f3869eaa54d6df153))
+* **abap:** make origami fix idempotent on the cases stress seed 575 found ([#200](https://github.com/nimble-123/origami/issues/200)) ([ccf2f8e](https://github.com/nimble-123/origami/commit/ccf2f8e7aca114e2c81ff790003e270161e0617b))
+* **core:** check the structure level in the ABAP-FIX-003 check ([#155](https://github.com/nimble-123/origami/issues/155)) ([0b6fcad](https://github.com/nimble-123/origami/commit/0b6fcadcb1d94d07d333cf0eed3657f27a6bee4f))
+* **core:** keep blank lines in front of comments when a rewrite starts at their token ([#164](https://github.com/nimble-123/origami/issues/164)) ([782c8d2](https://github.com/nimble-123/origami/commit/782c8d2f26f6a87c50e0634fdf2cb4c4d3cba005))
+* **core:** leave elements with STRUCTURE to ABAP-FIX-015 and settle the open readings ([#171](https://github.com/nimble-123/origami/issues/171)) ([bf41e3b](https://github.com/nimble-123/origami/commit/bf41e3b1c511ce56856b661be13ada79d405fcca))
+* **core:** let the ABAP-FIX-020 check enforce two settled readings ([#177](https://github.com/nimble-123/origami/issues/177)) ([181ce64](https://github.com/nimble-123/origami/commit/181ce6440782317239a420b21e8ec756a1b7a366))
+* **core:** make format and fix idempotent on the cases a sweep of stress seeds found ([#204](https://github.com/nimble-123/origami/issues/204)) ([d303e72](https://github.com/nimble-123/origami/commit/d303e72b1ec3be5eeb9bcbabd52b1c73d622593b))
+* **core:** read CDS annotations strictly and let two runs meet at a comment ([#197](https://github.com/nimble-123/origami/issues/197)) ([c8f0c0c](https://github.com/nimble-123/origami/commit/c8f0c0c3de6ce43abe5486ba0be7b6936a327aab))
+
+
+### Formatting output
+
+* **abap:** keep keywords in upper case in MODIFY ENTITIES OPERATIONS and MODIFY AUGMENTING ENTITIES (ABAP-CASE-001) ([#169](https://github.com/nimble-123/origami/issues/169)) ([5b354b7](https://github.com/nimble-123/origami/commit/5b354b7f2183f099aed2445068567a8fa6b5cfb5))
+* **abap:** keep keywords in upper case that a statement's grammar did not know (ABAP-CASE-001) ([#168](https://github.com/nimble-123/origami/issues/168)) ([04262ee](https://github.com/nimble-123/origami/commit/04262ee55d982fd1f46e647b64af84586a847a0c))
+
 ## [0.5.0](https://github.com/nimble-123/origami/compare/v0.4.4...v0.5.0) (2026-11-26)
 
 

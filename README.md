@@ -193,7 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: nimble-123/origami@v0.5.0
+      - uses: nimble-123/origami@v0.6.0
         with:
           args: --check --changed origin/${{ github.base_ref }}
           sarif: "true"
@@ -203,7 +203,7 @@ jobs:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/nimble-123/origami
-    rev: v0.5.0
+    rev: v0.6.0
     hooks:
       - id: origami        # check only
       # - id: origami-fix  # format files in place (origami --write); not `origami fix`
