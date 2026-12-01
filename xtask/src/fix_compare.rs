@@ -26,7 +26,7 @@
 
 use crate::bench_matrix::compile_abap_cleaner_bench;
 use crate::corpus::{files, manifest};
-use crate::fix_classify::{classify, split_into};
+use crate::fix_classify::{Ctx, File, classify, split_into};
 use crate::{parallel, root};
 use origami_abap::structure::keyword_position;
 use origami_core::{LanguageHint, Options, fix, format};
@@ -94,6 +94,25 @@ const RULES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "ABAP-FIX-006",
+        "CALCULATION_ASSIGNMENT",
+        &[
+            "additive-rest",
+            "single-operand",
+            "bracket-operand",
+            "operand-at-end",
+            "reserved-name",
+            "higher-priority",
+            "macro-body",
+            "hash-constructor",
+            "sign-first",
+            "comment",
+            "pragma",
+            "offset-target",
+            "realign",
+        ],
+    ),
+    (
         "ABAP-FIX-007",
         "NEEDLESS_PARENTHESES",
         &[
@@ -115,6 +134,69 @@ const RULES: &[(&str, &str, &[&str])] = &[
         "ESCAPE_CHAR_FOR_PARAMS",
         &["add-escape", "plain-name", "comment", "realign"],
     ),
+    (
+        "ABAP-FIX-010",
+        "CREATE_OBJECT",
+        &[
+            "not-local",
+            "loop-or-try",
+            "used-before",
+            "dynamic-assign",
+            "chain",
+            "pragma",
+            "comment",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-011",
+        "RAISE_TYPE",
+        &["comment", "chain", "macro-body"],
+    ),
+    (
+        "ABAP-FIX-012",
+        "CALL_METHOD",
+        &[
+            "exporting",
+            "parameter-table",
+            "keyword-name",
+            "comment",
+            "chain",
+            "macro-body",
+            "comment-before-period",
+        ],
+    ),
+    (
+        "ABAP-FIX-013",
+        "RECEIVING_KEYWORD",
+        &[
+            "not-local",
+            "in-try",
+            "field-symbol",
+            "receiver",
+            "receiver-in-args",
+            "comment",
+            "pragma",
+            "macro-body",
+            "comment-moved",
+        ],
+    ),
+    (
+        "ABAP-FIX-014",
+        "DESCRIBE_TABLE",
+        &[
+            "sy-fields",
+            "lines-shadow",
+            "include",
+            "pragma",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-015",
+        "IMPLICIT_TYPE",
+        &["leading-zero", "comment", "pragma", "realign", "macro-body"],
+    ),
 ];
 
 /// The comparison operators among the reserved words.
@@ -125,7 +207,7 @@ const COMPARISON: &[&str] = &[
 pub(crate) const UNEXPLAINED: &str = "unexplained";
 
 /// The reserved words of docs/REWRITES.md ("Terms").
-const RESERVED: &[&str] = &[
+pub(crate) const RESERVED: &[&str] = &[
     "=",
     "<>",
     "<",
@@ -223,7 +305,7 @@ fn symbol(op: &str) -> Option<&'static str> {
 }
 
 /// The normalization of `Compare.norm`: no whitespace, upper case.
-fn norm(s: &str) -> String {
+pub(crate) fn norm(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\x0B' | '\x0C' | '\r'))
         .flat_map(char::to_uppercase)
@@ -490,6 +572,19 @@ fn macro_body(s: &[Stmt], k: usize) -> bool {
         && t[t.len() - 2].0 == "END-OF-DEFINITION"
 }
 
+/// How often the word `w` stands in `words`.
+fn words(words: &[&str], w: &str) -> usize {
+    words.iter().filter(|x| **x == w).count()
+}
+
+/// How often the word `second` follows the word `first` in `words`.
+fn pairs(words: &[&str], first: &str, second: &str) -> usize {
+    words
+        .windows(2)
+        .filter(|p| p[0] == first && p[1] == second)
+        .count()
+}
+
 /// A statement that differs in a macro body: only the body differs, and
 /// only by the change of rule `id`, which ABAP Cleaner made and origami, by
 /// F.5, did not.
@@ -517,6 +612,33 @@ fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
                 && origami_fix::rule(id)
                     .and_then(|r| origami_fix::rewrite(x, &[r], crate::fix_oracle::RELEASE).text)
                     .is_some_and(|t| norm(&t) == norm(y))
+        }
+        // the change of the rule, in the words of the body: what the rule
+        // removes is less, what it writes is more
+        "ABAP-FIX-006" => {
+            let calc = |w: &[&str]| {
+                w.iter()
+                    .filter(|t| matches!(**t, "+=" | "-=" | "*=" | "/="))
+                    .count()
+            };
+            calc(&b) > calc(&a)
+        }
+        "ABAP-FIX-010" => {
+            pairs(&a, "CREATE", "OBJECT") > pairs(&b, "CREATE", "OBJECT")
+                && words(&b, "NEW") > words(&a, "NEW")
+        }
+        "ABAP-FIX-011" => {
+            let typed = |w: &[&str]| pairs(w, "EXCEPTION", "TYPE") + pairs(w, "SHORTDUMP", "TYPE");
+            typed(&a) > typed(&b) && words(&b, "NEW") > words(&a, "NEW")
+        }
+        "ABAP-FIX-012" => pairs(&a, "CALL", "METHOD") > pairs(&b, "CALL", "METHOD"),
+        "ABAP-FIX-013" => words(&a, "RECEIVING") > words(&b, "RECEIVING"),
+        "ABAP-FIX-014" => {
+            pairs(&a, "DESCRIBE", "TABLE") > pairs(&b, "DESCRIBE", "TABLE") && y.contains("LINES(")
+        }
+        "ABAP-FIX-015" => {
+            let written = |w: &[&str]| words(w, "TYPE") + words(w, "LENGTH");
+            written(&b) > written(&a)
         }
         _ => {
             x.matches(':').count() > y.matches(':').count()
@@ -719,11 +841,24 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         return r;
     }
     let macro_structure = after_macro_structure(&si);
-    let mut at = 0;
+    let Some(ctx) = Ctx::new(&input_text, &si) else {
+        r.diffs
+            .push(diff(UNEXPLAINED, 0, "(file)", "(no block structure)", ""));
+        return r;
+    };
+    // ABAP Cleaner's statements of each input statement, as one
+    let cs: Vec<Stmt> = {
+        let mut at = 0;
+        sizes
+            .iter()
+            .map(|&n| {
+                at += n;
+                Stmt::merge(&sc[at - n..at])
+            })
+            .collect()
+    };
     for (k, (i, o)) in si.iter().zip(&so).enumerate() {
-        let group = &sc[at..at + sizes[k]];
-        at += sizes[k];
-        let c = &Stmt::merge(group);
+        let c = &cs[k];
         if norm(&o.text) == norm(&c.text) {
             continue;
         }
@@ -734,7 +869,16 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
             "ABAP-FIX-001" => classify_001(o, c),
             "ABAP-FIX-002" => classify_002(o, c),
             "ABAP-FIX-003" => classify_003(i, o, c, macro_structure[k]),
-            _ => classify(id, i, o, c, sizes[k]),
+            _ => {
+                let file = File {
+                    stmts: &si,
+                    k,
+                    ctx: &ctx,
+                    origami: &so,
+                    cleaner: &cs,
+                };
+                classify(id, i, o, c, sizes[k], &file)
+            }
         };
         r.diffs.push(diff(key, i.line, &i.text, &o.text, &c.text));
     }
@@ -917,6 +1061,31 @@ mod tests {
             body("ABAP-FIX-004", "MOVE &1 TO &2.", "MOVE &1 TO &2."),
             UNEXPLAINED
         );
+        for (rule, before, after) in [
+            ("ABAP-FIX-006", "&1 = &1 + 1.", "&1 += 1."),
+            ("ABAP-FIX-010", "CREATE OBJECT &1.", "&1 = NEW #( )."),
+            (
+                "ABAP-FIX-011",
+                "RAISE EXCEPTION TYPE &1.",
+                "RAISE EXCEPTION NEW &1( ).",
+            ),
+            ("ABAP-FIX-012", "CALL METHOD &1->m.", "&1->m( )."),
+            (
+                "ABAP-FIX-013",
+                "&1->m( RECEIVING r = &2 ).",
+                "&2 = &1->m( ).",
+            ),
+            (
+                "ABAP-FIX-014",
+                "DESCRIBE TABLE &1 LINES &2.",
+                "&2 = lines( &1 ).",
+            ),
+            ("ABAP-FIX-015", "DATA &1.", "DATA &1 TYPE c LENGTH 1."),
+        ] {
+            assert_eq!(body(rule, before, after), "macro-body", "{rule}");
+            // the same text on both sides is no change of the rule
+            assert_eq!(body(rule, before, before), UNEXPLAINED, "{rule}");
+        }
     }
 
     #[test]

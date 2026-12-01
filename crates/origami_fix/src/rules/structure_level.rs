@@ -50,6 +50,11 @@ impl<'a> StructureLevels<'a> {
         }
     }
 
+    /// The structure level of statement `k`.
+    pub fn level(&self, k: usize) -> i32 {
+        self.levels[k]
+    }
+
     /// Condition 6 of ABAP-FIX-003 for statement `k`: its level is 0, and it
     /// is neither `TYPES: BEGIN OF` in front of an `INCLUDE` nor `TYPES:
     /// END OF` behind one.
@@ -83,21 +88,23 @@ impl<'a> StructureLevels<'a> {
     }
 }
 
-/// The first token that is not a pragma, in upper case, when it is a `WORD`
-/// in keyword position.
-pub(super) fn lead(step: &Step, stmt: &Range<usize>) -> Option<String> {
+/// The first token that is not a pragma, when it is a `WORD` in keyword
+/// position: the lead word of the statement.
+pub(super) fn lead_at(step: &Step, stmt: &Range<usize>) -> Option<usize> {
     let first = stmt.clone().find(|&i| step.tokens()[i].kind != PRAGMA)?;
     (step.tokens()[first].kind == WORD
         && keyword_position(&step.text, step.tokens(), first, stmt.end - 1))
-    .then(|| {
-        step.token_text(TokenIndex(first as u32))
-            .to_ascii_uppercase()
-    })
+    .then_some(first)
+}
+
+/// The lead word of the statement, in upper case.
+pub(super) fn lead(step: &Step, stmt: &Range<usize>) -> Option<String> {
+    lead_at(step, stmt).map(|i| step.token_text(TokenIndex(i as u32)).to_ascii_uppercase())
 }
 
 /// Whether token `i` is the `WORD` `first` and the next token that is not a
 /// pragma is the `WORD` `OF`.
-fn is_pair(step: &Step, i: usize, first: &str) -> bool {
+pub(super) fn is_pair(step: &Step, i: usize, first: &str) -> bool {
     let tokens = step.tokens();
     let text = |i: usize| step.token_text(TokenIndex(i as u32));
     tokens[i].kind == WORD

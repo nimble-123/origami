@@ -108,9 +108,16 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-003 | `DATA: a TYPE i.` becomes `DATA a TYPE i.` (a chain of one element) |
 | ABAP-FIX-004 | `MOVE a TO b.` becomes `b = a.` |
 | ABAP-FIX-005 | `ADD 1 TO x.` becomes `x += 1.` with `abap_release` 7.54 or later, `x = x + 1.` below it (also `SUBTRACT`, `MULTIPLY`, `DIVIDE`) |
+| ABAP-FIX-006 | `a = a + b.` becomes `a += b.` with `abap_release` 7.54 or later (also `-`, `*`, `/`, where the result is the same) |
 | ABAP-FIX-007 | `IF ( a = b ).` becomes `IF a = b.` (brackets around the whole condition) |
 | ABAP-FIX-008 | `m( EXPORTING a = 1 ).` becomes `m( a = 1 ).` |
 | ABAP-FIX-009 | `METHODS m IMPORTING !iv_a TYPE i.` becomes `METHODS m IMPORTING iv_a TYPE i.` (names with an underscore) |
+| ABAP-FIX-010 | `CREATE OBJECT lo.` becomes `lo = NEW #( ).` with `abap_release` 7.40 or later, for a local variable that nothing else reads |
+| ABAP-FIX-011 | `RAISE EXCEPTION TYPE zcx.` becomes `RAISE EXCEPTION NEW zcx( ).` with `abap_release` 7.52 or later |
+| ABAP-FIX-012 | `CALL METHOD lo->m EXPORTING a = 1.` becomes `lo->m( EXPORTING a = 1 ).` |
+| ABAP-FIX-013 | `lo->m( RECEIVING r = lv_x ).` becomes `lv_x = lo->m( ).` (a local variable or an inline declaration, outside `TRY`) |
+| ABAP-FIX-014 | `DESCRIBE TABLE lt LINES n.` becomes `n = lines( lt ).` |
+| ABAP-FIX-015 | `DATA lv_text(30).` becomes `DATA lv_text TYPE c LENGTH 30.` (implicit type, length and decimals written out) |
 
 ```toml
 # origami.toml

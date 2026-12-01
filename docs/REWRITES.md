@@ -4267,21 +4267,36 @@ with all rules together. It fails on W005, X001 or X002, and when a second
 run over the output still rewrites or changes anything (F.8). Every file
 with a rewrite then goes to abaplint 2.120.121 (`tools/abaplint-oracle`)
 before and after: each statement abaplint parses in the input must have the
-same statement type in the output, comment lines left out; the one change
-allowed is ABAP-FIX-005's, `Add`, `Subtract`, `Multiply` or `Divide` to
-`Move`, which is how abaplint reads `x += 1` and `x = x + 1`. `cargo xtask
+same statement type in the output, comment lines left out. The changes
+allowed are those the "After" of a rule makes, each only in the run of its
+rule and in the run with all rules, because abaplint reads an assignment as
+`Move`: ABAP-FIX-005's `Add`, `Subtract`, `Multiply` or `Divide`,
+ABAP-FIX-010's `CreateObject`, ABAP-FIX-013's `Call` with `RECEIVING` and
+ABAP-FIX-014's `Describe`. ABAP-FIX-006, 011, 012 and 015 keep the type
+(`Move`, `Raise`, `Call`, `Data` or `Constant` or `Type`). `cargo xtask
 stress` also runs `fix` with all rules on each mutated ABAP input: no X001
 or X002, and a second run is stable.
 
 On the 1,920 ABAP files: 863 rewrites by ABAP-FIX-001, 208 by ABAP-FIX-002,
-2,960 by ABAP-FIX-003, 77 by ABAP-FIX-004, 147 by ABAP-FIX-005, 24 edits (12
-pairs of brackets) by ABAP-FIX-007, 75 by ABAP-FIX-008 and 4,528 by
-ABAP-FIX-009 (8,882 with all eight together, `abap_release` 7.58); abaplint
-compared 877 files with 2,232 rewritten outputs and skipped one, a Web
-Dynpro view it does not read. No problem; the 147 statements of ABAP-FIX-005
-are the allowed change (133 `Add`, 14 `Subtract` read as `Move`). The stress
-test (20,000 inputs, seed 1) rewrote 4,935 mutated inputs without a failure
-or W005.
+2,960 by ABAP-FIX-003, 77 by ABAP-FIX-004, 147 by ABAP-FIX-005, 570 by
+ABAP-FIX-006, 24 edits (12 pairs of brackets) by ABAP-FIX-007, 75 by
+ABAP-FIX-008, 4,528 by ABAP-FIX-009, 796 by ABAP-FIX-010, 687 by
+ABAP-FIX-011, 291 by ABAP-FIX-012, 18 by ABAP-FIX-013, 25 by ABAP-FIX-014
+and 276 edits (in 172 statements) by ABAP-FIX-015 (11,682 with all fifteen
+together, `abap_release` 7.58); abaplint compared 1,049 files with 3,107
+rewritten outputs and skipped one, a Web Dynpro view it does not read. No
+problem. The allowed changes of statement type are, in the runs of the rule:
+133 `Add` and 14 `Subtract` read as `Move` (ABAP-FIX-005), 796
+`CreateObject` (ABAP-FIX-010), 18 `Call` (ABAP-FIX-013) and 25 `Describe`
+(ABAP-FIX-014); in the run with all rules the same, with 36 `Call` instead
+of 18, because ABAP-FIX-012 first makes a call of `CALL METHOD … RECEIVING`.
+The stress test (20,000 inputs, seed 1) rewrote 5,949 mutated inputs without
+a failure or W005. Run time on this machine (release build): `fix-oracle`
+13.5 s with the fifteen rules and 13.7 s with the eight before them (9
+seconds of it abaplint); `origami fix --check` over the corpus 0.78 s with
+the fifteen rules and 0.53 s with the eight (2.1 s and 1.7 s with one
+thread); the slowest file, `zcl_demo_abap_dynamic_prog.clas.abap` (291 kB),
+takes 0.10 s.
 
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
@@ -4302,9 +4317,16 @@ input and both outputs).
 | ABAP-FIX-003 | 672 | 672 | 1,881 | 13 | `colon-comment` 12, `macro-body` 1 | 0 |
 | ABAP-FIX-004 | 17 | 16 | 1,883 | 8 | `chain` 8 | 0 |
 | ABAP-FIX-005 | 24 | 23 | 1,890 | 7 | `chain` 7 | 0 |
+| ABAP-FIX-006 | 158 | 157 | 1,876 | 25 | `additive-rest` 11, `single-operand` 8, `operand-at-end` 2, `bracket-operand` 1, `reserved-name` 1, `higher-priority` 1, `macro-body` 1 | 0 |
 | ABAP-FIX-007 | 6 | 6 | 1,891 | 0 | none | 0 |
 | ABAP-FIX-008 | 25 | 25 | 1,891 | 0 | none | 0 |
 | ABAP-FIX-009 | 656 | 438 | 1,651 | 620 | `add-escape` 571, `plain-name` 49 | 0 |
+| ABAP-FIX-010 | 512 | 226 | 1,473 | 1,051 | `not-local` 844, `loop-or-try` 104, `used-before` 98, `chain` 2, `macro-body` 2, `dynamic-assign` 1 | 0 |
+| ABAP-FIX-011 | 135 | 135 | 1,883 | 9 | `macro-body` 9 | 0 |
+| ABAP-FIX-012 | 73 | 70 | 1,840 | 135 | `exporting` 123, `macro-body` 9, `comment-before-period` 3 | 0 |
+| ABAP-FIX-013 | 20 | 10 | 1,874 | 41 | `not-local` 18, `in-try` 14, `field-symbol` 4, `comment` 3, `macro-body` 1, `comment-moved` 1 | 0 |
+| ABAP-FIX-014 | 9 | 9 | 1,891 | 0 | none | 0 |
+| ABAP-FIX-015 | 97 | 97 | 1,891 | 0 | none | 0 |
 
 The other keys count 0; `not-case` and `realign` are letter case and
 layout, which the comparison does not see. A key is assigned only when its
@@ -4315,7 +4337,7 @@ ABAP Cleaner moved, `structure-statement` when ABAP Cleaner kept a colon
 that origami removed and a macro body in front of the statement holds a
 `BEGIN OF` or `END OF` outside comments (none on the corpus).
 
-For ABAP-FIX-004 to 009 the comparison reads ABAP Cleaner's split of a chain
+For ABAP-FIX-004 to 015 the comparison reads ABAP Cleaner's split of a chain
 as the statements of that chain (`chain`: origami left a chain of two or
 more elements, ABAP Cleaner made one statement per element), and each key
 tests its own condition on the statement as written and on both outputs
@@ -4331,6 +4353,20 @@ Cleaner wrote a `!` before a name that origami left as written. On the
 Cleaner rewrites, and no other: the 15 statements of the 1,964 files include
 three in `open-abap/test/shma/zcl_shma_area.clas.abap`, which the manifest
 (`src/**` for that repository) does not take.
+
+The `macro-body` counts of ABAP-FIX-011 and 012 are statements, that is
+macro bodies (9 each); the 19 and 12 of the "ABAP Cleaner side" tables below
+count the changes of ABAP Cleaner in them. ABAP-FIX-010's `used-before` is 98, not 94, and origami rewrites 796
+of the statements, not 800: a variable that is named `ref` is "used" by the
+word `REF` of `TYPE REF TO`, in its own declaration or in another `DATA`, as
+condition 8 reads every `WORD`; the other uses are real. The keys
+`comment-before-period` (ABAP-FIX-012) and `comment-moved` (ABAP-FIX-013)
+test, on the statement that differs, that the two outputs have the same
+tokens and differ by comment lines in front of the statement; for the first
+that these lie in front of the period of the `CALL METHOD` before it in the
+input, which both tools rewrote; for the second that ABAP Cleaner's lines
+are comments of the call before it, which ABAP Cleaner rewrote and origami
+left, that trailed a token in front of `RECEIVING`.
 
 ABAP Cleaner cannot parse 29 of the files; they are counted, not compared.
 The files are those of `corpus/manifest.toml`; `rules.tsv` counts every
@@ -4358,9 +4394,9 @@ statement.
 
 ### ABAP-FIX-004 to ABAP-FIX-009: ABAP Cleaner side
 
-ABAP-FIX-004, 005, 007, 008 and 009 are implemented; their origami side is
-in the sections above. ABAP-FIX-006 is specified, not yet implemented. What
-was run on 2026-11-30, for the specification:
+ABAP-FIX-004 to 009 are implemented; their origami side is in the sections
+above and in the table at the top of this section. What was run on
+2026-11-30, for the specification:
 
 * ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through its Java
   API), each rule alone with its default options and no release
@@ -4434,9 +4470,10 @@ results.
 
 ### ABAP-FIX-010 to ABAP-FIX-015: ABAP Cleaner side
 
-These rules are specified, not yet implemented; the origami side of the
-three layers comes with the implementation. What was run on 2026-11-30, for
-the specification:
+These rules are implemented; their origami side is in the sections above and
+in the table at the top of this section (`fix-compare` counts again, the
+numbers there are the ones that count). What was run on 2026-11-30, for the
+specification:
 
 * ABAP Cleaner 1.29.2, each rule alone with its default options and no
   release restriction, on the 1,964 `.abap` files of the corpus, as for

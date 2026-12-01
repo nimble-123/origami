@@ -5,6 +5,13 @@ ABAP-FIX-002	NOT_IS	84	84	1889	29	0	2	0	not-case 0, realign 0, reserved-name 1, 
 ABAP-FIX-003	CHAIN_OF_ONE	672	672	1881	29	0	13	0	colon-comment 12, pragma-colon 0, glued-bracket 0, structure-statement 0, macro-body 1
 ABAP-FIX-004	MOVE_TO	17	16	1883	29	0	8	0	chain 8, exact 0, comment 0, offset-target 0, to-name 0, macro-body 0
 ABAP-FIX-005	ADD_TO_ETC	24	23	1890	29	0	7	0	chain 7, expression-operand 0, comment 0, pragma 0, offset-target 0, release-unset 0, macro-body 0
+ABAP-FIX-006	CALCULATION_ASSIGNMENT	158	157	1876	29	0	25	0	additive-rest 11, single-operand 8, bracket-operand 1, operand-at-end 2, reserved-name 1, higher-priority 1, macro-body 1, hash-constructor 0, sign-first 0, comment 0, pragma 0, offset-target 0, realign 0
 ABAP-FIX-007	NEEDLESS_PARENTHESES	6	6	1891	29	0	0	0	bool-eq 0, not-logical 0, nested 0, comment 0, realign 0, macro-body 0
 ABAP-FIX-008	EXPORTING_KEYWORD	25	25	1891	29	0	0	0	pragma 0, out-of-scope 0, realign 0, macro-body 0
 ABAP-FIX-009	ESCAPE_CHAR_FOR_PARAMS	656	438	1651	29	0	620	0	add-escape 571, plain-name 49, comment 0, realign 0
+ABAP-FIX-010	CREATE_OBJECT	512	226	1473	29	0	1051	0	not-local 844, loop-or-try 104, used-before 98, dynamic-assign 1, chain 2, pragma 0, comment 0, macro-body 2
+ABAP-FIX-011	RAISE_TYPE	135	135	1883	29	0	9	0	comment 0, chain 0, macro-body 9
+ABAP-FIX-012	CALL_METHOD	73	70	1840	29	0	135	0	exporting 123, parameter-table 0, keyword-name 0, comment 0, chain 0, macro-body 9, comment-before-period 3
+ABAP-FIX-013	RECEIVING_KEYWORD	20	10	1874	29	0	41	0	not-local 18, in-try 14, field-symbol 4, receiver 0, receiver-in-args 0, comment 3, pragma 0, macro-body 1, comment-moved 1
+ABAP-FIX-014	DESCRIBE_TABLE	9	9	1891	29	0	0	0	sy-fields 0, lines-shadow 0, include 0, pragma 0, macro-body 0
+ABAP-FIX-015	IMPLICIT_TYPE	97	97	1891	29	0	0	0	leading-zero 0, comment 0, pragma 0, realign 0, macro-body 0
