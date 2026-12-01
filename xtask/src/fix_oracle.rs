@@ -292,14 +292,33 @@ type Allowed = BTreeMap<(String, String, String), usize>;
 
 /// The statement types abaplint may read in a statement that a rule removes
 /// (a group of no statement, F.6), by rule; the rules that remove
-/// statements (engine stage E2) add theirs.
-const REMOVED: &[(&str, &[&str])] = &[];
+/// statements (engine stage E2) add theirs. ABAP-FIX-022 removes lone
+/// periods (abaplint's `Empty`) and empty chains (`:,.`, which abaplint reads
+/// as `Unknown`), ABAP-FIX-023 the visibility sections and ABAP-FIX-024 a
+/// whole `CLEAR`.
+const REMOVED: &[(&str, &[&str])] = &[
+    ("ABAP-FIX-022", &["Empty", "Unknown"]),
+    ("ABAP-FIX-023", &["Public", "Protected", "Private"]),
+    ("ABAP-FIX-024", &["Clear"]),
+];
 
 /// The statement types abaplint may read in the output of a statement that
 /// a rule splits, when abaplint counts more or fewer statements there than
 /// in the input statement, by rule and the type of the input statement;
-/// the rules that split statements (engine stage E2) add theirs.
-const SPLIT: &[(&str, &str, &[&str])] = &[];
+/// the rules that split statements (engine stage E2) add theirs. abaplint
+/// counts the elements of a chain as statements already, so ABAP-FIX-004,
+/// 005 and 025 need no entry; ABAP-FIX-026 turns the one `Move` of `a = b =
+/// c.` into several, and ABAP-FIX-024 takes elements out of the chain of
+/// `Clear`s.
+const SPLIT: &[(&str, &str, &[&str])] = &[
+    ("ABAP-FIX-024", "Clear", &["Clear"]),
+    ("ABAP-FIX-026", "Move", &["Move"]),
+];
+
+/// The rules that change how many statements abaplint counts in a statement
+/// without changing origami's count (F.6): ABAP-FIX-024 removes elements of a
+/// chain. A run with one of them is judged per statement group.
+const CHANGES_COUNT: &[&str] = &["ABAP-FIX-024"];
 
 /// The groups of a statement that gets added statements (E2b), by rule:
 /// the statement type of the input statement and those of its group, in
@@ -353,7 +372,7 @@ fn rules_of<'a>(runs: &'a [(&'static str, Vec<FixRule>)], run: &str) -> &'a [Fix
 fn groups(input: &[u8], output: &[u8], rules: &[FixRule]) -> Option<Groups> {
     let src = SourceText::decode(input).ok()?;
     let sizes = origami_fix::rewrite(src.text(), rules, RELEASE).groups;
-    if sizes.iter().all(|&n| n == 1) {
+    if sizes.iter().all(|&n| n == 1) && !rules.iter().any(|r| CHANGES_COUNT.contains(&r.id)) {
         return None;
     }
     Some(Groups {
@@ -633,8 +652,7 @@ mod tests {
             &[st("Data", 1, 1), st("Unknown", 2, 1)],
         );
         assert_eq!(p.len(), 1, "{p:?}");
-        // A removed statement: only with a type its rule may remove (none
-        // yet).
+        // A removed statement: only with a type its rule may remove.
         let p = judged(
             &[0, 1],
             &[st("Public", 1, 1), st("Move", 2, 1)],
@@ -649,9 +667,40 @@ mod tests {
         let x = [st("Data", 1, 1), st("Data", 1, 1), st("Move", 2, 1)];
         assert!(judged(&[2, 1], &x, &y).is_empty());
         // A split that abaplint counts otherwise: only with the types its
-        // rule may split into (none yet).
+        // rule may split into.
         let y = [st("Move", 1, 1), st("Move", 1, 8)];
         let p = judged(&[2], &[st("Move", 1, 1)], &y);
         assert_eq!(p.len(), 2, "{p:?}");
+    }
+
+    #[test]
+    fn the_lists_of_the_rules_that_remove_and_split() {
+        use super::{removable, splits_into};
+        // ABAP-FIX-022 to 024 remove what their "After" removes, in a run of
+        // their own and with the others
+        for run in ["ABAP-FIX-022", "all"] {
+            assert!(
+                removable(run, "Empty") && removable(run, "Unknown"),
+                "{run}"
+            );
+        }
+        assert!(removable("ABAP-FIX-023", "Public"));
+        assert!(removable("ABAP-FIX-023", "Protected"));
+        assert!(removable("ABAP-FIX-023", "Private"));
+        assert!(removable("ABAP-FIX-024", "Clear"));
+        assert!(removable("all", "Clear"));
+        // and nothing else
+        assert!(!removable("ABAP-FIX-022", "Move"));
+        assert!(!removable("ABAP-FIX-023", "Clear"));
+        assert!(!removable("ABAP-FIX-024", "Public"));
+        assert!(!removable("ABAP-FIX-025", "Data"));
+        assert!(!removable("ABAP-FIX-026", "Move"));
+        // ABAP-FIX-026 makes `Move`s of a `Move`, ABAP-FIX-024 leaves fewer
+        // `Clear`s of a chain
+        assert!(splits_into("ABAP-FIX-026", "Move", "Move"));
+        assert!(splits_into("all", "Clear", "Clear"));
+        assert!(!splits_into("ABAP-FIX-026", "Move", "Data"));
+        assert!(!splits_into("ABAP-FIX-025", "Data", "Data"));
+        assert!(!splits_into("ABAP-FIX-024", "Move", "Move"));
     }
 }

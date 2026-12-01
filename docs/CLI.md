@@ -245,7 +245,7 @@ abap_release = "7.54"
 | [ABAP-FIX-001](REWRITES.md#abap-fix-001-comparison-operators-as-symbols) | comparison operators as symbols (`EQ` `NE` `LT` `GT` `LE` `GE` and the obsolete `><` `=<` `=>`) | `IF a EQ b.` becomes `IF a = b.` |
 | [ABAP-FIX-002](REWRITES.md#abap-fix-002-is-not-instead-of-not--is) | `IS NOT` instead of `NOT … IS` | `IF NOT a IS INITIAL.` becomes `IF a IS NOT INITIAL.` |
 | [ABAP-FIX-003](REWRITES.md#abap-fix-003-chain-of-one-without-the-colon) | chain of one element without the colon | `DATA: a TYPE i.` becomes `DATA a TYPE i.` |
-| [ABAP-FIX-004](REWRITES.md#abap-fix-004-assignment-instead-of-move--to) | assignment instead of `MOVE … TO` | `MOVE a TO b.` becomes `b = a.` |
+| [ABAP-FIX-004](REWRITES.md#abap-fix-004-assignment-instead-of-move--to) | assignment instead of `MOVE … TO` | `MOVE a TO b.` becomes `b = a.` (also `MOVE: a TO b, c TO d.`) |
 | [ABAP-FIX-005](REWRITES.md#abap-fix-005-calculation-assignment-instead-of-add-subtract-multiply-divide) | calculation assignment instead of `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`; from `abap_release` 7.54, below it or without it the long form | `ADD 1 TO x.` becomes `x += 1.` (long form `x = x + 1.`) |
 | [ABAP-FIX-006](REWRITES.md#abap-fix-006-calculation-assignment-instead-of-a--a--b) | calculation assignment instead of `a = a + b`; from `abap_release` 7.54 | `a = a + 1.` becomes `a += 1.` |
 | [ABAP-FIX-007](REWRITES.md#abap-fix-007-no-brackets-around-a-whole-logical-expression) | no brackets around a whole logical expression | `IF ( a = b ).` becomes `IF a = b.` |
@@ -261,6 +261,11 @@ abap_release = "7.54"
 | [ABAP-FIX-017](REWRITES.md#abap-fix-017-expectation-in-front-of-the-actual-value-in-cl_abap_unit_assert-calls) | expectation in front of the actual value in `cl_abap_unit_assert` calls, where the order of evaluation cannot matter | `…=>assert_equals( act = a exp = 1 ).` becomes `…=>assert_equals( exp = 1 act = a ).` |
 | [ABAP-FIX-020](REWRITES.md#abap-fix-020-string-template-instead-of-a-concatenation-with-) | string template instead of a concatenation with `&&` | `lv_x = 'Name: ' && lv_name.` becomes `lv_x = \|Name: { lv_name }\|.` |
 | [ABAP-FIX-021](REWRITES.md#abap-fix-021-component-values-common-to-all-rows-of-value-in-front-of-the-rows) | component values common to all rows of `VALUE` in front of the rows | `VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) )` becomes `VALUE #( a = 1 ( b = 2 ) ( b = 3 ) )` |
+| [ABAP-FIX-022](REWRITES.md#abap-fix-022-no-empty-statements) | no empty statements | `lv_x = 1..` becomes `lv_x = 1.` |
+| [ABAP-FIX-023](REWRITES.md#abap-fix-023-no-empty-visibility-sections) | no empty visibility sections in a class that has other statements | `PROTECTED SECTION.` with nothing in it before `ENDCLASS.` is removed |
+| [ABAP-FIX-024](REWRITES.md#abap-fix-024-no-clear-of-a-local-variable-at-the-start-of-a-procedure) | no `CLEAR` of a local variable at the start of a procedure | `DATA a TYPE i.` followed by `CLEAR a.` loses the `CLEAR` |
+| [ABAP-FIX-025](REWRITES.md#abap-fix-025-one-declaration-per-statement) | one declaration per statement | `DATA: a TYPE i, b TYPE i.` becomes `DATA a TYPE i.` and `DATA b TYPE i.` |
+| [ABAP-FIX-026](REWRITES.md#abap-fix-026-one-assignment-per-statement) | one assignment per statement | `a = b = c.` becomes `b = c.` and `a = b.` |
 
 * `rules` is a list of rule IDs; the first version has no per-rule options.
   The order in the list does not matter, and an ID listed twice runs once.
@@ -269,7 +274,7 @@ abap_release = "7.54"
   ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
   ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006,
   ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011,
-  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021``. So is a `rules` value that is not a list of
+  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
 * `abap_release` is the ABAP release the code must compile against:

@@ -1,5 +1,6 @@
 //! ABAP-FIX-004: assignment instead of `MOVE … TO` (docs/REWRITES.md).
 
+use super::shared::{chain_elements, only_chain_comments};
 use super::terms::Terms;
 use crate::{Edit, Item, Step};
 use origami_abap::kinds::*;
@@ -23,36 +24,20 @@ fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
     }
     let m = stmt.start;
     let period = stmt.end - 1;
-    // 2; a verbatim token never belongs to a rewritten statement
-    if stmt
-        .clone()
-        .any(|i| matches!(terms.kind(i), COLON | COMMA | OPAQUE))
-    {
+    // a verbatim token never belongs to a rewritten statement
+    if stmt.clone().any(|i| terms.kind(i) == OPAQUE) {
         return None;
     }
-    // 3
-    let mut ts = terms
-        .at_depth_0(m + 1..period)
-        .into_iter()
-        .filter(|&i| terms.free_is(i, "TO") || terms.free_is(i, "?TO"));
-    let t = ts.next()?;
-    if ts.next().is_some() {
+    // "Chains"
+    if terms.kind(m + 1) == COLON {
+        return chain(step, terms, stmt);
+    }
+    // 2
+    if stmt.clone().any(|i| matches!(terms.kind(i), COLON | COMMA)) {
         return None;
     }
-    // 4
-    let first = (m + 1..t).find(|&i| terms.kind(i) != PRAGMA)?;
-    if terms.free_is(first, "EXACT") {
-        return None;
-    }
-    // 5
-    let d_start = t + 1;
-    if !terms.is_name(d_start) {
-        return None;
-    }
-    let d_end = terms.data_object(d_start)?;
-    if !(d_end..period).all(|i| terms.kind(i) == PRAGMA) {
-        return None;
-    }
+    // 3 to 5
+    let (t, d_end) = parts(terms, m + 1..period)?;
     // 6
     if terms.has_trailing_comment(m) {
         return None;
@@ -67,15 +52,61 @@ fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
     if terms.glued(d_end) && (last_s || trailing_t) {
         return None;
     }
+    Some(Edit {
+        rule: ID,
+        anchor: TokenIndex(m as u32),
+        range: m..d_end,
+        with: assignment(step, terms, m + 1..t, t, terms.glued(m)),
+    })
+}
 
+/// Conditions 3 to 5 for the tokens `range` in the place of those between
+/// `MOVE` and the period: the position of `TO` and the end of the target.
+fn parts(terms: &Terms, range: Range<usize>) -> Option<(usize, usize)> {
+    // 3
+    let mut ts = terms
+        .at_depth_0(range.clone())
+        .into_iter()
+        .filter(|&i| terms.free_is(i, "TO") || terms.free_is(i, "?TO"));
+    let t = ts.next()?;
+    if ts.next().is_some() {
+        return None;
+    }
+    // 4
+    let first = (range.start..t).find(|&i| terms.kind(i) != PRAGMA)?;
+    if terms.free_is(first, "EXACT") {
+        return None;
+    }
+    // 5
+    let d_start = t + 1;
+    if d_start >= range.end || !terms.is_name(d_start) {
+        return None;
+    }
+    let d_end = terms.data_object(d_start)?;
+    if d_end > range.end || !(d_end..range.end).all(|i| terms.kind(i) == PRAGMA) {
+        return None;
+    }
+    Some((t, d_end))
+}
+
+/// The sequence of one assignment: the target after `TO` at `t`, `=` or
+/// `?=`, the source `s`. The first item takes `first_glued`.
+fn assignment(
+    step: &Step,
+    terms: &Terms,
+    s: Range<usize>,
+    t: usize,
+    first_glued: bool,
+) -> Vec<Item> {
+    let d_end = terms.data_object(t + 1).unwrap_or(t + 1);
     let at = |i: usize| TokenIndex(i as u32);
     let kept = |i: usize, glued: bool| Item::Kept {
         token: at(i),
         glued,
     };
     let mut with = Vec::new();
-    with.push(kept(d_start, terms.glued(m)));
-    with.extend((d_start + 1..d_end).map(|i| Item::keep(step, i)));
+    with.push(kept(t + 1, first_glued));
+    with.extend((t + 2..d_end).map(|i| Item::keep(step, i)));
     with.push(Item::New {
         text: if terms.text(t).starts_with('?') {
             "?="
@@ -85,12 +116,38 @@ fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
         .to_string(),
         glued: false,
     });
-    with.push(kept(m + 1, false));
-    with.extend((m + 2..t).map(|i| Item::keep(step, i)));
+    with.push(kept(s.start, false));
+    with.extend((s.start + 1..s.end).map(|i| Item::keep(step, i)));
+    with
+}
+
+/// "Chains (E2)": `MOVE: e1, e2, … en.`
+fn chain(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
+    let m = stmt.start;
+    let elements = chain_elements(terms, stmt)?;
+    if !only_chain_comments(terms, stmt) || stmt.clone().any(|i| terms.kind(i) == PRAGMA) {
+        return None;
+    }
+    let mut with = Vec::new();
+    let mut last = m;
+    for (n, e) in elements.iter().enumerate() {
+        let (t, d_end) = parts(terms, e.clone())?;
+        with.extend(assignment(
+            step,
+            terms,
+            e.start..t,
+            t,
+            n == 0 && terms.glued(m),
+        ));
+        if n + 1 < elements.len() {
+            with.push(Item::converted(step, e.end));
+        }
+        last = d_end;
+    }
     Some(Edit {
         rule: ID,
-        anchor: at(m),
-        range: m..d_end,
+        anchor: TokenIndex(m as u32),
+        range: m..last,
         with,
     })
 }
@@ -153,7 +210,6 @@ mod tests {
 
     #[test]
     fn the_not_rewritten_examples_of_the_specification() {
-        none("MOVE: a TO b, c TO d.\n");
         none("MOVE EXACT a TO b.\n");
         none("MOVE a TO b PERCENTAGE 50.\n");
         none("MOVE a TO lt_tab[ 1 ]-comp.\n");
@@ -326,9 +382,65 @@ mod tests {
     fn several_statements() {
         case(
             "MOVE 1 TO a.\nMOVE: 2 TO b, 3 TO c.\nMOVE EXACT 4 TO d.\nMOVE 5 TO e.\n",
-            "a = 1.\nMOVE: 2 TO b, 3 TO c.\nMOVE EXACT 4 TO d.\ne = 5.\n",
-            &["MOVE 1 TO a → a += 1", "MOVE 5 TO e → e += 5"],
+            "a = 1.\nb = 2. c = 3.\nMOVE EXACT 4 TO d.\ne = 5.\n",
+            &[
+                "MOVE 1 TO a → a += 1",
+                "MOVE : 2 TO b , 3 TO c → b += 2 +. c += 3",
+                "MOVE 5 TO e → e += 5",
+            ],
         );
+    }
+
+    #[test]
+    fn chains() {
+        case(
+            "MOVE: a TO b, c TO d.\n",
+            "b = a. d = c.\n",
+            &["MOVE : a TO b , c TO d → b += a +. d += c"],
+        );
+        case(
+            "MOVE: a ?TO b, c TO d, e TO f.\n",
+            "b ?= a. d = c. f = e.\n",
+            &["MOVE : a ?TO b , c TO d , e TO f → b +?= a +. d += c +. f += e"],
+        );
+        // the glued flag of MOVE goes to the first target only
+        case(
+            "x = 1.MOVE: a TO b, c TO d.\n",
+            "x = 1.b = a. d = c.\n",
+            &["MOVE : a TO b , c TO d → b += a +. d += c"],
+        );
+        // comments: leading MOVE, behind a comma and behind the period
+        case(
+            "\" m\nMOVE: a TO b, \" one\n  c TO d. \" end\n",
+            "\" m\nb = a. \" one\n  d = c. \" end\n",
+            &["MOVE : a TO b , c TO d → b += a +. d += c"],
+        );
+    }
+
+    #[test]
+    fn chains_left_as_written() {
+        // a chain of one belongs to ABAP-FIX-003
+        none("MOVE: a TO b.\n");
+        // the colon does not directly follow MOVE
+        none("MOVE a TO: b, c.\n");
+        none("MOVE EXACT: a TO b, c TO d.\n");
+        // an element that fails conditions 3 to 5
+        none("MOVE: a TO b, EXACT c TO d.\n");
+        none("MOVE: a TO b, c TO lt[ 1 ]-x.\n");
+        none("MOVE: a TO b, c.\n");
+        none("MOVE: a TO b, to TO d.\n");
+        none("MOVE: a TO b PERCENTAGE 50, c TO d.\n");
+        // an empty element, a second colon, a comma inside a bracket
+        none("MOVE: a TO b, , c TO d.\n");
+        none("MOVE: a TO b, : c TO d.\n");
+        none("MOVE: f( a, b ) TO d, c TO e.\n");
+        none("MOVE: f( a TO b ) TO d.\n");
+        // pragmas, comments the edit cannot place
+        none("MOVE: a TO b ##NEEDED, c TO d.\n");
+        none("MOVE: a \" c\n  TO b, c TO d.\n");
+        none("MOVE: a TO b, c TO d \" c\n  .\n");
+        none("MOVE: \" c\n  a TO b, c TO d.\n");
+        none("MOVE: a TO b,\n  \" two\n  c TO d.\n");
     }
 
     #[test]

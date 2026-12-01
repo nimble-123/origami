@@ -54,6 +54,11 @@ CLASS lcl_demo IMPLEMENTATION.
     MOVE lv_code TO lv_name+lv_offset(lv_length).
     MOVE lv_code TO lv_name(*).
     MOVE: lv_count TO lv_offset.
+    " chains whose colon follows MOVE
+    MOVE: lv_count TO lv_offset, lv_length TO lv_count.
+    MOVE: lv_name TO lv_code, lo_source ?TO lo_dest, lines( lt_tab ) TO lv_count.
+    MOVE: lv_count TO lv_offset, " the comment behind a comma stays behind the period
+          lv_length TO lv_count. " and the one behind the last element
     MOVE lv_count
       TO
       lv_length.
@@ -70,7 +75,14 @@ CLASS lcl_demo IMPLEMENTATION.
     MOVE lv_name TO lv_code. " one more
 
     " forms that stay as written
-    MOVE: lv_count TO lv_offset, lv_length TO lv_count.
+    MOVE EXACT: lv_name TO lv_code, lv_name TO lv_code.
+    MOVE lv_count TO: lv_offset, lv_length.
+    MOVE: lv_count TO lv_offset, EXACT lv_name TO lv_code.
+    MOVE: lv_count TO lv_offset, lv_name TO lt_tab[ 1 ]-text.
+    MOVE: lv_count TO lv_offset, lv_name TO lv_code ##NEEDED.
+    MOVE: lv_count TO lv_offset, " the comment
+      lv_length " of the source
+      TO lv_count.
     MOVE EXACT lv_name TO lv_code.
     MOVE lv_name TO lv_code PERCENTAGE 50.
     MOVE lv_name TO lt_tab[ 1 ]-text.

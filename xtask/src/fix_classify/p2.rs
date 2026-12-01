@@ -193,7 +193,7 @@ impl Ctx {
     }
 
     /// The opener of the procedure statement `k` lies in.
-    fn procedure(&self, stmts: &[Stmt], k: usize) -> Option<usize> {
+    pub(super) fn procedure(&self, stmts: &[Stmt], k: usize) -> Option<usize> {
         self.enclosing(k)
             .find(|&b| matches!(lead(&stmts[b]), Some((_, "METHOD" | "FORM" | "FUNCTION"))))
     }
