@@ -870,3 +870,58 @@ fn rewritten_but_already_formatted_input_is_changed() {
             .all(|d| d.code != Code::W001 && d.code != Code::X001)
     );
 }
+
+// ---- idempotence on the cases stress seed 575 found -----------------------------
+
+/// `fix` with the registered rules `ids` at the options of a stress run,
+/// then again over its output: no W005, X001 or X002, and the second run
+/// changes nothing (F.8).
+#[track_caller]
+fn stable(src: &str, ids: &[&str], width: u16, indent: u8, case: origami_core::Case) {
+    let mut opts = Options::default();
+    opts.lang.line_width = width;
+    opts.lang.indent_width = indent;
+    opts.lang.abap_keyword_case = case;
+    let rules: Vec<FixRule> = ids
+        .iter()
+        .map(|id| origami_fix::rule(id).unwrap())
+        .collect();
+    let hint = LanguageHint::Explicit(Language::Abap);
+    let release = origami_core::AbapRelease::parse("7.58");
+    let f = fix(src.as_bytes(), &hint, &opts, &rules, release);
+    assert!(
+        f.result
+            .diagnostics
+            .iter()
+            .all(|d| !matches!(d.code, Code::W005 | Code::X001 | Code::X002)),
+        "{:?}",
+        f.result.diagnostics
+    );
+    let out = f.result.output.expect("output");
+    let again = fix(&out, &hint, &opts, &rules, release);
+    assert!(again.rewrites.is_empty(), "F.8: {:?}", again.rewrites);
+    assert_eq!(again.result.output.as_deref(), Some(&out[..]), "F.8");
+}
+
+#[test]
+fn f8_abap_fix_015_decides_alike_in_any_letter_case() {
+    // A second `TYPE` in the element: the row's `TYPE` counts as a word it
+    // would add, also once `format` wrote it in lower case.
+    let src = "DATA lv_b(2) TYPE c VALUE 'y' !lv_c TYPE string.\n";
+    for case in [origami_core::Case::Lower, origami_core::Case::Upper] {
+        stable(src, &["ABAP-FIX-015"], 55, 8, case);
+    }
+}
+
+#[test]
+fn f8_abap_fix_022_keeps_an_empty_statement_whose_comment_has_nowhere_to_go() {
+    // Only empty statements follow the commented one: they are removed in
+    // the same step, so it stays, and ABAP-FIX-032 converts its comment in
+    // the first run.
+    let src = "INCLUDE zx.\n* note\n....\n";
+    let ids = ["ABAP-FIX-022", "ABAP-FIX-032"];
+    stable(src, &ids, 160, 8, origami_core::Case::Upper);
+    let r = rewrite(src, &[origami_fix::rule("ABAP-FIX-022").unwrap()], None);
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.text.as_deref(), Some("INCLUDE zx.\n* note\n.\n"));
+}

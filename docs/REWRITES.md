@@ -3492,7 +3492,10 @@ the file.
    start of the rest: an element that already contains, at depth 0 and
    outside the row's range, a free `WORD` `TYPE`, `LENGTH` or `DECIMALS`
    that the row's sequence would add (`DATA lv ##P LENGTH 5.`, where the
-   pragma hides `LENGTH` from the first row) is not rewritten. In condition
+   pragma hides `LENGTH` from the first row) is not rewritten. The words a
+   row's sequence would add are its `TYPE`, `LENGTH` and `DECIMALS` after N,
+   a `TYPE` written anew from the range included, compared with the
+   element's words without regard to letter case. In condition
    1 and here, the `PRAGMA` tokens an element starts with are skipped. len
    and dec are the token after `LENGTH` and after `DECIMALS`, which must
    exist inside the element.
@@ -4724,8 +4727,10 @@ Minimum release: none. The rule needs engine stage E2 (removed statements).
    period (`.` after another statement, as in `lv_x = 1..` or the three
    statements of `...`), or an empty chain (`:,.`).
 2. No comment is attached to a token of the statement except comments that
-   lead its first token, and when there are such comments, a token of the
-   file stands after the statement.
+   lead its first token, and when there are such comments, a statement that
+   condition 1 does not take stands after it in the file (the statements of
+   condition 1 behind it may be removed in the same step, so only such a
+   statement is sure to keep a token behind it).
 
 **After.** The edit names the whole statement, its period included, with an
 empty sequence (a removed statement, section "Edits"); its anchor is the

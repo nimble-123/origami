@@ -10,18 +10,30 @@ const ID: &str = "ABAP-FIX-022";
 
 pub fn edits(step: &Step) -> Vec<Edit> {
     let terms = Terms::new(step);
+    // the last statement that condition 1 does not take: the empty
+    // statements behind it may be removed in the same step
+    let last = step
+        .statements
+        .iter()
+        .rposition(|stmt| !empty(&terms, stmt));
     step.statements
         .iter()
-        .filter_map(|stmt| edit(step, &terms, stmt))
+        .enumerate()
+        .filter_map(|(k, stmt)| edit(&terms, stmt, last.is_some_and(|l| l > k)))
         .collect()
 }
 
-fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
-    // 1
-    if !stmt
-        .clone()
+/// Condition 1: every token is a `PERIOD`, `COLON` or `COMMA`.
+fn empty(terms: &Terms, stmt: &Range<usize>) -> bool {
+    stmt.clone()
         .all(|i| matches!(terms.kind(i), PERIOD | COLON | COMMA))
-    {
+}
+
+/// The edit of `stmt`; `followed` says whether a statement that condition 1
+/// does not take stands after it.
+fn edit(terms: &Terms, stmt: &Range<usize>, followed: bool) -> Option<Edit> {
+    // 1
+    if !empty(terms, stmt) {
         return None;
     }
     // 2
@@ -31,7 +43,7 @@ fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
     if stmt.clone().any(comments) {
         return None;
     }
-    if terms.has_leading_comment(stmt.start) && stmt.end >= step.tokens().len() {
+    if terms.has_leading_comment(stmt.start) && !followed {
         return None;
     }
     Some(Edit {

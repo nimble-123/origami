@@ -229,9 +229,10 @@ fn row(terms: &Terms, element: &Range<usize>) -> Option<Row> {
         }
     };
     // a word the sequence would add that the element already holds at depth 0
-    // outside the range
+    // outside the range; a `TYPE` copied from the range counts, in any letter
+    // case, so that the decision does not depend on how the input writes it
     if row.sequence.iter().skip(1).any(|w| {
-        ADDED.contains(&w.as_str())
+        ADDED.iter().any(|a| a.eq_ignore_ascii_case(w))
             && level0
                 .iter()
                 .any(|&i| !row.range.contains(&i) && terms.free_is(i, w))
