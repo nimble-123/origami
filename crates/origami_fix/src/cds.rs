@@ -43,13 +43,14 @@ pub struct CdsRule {
 /// The CDS rules: ID, rule, file kinds. Sorted by ID.
 const RULES: &[(&str, CdsRuleFn, &[Language])] = &[];
 
-/// The F.3 checks of the CDS rules, by ID. Sorted by ID.
-const CHECKS: &[(&str, CdsCheckFn)] = &[];
-
-/// The CDS rule with this ID and its check, if the ID is registered.
+/// The CDS rule with this ID and its check (from
+/// [`crate::checks::CDS_CHECKS`]), if the ID is registered.
 pub fn rule(id: &str) -> Option<CdsRule> {
     let &(id, edits, kinds) = RULES.iter().find(|(r, ..)| *r == id)?;
-    let check = CHECKS.iter().find(|(c, _)| *c == id).map(|&(_, f)| f);
+    let check = crate::checks::CDS_CHECKS
+        .iter()
+        .find(|(c, _)| *c == id)
+        .map(|&(_, f)| f);
     Some(CdsRule {
         id,
         edits,
