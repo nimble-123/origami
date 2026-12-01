@@ -405,7 +405,10 @@ fn chain_edits(step: &Step, terms: &Terms, chain: &Chain) -> Vec<Edit> {
             .iter()
             .map(|x| match x {
                 Item::New { text, .. } => text.chars().count(),
-                Item::Kept { token, .. } => terms.text(token.0 as usize).chars().count(),
+                // a rule of this kind keeps no comma: nothing is converted
+                Item::Kept { token, .. } | Item::Converted { token, .. } => {
+                    terms.text(token.0 as usize).chars().count()
+                }
             })
             .sum::<usize>()
             + with.iter().skip(1).filter(|x| !x.glued()).count();
