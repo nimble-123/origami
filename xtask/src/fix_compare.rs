@@ -1264,10 +1264,13 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     };
     let m = manifest()?;
     let mut todo: Vec<(String, PathBuf)> = Vec::new();
+    let mut cds: Vec<(String, PathBuf)> = Vec::new();
     for r in &m.repo {
         for (rel, path) in files(r) {
             if rel.ends_with(".abap") {
                 todo.push((format!("{}/{rel}", r.name), path));
+            } else {
+                cds.push((format!("{}/{rel}", r.name), path));
             }
         }
     }
@@ -1295,6 +1298,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     if !status.success() {
         return Err("ABAP Cleaner failed".into());
     }
+    let cds = crate::fix_compare_cds::run(&work, &cp, &cds)?;
     let cleaner_time = start.elapsed();
 
     let jobs: Vec<(usize, usize)> = (0..RULES.len())
@@ -1307,8 +1311,9 @@ pub fn run(args: &[&str]) -> Result<(), String> {
 
     let version = cleaner_version(&plugins);
     let mut summary = format!(
-        "# ABAP Cleaner {version} and origami fix, each rule alone with default options, on the {} ABAP files of the corpus (cargo xtask fix-compare)\nrule\tabap_cleaner\tcleaner_files\torigami_files\tidentical_files\tcleaner_failed\torigami_failed\tdiffering_statements\tunexplained\tdifferences\tcleaner_comments\torigami_comments\tsame_comments\n",
-        todo.len()
+        "# ABAP Cleaner {version} and origami fix, each rule alone with default options, on the {} ABAP files and the {} DDLS, DDLX, DCL and SRVD files of the corpus; CDS-FIX-001 counts scopes, not statements, and its second row is ABAP Cleaner with SortOrder \"keep as is\" (cargo xtask fix-compare)\nrule\tabap_cleaner\tcleaner_files\torigami_files\tidentical_files\tcleaner_failed\torigami_failed\tdiffering_statements\tunexplained\tdifferences\tcleaner_units\torigami_units\tsame_units\n",
+        todo.len(),
+        cds.files
     );
     let mut listing = String::from("rule\tkey\tfile\tline\tinput\torigami\tabap_cleaner\n");
     let mut unexplained = 0;
@@ -1363,6 +1368,9 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             .unwrap();
         }
     }
+    summary.push_str(&cds.summary);
+    listing.push_str(&cds.listing);
+    unexplained += cds.unexplained;
     let dir = root().join("scripts/abap-cleaner-compare");
     std::fs::write(dir.join("fix-compare.tsv"), &summary).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("fix-compare-statements.tsv"), &listing).map_err(|e| e.to_string())?;

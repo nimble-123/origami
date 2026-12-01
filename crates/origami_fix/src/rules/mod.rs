@@ -41,6 +41,7 @@ mod abap_fix_032;
 mod abap_fix_033;
 mod abap_fix_034;
 mod blocks;
+pub(crate) mod cds_fix_001;
 mod end_blocks;
 mod flow;
 mod negation;

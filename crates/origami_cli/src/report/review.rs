@@ -119,6 +119,10 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "end-of comment that repeats its opener removed",
     ),
     ("ABAP-FIX-034", "pseudo comment replaced by a pragma"),
+    (
+        "CDS-FIX-001",
+        "annotations of the third level on written as one structured annotation",
+    ),
 ];
 
 /// The note of one rewrite.

@@ -2,6 +2,7 @@
 import com.sap.adt.abapcleaner.base.ABAP;
 import com.sap.adt.abapcleaner.parser.ParseParams;
 import com.sap.adt.abapcleaner.programbase.*;
+import com.sap.adt.abapcleaner.rulehelpers.DdlAnnotationSortOrder;
 import com.sap.adt.abapcleaner.rulebase.*;
 import java.nio.file.*;
 import java.util.*;
@@ -17,7 +18,9 @@ import java.util.*;
 //   Compare rule <file-list> <dir> <RULE_ID>...
 //       each rule alone with its default options over many files into
 //       <dir>/<RULE_ID>/<n>.abap; no file where ABAP Cleaner fails
-//       (`cargo xtask fix-compare`)
+//       (`cargo xtask fix-compare`). `DDL_ANNO_NESTING+KEEP` is that rule
+//       with the option SortOrder "Keep as is (as far as nestings allows)",
+//       into <dir>/DDL_ANNO_NESTING+KEEP/
 public class Compare {
   /** Rule groups that only change layout. */
   static final Set<RuleGroupID> LAYOUT_GROUPS = EnumSet.of(RuleGroupID.EMPTY_LINES,
@@ -109,9 +112,19 @@ public class Compare {
       case "rule" -> {
         List<String> files = Files.readAllLines(Path.of(a[1]));
         for (int k = 3; k < a.length; k++) {
-          RuleID id = RuleID.valueOf(a[k]);
+          boolean keep = a[k].endsWith("+KEEP");
+          RuleID id = RuleID.valueOf(keep ? a[k].substring(0, a[k].length() - 5) : a[k]);
           Profile p = Profile.createDefault();
           for (Rule r : p.getAllRules()) r.isActive = r.getID() == id;
+          if (keep) {
+            for (ConfigValue c : p.getRule(id).getConfigValues()) {
+              if (c.settingName.equals("SortOrder")) {
+                @SuppressWarnings({"unchecked", "rawtypes"})
+                ConfigEnumValue<DdlAnnotationSortOrder> e = (ConfigEnumValue) c;
+                e.setEnumValue(DdlAnnotationSortOrder.KEEP);
+              }
+            }
+          }
           Path dir = Files.createDirectories(Path.of(a[2], a[k]));
           for (int i = 0; i < files.size(); i++) {
             String out = clean(p, files.get(i), Files.readString(Path.of(files.get(i))));

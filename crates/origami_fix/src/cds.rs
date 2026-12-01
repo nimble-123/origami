@@ -41,7 +41,11 @@ pub struct CdsRule {
 }
 
 /// The CDS rules: ID, rule, file kinds. Sorted by ID.
-const RULES: &[(&str, CdsRuleFn, &[Language])] = &[];
+const RULES: &[(&str, CdsRuleFn, &[Language])] = &[(
+    "CDS-FIX-001",
+    crate::rules::cds_fix_001::edits,
+    &[Language::Ddls, Language::Ddlx],
+)];
 
 /// The CDS rule with this ID and its check (from
 /// [`crate::checks::CDS_CHECKS`]), if the ID is registered.
