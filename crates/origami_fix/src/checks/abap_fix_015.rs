@@ -91,7 +91,10 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
         .filter(|&(_, d)| d == 0)
         .map(|(k, _)| k)
         .collect();
-    if let Some(&k) = top.iter().find(|&&k| free(step, k, &["LIKE", "OCCURS"])) {
+    if let Some(&k) = top
+        .iter()
+        .find(|&&k| free(step, k, &["LIKE", "OCCURS", "STRUCTURE"]))
+    {
         return Err(fail(format!(
             "Pattern 3: the element holds `{}`",
             text(step, k)

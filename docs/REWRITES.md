@@ -287,8 +287,10 @@ A rule reports each change as an **edit**: its rule ID, its anchor token
   text.
 * A new token, written where the sequence puts it, is exactly one token
   with the given text and `glued` flag: it does not merge with the token
-  before or after it, and it does not open a literal, string template or
-  comment that runs on. It is no period, comma, colon or pragma, and no
+  before or after it, and it does not open a literal or comment that runs
+  on. A part of a string template (`|…|`, `|…{`, `}…{`, `}…|`) is one
+  token and may be new; the rule on brackets below keeps the template
+  closed. A new token is no period, comma, colon or pragma, and no
   verbatim region. Statements are not split or joined, and chains not
   changed, by a new token; that is for a later version of this document.
   A comma or colon may be removed or kept.
@@ -2687,6 +2689,15 @@ passes, if `x` qualifies for ABAP-FIX-013.
   leaves it. Expected: 0.
 * `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
   changes a verbatim region (F.5). On the corpus 12.
+* `comment-before-period`: comment lines between the last parameter and
+  the period are attached to the period. origami writes the new `)` in
+  front of the period and the comments stay with the period, so the
+  formatter prints them behind the statement, as `origami format` does
+  with the statement as written; ABAP Cleaner writes `)` behind them, so
+  they stay inside the brackets. The tokens of the call are the same in
+  both. The comparison shows the difference at the statement that
+  follows, which the comment lines lead in origami's output. On the
+  corpus 3 (`abap2xlsx-demos`, `zdemo_excel39.prog.abap`).
 * Same in both: 168 statements; instance, static and `super->` calls,
   interface methods, `IMPORTING`, `CHANGING`, `RECEIVING` and `EXCEPTIONS`
   kept in the bracket, the prefix of a call with brackets removed, a pragma
@@ -2873,6 +2884,12 @@ name position.
   origami leaves it. Expected: 0.
 * `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
   changes a verbatim region (F.5). On the corpus 1.
+* `comment-moved`: in a statement of key `comment`, ABAP Cleaner moves a
+  comment that trailed the token in front of `RECEIVING` behind the
+  statement, where it leads the next one; that next statement then
+  differs by this comment alone. origami moves no comment. On the corpus
+  1 (`ABAP-SDK-for-Azure`, `zcl_adf_service_reprocess.clas.abap`, the
+  `ENDMETHOD` after line 405).
 * Same in both: 18 statements; receivers that are local variables and
   inline declarations with `DATA` and `FINAL`, calls over `->`, `=>` and a
   namespace, `EXPORTING` and `IMPORTING` kept. Left by both: `EXCEPTIONS`,
@@ -3066,7 +3083,8 @@ the file.
    N (section "Terms", "Data object"). N is either followed by a glued `(`,
    a glued `WORD` L, the length, and a glued `)`, or by the period, a
    `COMMA` or a token that is not glued.
-3. At depth 0 the element contains no free `WORD` `LIKE` or `OCCURS`.
+3. At depth 0 the element contains no free `WORD` `LIKE`, `OCCURS` or
+   `STRUCTURE`.
 4. L, if there is one, has no leading zero: its text is not two or more
    characters long with `0` as the first (`03` and `005` have one, `0` and
    `30` have none).
@@ -3150,7 +3168,14 @@ data type" (`ABAPTYPES_ENUM`); ABAP Cleaner skips them
 of a data object; `OCCURS` declares a table, and ABAP Cleaner's comment on
 it (`ImplicitTypeRule.java`, lines 225 to 230) notes that `DATA lt_val(20)
 OCCURS 0 WITH HEADER LINE.` with `TYPE c LENGTH 20` would be a syntax
-error. A length in brackets with `d`, `f`, `i` or `t` is ignored
+error. `STRUCTURE` takes the components of a structure: in a chain the
+element `INCLUDE STRUCTURE s` starts with the word `INCLUDE`, which is no
+name of a data object there, and `TYPE c LENGTH 1 STRUCTURE s` is no form
+of a declaration; ABAP Cleaner leaves these elements too. Condition 2
+does not stop `INCLUDE`, which reads as a name; condition 3 does. The
+condition counts every free word of the element, N included, so a data
+object named `like`, `occurs` or `structure` is left as well. A length in
+brackets with `d`, `f`, `i` or `t` is ignored
 (`ABENDECLARATION_WRONG_LENGTH`); removing it would be a different change,
 and ABAP Cleaner leaves it too. Condition 4 follows ABAP Cleaner, which
 moves a length out of the brackets only when it is a constant or an integer
@@ -3164,8 +3189,8 @@ behind the element's changed part.
 
 **Excluded, and why:**
 
-* `LIKE`, `OCCURS`, `TYPE` of any other type, `BEGIN OF` and `END OF`
-  elements: conditions 1, 3 and 5.
+* `LIKE`, `OCCURS`, `STRUCTURE`, `TYPE` of any other type, `BEGIN OF` and
+  `END OF` elements: conditions 1, 3 and 5.
 * Enumerated values: condition 1.
 * A length in brackets with `TYPE d`, `f`, `i`, `t`: condition 5.
 * A length in brackets with a leading zero (`gv_jobno(03) TYPE n`):
@@ -3216,6 +3241,9 @@ Not rewritten:
 ```abap
 DATA lv_x LIKE lv_y.                       " condition 3
 DATA lt_lines(72) OCCURS 0.                " condition 3
+DATA: BEGIN OF ls,
+        INCLUDE STRUCTURE zs,              " condition 3
+      END OF ls.
 DATA lv_i(4) TYPE i.                       " a wrong length: condition 5
 DATA gv_jobno(03) TYPE n.                  " a leading zero: condition 4
 TYPES: BEGIN OF ENUM ty_color,
@@ -3250,8 +3278,8 @@ other rules.
   `DATA`, `CONSTANTS`, `STATICS`, `CLASS-DATA` and `TYPES`, chains,
   components of structures, lengths that are numbers and constants, types
   `c`, `n`, `x` and `p`, a comment behind the element. Left by both:
-  `LIKE`, `OCCURS`, enumerated values, wrong lengths for `i`, a length with
-  a leading zero and `TYPE n`.
+  `LIKE`, `OCCURS`, `STRUCTURE`, enumerated values, wrong lengths for `i`,
+  a length with a leading zero and `TYPE n`.
 
 ### ABAP-FIX-016: Additions of `CLASS … DEFINITION` in the documented order
 

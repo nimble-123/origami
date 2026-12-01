@@ -891,6 +891,35 @@ fn fix_015_rejects_what_the_specification_does_not_rewrite() {
 }
 
 #[test]
+fn fix_015_rejects_a_free_structure_at_depth_0() {
+    type Row = (&'static str, usize, usize, &'static [&'static str]);
+    // Condition 3: `STRUCTURE`, as `LIKE` and `OCCURS`; the second is the
+    // specification's "Not rewritten" chain.
+    let cases: Vec<(&str, Row)> = vec![
+        (
+            "DATA x STRUCTURE y.\n",
+            ("x", 0, 1, &["x", "TYPE", "c", "LENGTH", "1"]),
+        ),
+        (
+            "DATA: BEGIN OF ls,\n        INCLUDE STRUCTURE zs,\n      END OF ls.\n",
+            ("INCLUDE", 0, 1, &["INCLUDE", "TYPE", "c", "LENGTH", "1"]),
+        ),
+    ];
+    for (src, row) in cases {
+        rejected_for(&run(R15, src, rows(&[row])), R15, "Pattern 3");
+    }
+    // Without `STRUCTURE` the element is still rewritten.
+    accepted(
+        &run(
+            R15,
+            "DATA x.\n",
+            rows(&[("x", 0, 1, &["x", "TYPE", "c", "LENGTH", "1"])]),
+        ),
+        "DATA x TYPE c LENGTH 1.\n",
+    );
+}
+
+#[test]
 fn fix_015_chains_pass_with_glued_and_spaced_commas() {
     type Row = (&'static str, usize, usize, &'static [&'static str]);
     let cases: Vec<(&str, Vec<Row>, &str)> = vec![
