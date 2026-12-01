@@ -1,14 +1,16 @@
 //! The fix invariants F.1 to F.10 of docs/REWRITES.md, with test-only rules:
-//! one correct rule per kind of change (replace, move, remove) and faulty
-//! rules that the checker must reject. A rejected statement keeps its input
-//! (W005), so its output is what `format` makes of the input.
+//! one correct rule for each of the three shapes of the first rules
+//! (replace a token, move one, remove one) and faulty rules that the
+//! checker must reject. A rejected statement keeps its input (W005), so its
+//! output is what `format` makes of the input. Edits that insert, remove
+//! and move longer token sequences: `fix_sequences.rs`.
 
 use origami_abap::kinds::{COLON, COMMA, OPAQUE, WORD};
 use origami_core::{
     Code, FixRule, Fixed, Language, LanguageHint, Options, Status, explain, fix, fix_explained,
     format,
 };
-use origami_fix::{Change, Edit, Step, Transition, Violation, rewrite};
+use origami_fix::{Edit, Item, Step, Transition, Violation, rewrite};
 use origami_syntax::{SourceText, TokenIndex, TriviaPosition, equivalent};
 use std::path::Path;
 
@@ -36,12 +38,16 @@ fn eq_places(step: &Step) -> Vec<usize> {
         .collect()
 }
 
-fn replace(rule: &'static str, i: usize, text: &str, names: Vec<usize>) -> Edit {
+/// Token `i` replaced by a new token `text`, glued as `i` was.
+fn replace(rule: &'static str, step: &Step, i: usize, text: &str) -> Edit {
     Edit {
         rule,
         anchor: TokenIndex(i as u32),
-        change: Change::Replace(text.into()),
-        names: names.into_iter().map(|k| TokenIndex(k as u32)).collect(),
+        range: i..i + 1,
+        with: vec![Item::New {
+            text: text.into(),
+            glued: step.tokens()[i].glued,
+        }],
     }
 }
 
@@ -49,7 +55,7 @@ fn replace(rule: &'static str, i: usize, text: &str, names: Vec<usize>) -> Edit 
 fn eq_edits(step: &Step) -> Vec<Edit> {
     eq_places(step)
         .into_iter()
-        .map(|i| replace("TEST-EQ", i, "=", vec![i]))
+        .map(|i| replace("TEST-EQ", step, i, "="))
         .collect()
 }
 
@@ -57,17 +63,20 @@ fn fail(m: &str) -> Violation {
     Violation::new("F.3", m)
 }
 
-/// Replace check: the anchor is `EQ` and only it is named, and it is `=`
-/// afterwards with kind and glue unchanged.
+/// Replace check: the anchor is `from`, and the edit replaces it alone by a
+/// new `to` glued as before, which is a token of the same kind in the
+/// output.
 fn replace_check(t: &Transition, e: &Edit, from: &str, to: &str) -> Result<(), Violation> {
-    let a = e.anchor;
-    let b = t.after_index(a).ok_or_else(|| fail("anchor gone"))?;
-    let (x, y) = (t.before.token(a), t.after.token(b));
-    if e.names != [a]
-        || !t.before.token_text(a).eq_ignore_ascii_case(from)
-        || t.after.token_text(b) != to
-        || x.kind != y.kind
-        || x.glued != y.glued
+    let (a, x) = (e.anchor.0 as usize, t.before.token(e.anchor));
+    let after = [Item::New {
+        text: to.into(),
+        glued: x.glued,
+    }];
+    let out = t.output(e).ok_or_else(|| fail("edit gone"))?;
+    if e.range != (a..a + 1)
+        || !t.before.token_text(e.anchor).eq_ignore_ascii_case(from)
+        || e.with != after
+        || t.after.tokens()[out.start].kind != x.kind
     {
         return Err(fail("not the pattern"));
     }
@@ -78,7 +87,8 @@ fn eq_check(t: &Transition, e: &Edit) -> Result<(), Violation> {
     replace_check(t, e, "EQ", "=")
 }
 
-/// Correct move: `IF NOT x IS INITIAL.` becomes `IF x IS NOT INITIAL.`
+/// Correct move: `IF NOT x IS INITIAL.` becomes `IF x IS NOT INITIAL.`, the
+/// `NOT` written anew, so that its comments stay where they were.
 fn not_edits(step: &Step) -> Vec<Edit> {
     step.statements
         .iter()
@@ -90,26 +100,29 @@ fn not_edits(step: &Step) -> Vec<Edit> {
                 && is_word(step, s.start + 4, "INITIAL")
                 && !(has_trailing(step, s.start + 1) && has_trailing(step, s.start))
         })
-        .map(|s| {
-            let n = TokenIndex(s.start as u32 + 1);
-            Edit {
-                rule: "TEST-MOVE",
-                anchor: n,
-                change: Change::MoveAfter(TokenIndex(n.0 + 2)),
-                names: vec![n, TokenIndex(n.0 + 2), TokenIndex(n.0 + 3)],
-            }
-        })
+        .map(|s| not_edit("TEST-MOVE", step, s.start + 1))
         .collect()
 }
 
+fn not_edit(rule: &'static str, step: &Step, n: usize) -> Edit {
+    Edit {
+        rule,
+        anchor: TokenIndex(n as u32),
+        range: n..n + 3,
+        with: vec![
+            Item::keep(step, n + 1),
+            Item::keep(step, n + 2),
+            Item::New {
+                text: step.token_text(TokenIndex(n as u32)).into(),
+                glued: false,
+            },
+        ],
+    }
+}
+
 fn not_check(t: &Transition, e: &Edit) -> Result<(), Violation> {
-    let n = e.anchor;
-    let (is, p) = (TokenIndex(n.0 + 2), TokenIndex(n.0 + 3));
-    let at = |i| t.after_index(i).map(|k: TokenIndex| k.0);
-    let (Some(a), Some(b), Some(c)) = (at(is), at(n), at(p)) else {
-        return Err(fail("token gone"));
-    };
-    if e.names != [n, is, p] || b != a + 1 || c != b + 1 {
+    let n = e.anchor.0 as usize;
+    if *e != not_edit(e.rule, t.before, n) {
         return Err(fail("not IS NOT P"));
     }
     Ok(())
@@ -135,12 +148,16 @@ fn colon_places(step: &Step, respect_comments: bool) -> Vec<usize> {
         .collect()
 }
 
+/// The colon at `c` removed, the token after it unglued.
 fn remove(rule: &'static str, c: usize) -> Edit {
     Edit {
         rule,
         anchor: TokenIndex(c as u32),
-        change: Change::Remove,
-        names: vec![TokenIndex(c as u32), TokenIndex(c as u32 + 1)],
+        range: c..c + 2,
+        with: vec![Item::Kept {
+            token: TokenIndex(c as u32 + 1),
+            glued: false,
+        }],
     }
 }
 
@@ -153,14 +170,8 @@ fn colon_edits(step: &Step) -> Vec<Edit> {
 }
 
 fn colon_check(t: &Transition, e: &Edit) -> Result<(), Violation> {
-    let c = e.anchor;
-    let a = TokenIndex(c.0 + 1);
-    let b = t.after_index(a).ok_or_else(|| fail("token gone"))?;
-    if e.names != [c, a]
-        || t.before.token(c).kind != COLON
-        || t.after_index(c).is_some()
-        || t.after.token(b).glued
-    {
+    let c = e.anchor.0 as usize;
+    if *e != remove(e.rule, c) || t.before.tokens()[c].kind != COLON {
         return Err(fail("not a removed colon"));
     }
     Ok(())
@@ -170,16 +181,19 @@ const EQ: FixRule = FixRule {
     id: "TEST-EQ",
     edits: eq_edits,
     check: Some(eq_check),
+    min_release: None,
 };
 const MOVE: FixRule = FixRule {
     id: "TEST-MOVE",
     edits: not_edits,
     check: Some(not_check),
+    min_release: None,
 };
 const REMOVE: FixRule = FixRule {
     id: "TEST-REMOVE",
     edits: colon_edits,
     check: Some(colon_check),
+    min_release: None,
 };
 
 /// Runs after TEST-EQ and only finds what it wrote: `=` becomes `<>`.
@@ -189,27 +203,36 @@ const NE_AFTER_EQ: FixRule = FixRule {
         let t = step.tokens();
         (0..t.len())
             .filter(|&i| is_word(step, i, "=") && !t[i].glued)
-            .map(|i| replace("TEST-NE", i, "<>", vec![i]))
+            .map(|i| replace("TEST-NE", step, i, "<>"))
             .collect()
     },
     check: Some(|t, e| replace_check(t, e, "=", "<>")),
+    min_release: None,
 };
 
 // Faulty rules.
 
-/// Changes `EQ` without naming it when the right operand is `zbad`.
+/// Glues the `=` to the token before it when the right operand is `zbad`:
+/// written so, it merges with the left operand, a token no edit names.
 const UNNAMED: FixRule = FixRule {
     id: "TEST-UNNAMED",
     edits: |step| {
         eq_places(step)
             .into_iter()
             .map(|i| {
-                let bad = step.token_text(TokenIndex(i as u32 + 1)) == "zbad";
-                replace("TEST-UNNAMED", i, "=", if bad { vec![] } else { vec![i] })
+                let mut e = replace("TEST-UNNAMED", step, i, "=");
+                if step.token_text(TokenIndex(i as u32 + 1)) == "zbad" {
+                    e.with = vec![Item::New {
+                        text: "=".into(),
+                        glued: true,
+                    }];
+                }
+                e
             })
             .collect()
     },
     check: Some(eq_check),
+    min_release: None,
 };
 
 /// Removes a colon even when it and the token before it both carry an
@@ -223,6 +246,7 @@ const DROPS_COMMENT: FixRule = FixRule {
             .collect()
     },
     check: Some(colon_check),
+    min_release: None,
 };
 
 /// Rewrites a macro body.
@@ -232,10 +256,11 @@ const VERBATIM: FixRule = FixRule {
         let t = step.tokens();
         (0..t.len())
             .filter(|&i| t[i].kind == OPAQUE)
-            .map(|i| replace("TEST-VERBATIM", i, "\n  x = y.\n", vec![i]))
+            .map(|i| replace("TEST-VERBATIM", step, i, "\n  x = y.\n"))
             .collect()
     },
     check: Some(|_, _| Ok(())),
+    min_release: None,
 };
 
 /// Names the period of `IF` statements that contain `zbad`.
@@ -245,26 +270,37 @@ const PERIOD_NAMED: FixRule = FixRule {
         step.statements
             .iter()
             .filter(|s| (s.start..s.end).any(|i| step.token_text(TokenIndex(i as u32)) == "zbad"))
-            .map(|s| replace("TEST-PERIOD", s.end - 1, ".", vec![s.end - 1]))
+            .map(|s| replace("TEST-PERIOD", step, s.end - 1, "."))
             .collect()
     },
     check: Some(|_, _| Ok(())),
+    min_release: None,
 };
 
-/// Moves `NOT` into the next statement.
+/// Moves `NOT` into the next statement: behind its `ENDIF`.
 const ACROSS: FixRule = FixRule {
     id: "TEST-ACROSS",
     edits: |step| {
         not_edits(step)
             .into_iter()
-            .map(|e| Edit {
-                rule: "TEST-ACROSS",
-                change: Change::MoveAfter(TokenIndex(e.anchor.0 + 5)),
-                ..e
+            .map(|e| {
+                let n = e.anchor.0 as usize;
+                let mut with: Vec<Item> = (n + 1..n + 6).map(|k| Item::keep(step, k)).collect();
+                with.push(Item::New {
+                    text: "NOT".into(),
+                    glued: false,
+                });
+                Edit {
+                    rule: "TEST-ACROSS",
+                    range: n..n + 6,
+                    with,
+                    ..e
+                }
             })
             .collect()
     },
     check: Some(|_, _| Ok(())),
+    min_release: None,
 };
 
 /// A correct rule whose check is not registered.
@@ -276,29 +312,52 @@ const WRONG_AFTER: FixRule = FixRule {
     edits: |step| {
         eq_places(step)
             .into_iter()
-            .map(|i| replace("TEST-WRONG", i, "==", vec![i]))
+            .map(|i| replace("TEST-WRONG", step, i, "=="))
             .collect()
     },
     check: Some(eq_check),
+    min_release: None,
 };
 
-/// Writes an unterminated literal: the rewritten file does not lex, which
-/// no statement explains.
+/// Writes an unterminated literal: the rewritten file does not lex. Its
+/// statement does not lex on its own either, so it is the one to blame.
 const BREAKS_FILE: FixRule = FixRule {
     id: "TEST-FILE",
     edits: |step| {
         eq_places(step)
             .into_iter()
-            .map(|i| replace("TEST-FILE", i, "'", vec![i]))
+            .map(|i| replace("TEST-FILE", step, i, "'"))
             .collect()
     },
     check: Some(eq_check),
+    min_release: None,
+};
+
+/// Reports an edit whose anchor lies beyond the last token, which no
+/// statement explains.
+const OUTSIDE: FixRule = FixRule {
+    id: "TEST-OUTSIDE",
+    edits: |step| {
+        let n = step.tokens().len();
+        eq_places(step)
+            .into_iter()
+            .map(|_| Edit {
+                rule: "TEST-OUTSIDE",
+                anchor: TokenIndex(n as u32 + 1),
+                range: n + 1..n + 2,
+                with: Vec::new(),
+            })
+            .collect()
+    },
+    check: Some(|_, _| Ok(())),
+    min_release: None,
 };
 
 const PANICS: FixRule = FixRule {
     id: "TEST-PANIC",
     edits: |_| panic!("rule bug"),
     check: None,
+    min_release: None,
 };
 
 // ---- helpers ---------------------------------------------------------------
@@ -308,7 +367,7 @@ fn abap() -> LanguageHint {
 }
 
 fn run(src: &str, rules: &[FixRule]) -> Fixed {
-    fix(src.as_bytes(), &abap(), &Options::default(), rules)
+    fix(src.as_bytes(), &abap(), &Options::default(), rules, None)
 }
 
 fn output(f: &Fixed) -> String {
@@ -332,7 +391,7 @@ fn w005(f: &Fixed) -> Vec<&str> {
 
 /// The rewritten source, before formatting.
 fn rewritten(src: &str, rules: &[FixRule]) -> String {
-    rewrite(src, rules).text.expect("rewritten")
+    rewrite(src, rules, None).text.expect("rewritten")
 }
 
 /// W005 once, naming `rule` and `invariant`, and the output is what
@@ -367,7 +426,7 @@ fn fix_without_rules_is_format() {
     let opts = Options::default();
     for (name, input) in rule_inputs() {
         let hint = LanguageHint::Path(name.clone());
-        let f = fix(&input, &hint, &opts, &[]);
+        let f = fix(&input, &hint, &opts, &[], None);
         assert_eq!(f.result, format(&input, &hint, &opts), "{name}");
         assert!(f.rewrites.is_empty());
     }
@@ -381,7 +440,7 @@ fn fix_of_other_languages_is_format() {
         if format(&input, &hint, &opts).language == Some(Language::Abap) {
             continue;
         }
-        let f = fix(&input, &hint, &opts, &[EQ, MOVE, REMOVE, BREAKS_FILE]);
+        let f = fix(&input, &hint, &opts, &[EQ, MOVE, REMOVE, BREAKS_FILE], None);
         assert_eq!(f.result, format(&input, &hint, &opts), "{name}");
     }
 }
@@ -440,19 +499,22 @@ fn f2_a_change_to_a_token_no_edit_names_is_discarded() {
 
 #[test]
 fn f2_an_unnamed_token_after_a_removed_one_keeps_its_glue() {
-    // Names only the colon: the token after it loses its glue unnamed.
+    // A range of the colon only: the token after it is outside the range
+    // and keeps its glue, so it merges with the token before the colon.
     const COLON_ONLY: FixRule = FixRule {
         id: "TEST-COLON-ONLY",
         edits: |step| {
             colon_places(step, true)
                 .into_iter()
                 .map(|c| Edit {
-                    names: vec![TokenIndex(c as u32)],
+                    range: c..c + 1,
+                    with: Vec::new(),
                     ..remove("TEST-COLON-ONLY", c)
                 })
                 .collect()
         },
         check: Some(|_, _| Ok(())),
+        min_release: None,
     };
     let src = "WRITE:/10 lv_text.\n";
     assert_discarded(&run(src, &[COLON_ONLY]), "TEST-COLON-ONLY", "F.2", src);
@@ -479,11 +541,64 @@ fn f3_the_rules_check_rejects_a_wrong_after() {
 }
 
 #[test]
-fn registry_holds_the_first_three_rules() {
+fn the_cds_registry_holds_cds_fix_001_for_ddls_and_ddlx_with_its_check() {
+    let ids: Vec<&str> = origami_fix::cds::rule_ids().collect();
+    assert_eq!(ids, ["CDS-FIX-001"]);
+    let r = origami_fix::cds::rule("CDS-FIX-001").unwrap();
+    assert!(r.check.is_some());
+    assert_eq!(
+        r.kinds,
+        [origami_core::Language::Ddls, origami_core::Language::Ddlx]
+    );
+    assert!(origami_fix::cds::rule("CDS-FIX-002").is_none());
+    // The ABAP registry does not hold it.
+    assert!(origami_fix::rule("CDS-FIX-001").is_none());
+}
+
+#[test]
+fn registry_holds_the_specified_rules() {
     let ids: Vec<&str> = origami_fix::rule_ids().collect();
-    assert_eq!(ids, ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]);
+    assert_eq!(
+        ids,
+        [
+            "ABAP-FIX-001",
+            "ABAP-FIX-002",
+            "ABAP-FIX-003",
+            "ABAP-FIX-004",
+            "ABAP-FIX-005",
+            "ABAP-FIX-006",
+            "ABAP-FIX-007",
+            "ABAP-FIX-008",
+            "ABAP-FIX-009",
+            "ABAP-FIX-010",
+            "ABAP-FIX-011",
+            "ABAP-FIX-012",
+            "ABAP-FIX-013",
+            "ABAP-FIX-014",
+            "ABAP-FIX-015",
+            "ABAP-FIX-016",
+            "ABAP-FIX-017",
+            "ABAP-FIX-020",
+            "ABAP-FIX-021",
+            "ABAP-FIX-022",
+            "ABAP-FIX-023",
+            "ABAP-FIX-024",
+            "ABAP-FIX-025",
+            "ABAP-FIX-026",
+            "ABAP-FIX-027",
+            "ABAP-FIX-028",
+            "ABAP-FIX-029",
+            "ABAP-FIX-030",
+            "ABAP-FIX-031",
+            "ABAP-FIX-032",
+            "ABAP-FIX-033",
+            "ABAP-FIX-034"
+        ]
+    );
     assert!(origami_fix::rule("ABAP-FIX-001").is_some());
-    assert!(origami_fix::rule("ABAP-FIX-004").is_none());
+    // not planned, not specified as rules
+    assert!(origami_fix::rule("ABAP-FIX-018").is_none());
+    assert!(origami_fix::rule("ABAP-FIX-019").is_none());
 }
 
 // ---- F.4 ---------------------------------------------------------------------
@@ -563,10 +678,14 @@ fn f4_a_named_pragma_is_discarded() {
         edits: |step| {
             eq_places(step)
                 .into_iter()
-                .map(|i| replace("TEST-PRAGMA", i, "=", vec![i, i + 1]))
+                .map(|i| Edit {
+                    range: i..i + 2,
+                    ..replace("TEST-PRAGMA", step, i, "=")
+                })
                 .collect()
         },
         check: Some(|_, _| Ok(())),
+        min_release: None,
     };
     let src = "IF a EQ ##NEEDED b.\nENDIF.\n";
     assert_discarded(&run(src, &[PRAGMA_NAMED]), "TEST-PRAGMA", "F.4", src);
@@ -604,10 +723,24 @@ fn f6_an_edit_across_statements_is_discarded() {
 #[test]
 fn a_difference_outside_statements_discards_the_file() {
     let src = "DATA: lv TYPE i.\nIF a EQ b.\nENDIF.\n";
-    let f = run(src, &[REMOVE, BREAKS_FILE]);
-    assert_discarded(&f, "TEST-FILE", "F.2", src);
+    let f = run(src, &[REMOVE, OUTSIDE]);
+    assert_discarded(&f, "TEST-OUTSIDE", "F.1", src);
     assert!(w005(&f)[0].contains("this file"));
     assert!(f.rewrites.is_empty());
+}
+
+#[test]
+fn a_file_that_does_not_lex_is_blamed_on_the_statement_that_breaks_it() {
+    let src = "DATA: lv TYPE i.\nIF a EQ b.\nENDIF.\n";
+    let f = run(src, &[REMOVE, BREAKS_FILE]);
+    assert_discarded(
+        &f,
+        "TEST-FILE",
+        "F.2",
+        "DATA lv TYPE i.\nIF a EQ b.\nENDIF.\n",
+    );
+    assert!(w005(&f)[0].contains("this statement"));
+    assert_eq!(f.rewrites.len(), 1);
 }
 
 // ---- F.7 ---------------------------------------------------------------------
@@ -632,7 +765,7 @@ fn f8_fix_is_idempotent() {
     let src = "IF NOT x IS INITIAL.\n  DATA: lv TYPE i.\nENDIF.\nIF a EQ b.\nENDIF.\n";
     let once = output(&run(src, &rules));
     let normalized = SourceText::decode(once.as_bytes()).unwrap();
-    assert!(rewrite(normalized.text(), &rules).applied.is_empty());
+    assert!(rewrite(normalized.text(), &rules, None).applied.is_empty());
     let twice = run(&once, &rules);
     assert_eq!(output(&twice), once);
     assert!(twice.rewrites.is_empty());
@@ -687,7 +820,13 @@ fn fix_explained_reports_w005_and_explains_what_was_rewritten() {
     let long = "IF lv_aaaaaaaaaaaaaaaaaaaa EQ lv_bbbbbbbbbbbbbbbbbbbbbbbb AND lv_c EQ lv_dddddddddddddddddddd OR lv_e EQ lv_f.\nENDIF.\n";
     // The second statement fails F.2 and keeps its input; both are broken.
     let src = format!("{long}{}", long.replace("lv_f", "zbad"));
-    let (f, notes) = fix_explained(src.as_bytes(), &abap(), &Options::default(), &[UNNAMED]);
+    let (f, notes) = fix_explained(
+        src.as_bytes(),
+        &abap(),
+        &Options::default(),
+        &[UNNAMED],
+        None,
+    );
     assert_eq!(f, run(&src, &[UNNAMED]));
     assert_eq!(w005(&f).len(), 1);
     assert_eq!(f.rewrites.len(), 3);
@@ -714,6 +853,7 @@ fn fix_explained_of_a_panicking_rule_is_x002_without_notes() {
         &abap(),
         &Options::default(),
         &[PANICS],
+        None,
     );
     assert_eq!(f.result.status, Status::Error);
     assert!(f.result.has(Code::X002));
@@ -744,4 +884,59 @@ fn rewritten_but_already_formatted_input_is_changed() {
             .iter()
             .all(|d| d.code != Code::W001 && d.code != Code::X001)
     );
+}
+
+// ---- idempotence on the cases stress seed 575 found -----------------------------
+
+/// `fix` with the registered rules `ids` at the options of a stress run,
+/// then again over its output: no W005, X001 or X002, and the second run
+/// changes nothing (F.8).
+#[track_caller]
+fn stable(src: &str, ids: &[&str], width: u16, indent: u8, case: origami_core::Case) {
+    let mut opts = Options::default();
+    opts.lang.line_width = width;
+    opts.lang.indent_width = indent;
+    opts.lang.abap_keyword_case = case;
+    let rules: Vec<FixRule> = ids
+        .iter()
+        .map(|id| origami_fix::rule(id).unwrap())
+        .collect();
+    let hint = LanguageHint::Explicit(Language::Abap);
+    let release = origami_core::AbapRelease::parse("7.58");
+    let f = fix(src.as_bytes(), &hint, &opts, &rules, release);
+    assert!(
+        f.result
+            .diagnostics
+            .iter()
+            .all(|d| !matches!(d.code, Code::W005 | Code::X001 | Code::X002)),
+        "{:?}",
+        f.result.diagnostics
+    );
+    let out = f.result.output.expect("output");
+    let again = fix(&out, &hint, &opts, &rules, release);
+    assert!(again.rewrites.is_empty(), "F.8: {:?}", again.rewrites);
+    assert_eq!(again.result.output.as_deref(), Some(&out[..]), "F.8");
+}
+
+#[test]
+fn f8_abap_fix_015_decides_alike_in_any_letter_case() {
+    // A second `TYPE` in the element: the row's `TYPE` counts as a word it
+    // would add, also once `format` wrote it in lower case.
+    let src = "DATA lv_b(2) TYPE c VALUE 'y' !lv_c TYPE string.\n";
+    for case in [origami_core::Case::Lower, origami_core::Case::Upper] {
+        stable(src, &["ABAP-FIX-015"], 55, 8, case);
+    }
+}
+
+#[test]
+fn f8_abap_fix_022_keeps_an_empty_statement_whose_comment_has_nowhere_to_go() {
+    // Only empty statements follow the commented one: they are removed in
+    // the same step, so it stays, and ABAP-FIX-032 converts its comment in
+    // the first run.
+    let src = "INCLUDE zx.\n* note\n....\n";
+    let ids = ["ABAP-FIX-022", "ABAP-FIX-032"];
+    stable(src, &ids, 160, 8, origami_core::Case::Upper);
+    let r = rewrite(src, &[origami_fix::rule("ABAP-FIX-022").unwrap()], None);
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(r.text.as_deref(), Some("INCLUDE zx.\n* note\n.\n"));
 }

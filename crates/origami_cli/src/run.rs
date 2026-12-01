@@ -1,11 +1,11 @@
 //! Execution of stdin mode and path mode, and exit-code aggregation.
 
 use crate::args::{Args, DiagFormat};
-use crate::config::{self, ConfigIssue, FileConfig, Resolver};
+use crate::config::{self, ConfigIssue, FileConfig, FixConfig, Resolver};
 use crate::report::{self, FileReport, Run};
 use origami_core::detect::LanguageHint;
 use origami_core::{
-    Code, Edition, Explained, FixRule, Fixed, FormatResult, Language, Note, Options, Reported,
+    Code, Edition, Explained, Fixed, FormatResult, Language, Note, Options, Reported,
     ReportedRange, Severity, Status,
 };
 use rayon::prelude::*;
@@ -192,12 +192,12 @@ impl<'a> Configs<'a> {
         }
     }
 
-    /// Options for files in `dir`, the fix rules of the config (empty unless
-    /// the run is `origami fix`) and the config file used.
+    /// Options for files in `dir`, the `[fix]` settings of the config (no
+    /// rules unless the run is `origami fix`) and the config file used.
     pub(crate) fn resolve(
         &self,
         dir: &Path,
-    ) -> Result<(Options, Vec<FixRule>, Option<PathBuf>), ConfigIssue> {
+    ) -> Result<(Options, FixConfig, Option<PathBuf>), ConfigIssue> {
         let path = if self.args.no_config {
             None
         } else if let Some(p) = &self.args.config {
@@ -215,7 +215,7 @@ impl<'a> Configs<'a> {
                 at: None,
                 source: None,
             })?;
-            return Ok((o, Vec::new(), None));
+            return Ok((o, FixConfig::default(), None));
         };
         let mut cache = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = cache.entry(path.clone()).or_insert_with(|| {
@@ -230,28 +230,36 @@ impl<'a> Configs<'a> {
             let opts = config::options(&file, self.args, &path)?;
             Ok((opts, file))
         });
-        entry.clone().map(|(o, f)| (o, f.rules(), Some(path)))
+        entry.clone().map(|(o, f)| (o, f.fix(), Some(path)))
     }
 
-    /// W101 reports for unknown keys, one per config file.
+    /// The warnings of each config file: W101 for unknown keys, W102 for
+    /// rules of `fix.rules` that do not run at `fix.abap_release`.
     fn warnings(&self) -> Vec<FileReport> {
         let cache = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
         let mut out: Vec<FileReport> = cache
             .iter()
             .filter_map(|(p, r)| r.as_ref().ok().map(|(_, f)| (p, f)))
-            .filter(|(_, f)| !f.unknown_keys.is_empty())
-            .map(|(p, f)| FileReport {
-                path: p.display().to_string(),
-                language: None,
-                changed: false,
-                status: Status::Skipped,
-                diagnostics: f
+            .map(|(p, f)| {
+                let unknown = f
                     .unknown_keys
                     .iter()
-                    .map(|k| Reported::at_start(Code::W101, format!("Unknown config key `{k}`")))
-                    .collect(),
-                source: None,
+                    .map(|k| Reported::at_start(Code::W101, format!("Unknown config key `{k}`")));
+                let not_running = f
+                    .fix()
+                    .not_running("fix.rules")
+                    .into_iter()
+                    .map(|m| Reported::at_start(Code::W102, m));
+                FileReport {
+                    path: p.display().to_string(),
+                    language: None,
+                    changed: false,
+                    status: Status::Skipped,
+                    diagnostics: unknown.chain(not_running).collect(),
+                    source: None,
+                }
             })
+            .filter(|f| !f.diagnostics.is_empty())
             .collect();
         out.sort_by(|a, b| a.path.cmp(&b.path));
         out
@@ -299,9 +307,11 @@ pub(crate) fn fix_source(
     input: &[u8],
     hint: &LanguageHint,
     opts: &Options,
-    rules: &[FixRule],
+    fix: &FixConfig,
 ) -> Fixed {
-    let mut f = crate::panic::in_core(|| origami_core::fix(input, hint, opts, rules));
+    let mut f = crate::panic::in_core(|| {
+        origami_core::fix_with(input, hint, opts, &fix.rules, &fix.cds, fix.release)
+    });
     complete(input, &mut f.result.diagnostics);
     f
 }
@@ -311,10 +321,11 @@ fn fix_explained_source(
     input: &[u8],
     hint: &LanguageHint,
     opts: &Options,
-    rules: &[FixRule],
+    fix: &FixConfig,
 ) -> (Fixed, Vec<Note>) {
-    let (mut f, notes) =
-        crate::panic::in_core(|| origami_core::fix_explained(input, hint, opts, rules));
+    let (mut f, notes) = crate::panic::in_core(|| {
+        origami_core::fix_explained_with(input, hint, opts, &fix.rules, &fix.cds, fix.release)
+    });
     complete(input, &mut f.result.diagnostics);
     (f, notes)
 }
@@ -326,13 +337,13 @@ fn fix_with_view(
     path: &str,
     input: &[u8],
     hint: &LanguageHint,
-    (opts, rules): (&Options, &[FixRule]),
+    (opts, fix): (&Options, &FixConfig),
     color: bool,
 ) -> (FormatResult, Option<String>) {
     if !args.review {
-        return (fix_source(input, hint, opts, rules).result, None);
+        return (fix_source(input, hint, opts, fix).result, None);
     }
-    let (fixed, notes) = fix_explained_source(input, hint, opts, rules);
+    let (fixed, notes) = fix_explained_source(input, hint, opts, fix);
     let text = |bytes: &[u8]| {
         let text = String::from_utf8_lossy(bytes);
         text.strip_prefix('\u{feff}')

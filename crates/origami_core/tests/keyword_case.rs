@@ -1100,6 +1100,46 @@ fn more_keywords() {
     ]);
 }
 
+/// Keywords that statement grammars once missed: additions (`PERCENTAGE`,
+/// `THEN … UNTIL`, `GIVING`, `VALUE(` of `CLASS-EVENTS`, …), keywords next
+/// to a pragma, and keywords before a name spelled like a keyword. The
+/// names stay names.
+#[test]
+fn keywords_grammars_missed() {
+    for src in [
+        "MOVE a TO b PERCENTAGE 50 LEFT.",
+        "MOVE a TO right.",
+        "ADD a THEN b UNTIL c TO d.",
+        "ADD a THEN b UNTIL c GIVING d ACCORDING TO e.",
+        "ADD a FROM 1 TO 3 GIVING d.",
+        "CLEAR a WITH NULL.",
+        "CLEAR a WITH b IN CHARACTER MODE.",
+        "lo->put( EXPORTING exporting = 1 ).",
+        "lo->put( EXPORTING a = exporting importing = 1 ).",
+        "lo->put( EXPORTING ##needed a = 1 IMPORTING ##needed b = c ).",
+        "METHODS m IMPORTING iv_a ##needed TYPE i iv_b TYPE i.",
+        "METHODS m IMPORTING type TYPE REF TO cl_abap_datadescr RETURNING VALUE(val) TYPE REF TO cl_x.",
+        "METHODS m IMPORTING a TYPE i b TYPE i DEFAULT 1 PREFERRED PARAMETER type.",
+        "METHODS m RAISING RESUMABLE(cx_a) cx_b.",
+        "CLASS-METHODS m IMPORTING like LIKE x.",
+        "CLASS-EVENTS e EXPORTING VALUE(p) TYPE i.",
+        "CLASS c DEFINITION PUBLIC FINAL FOR EVENTS OF zi_entity.\nENDCLASS.",
+        "COMMIT ENTITIES RESPONSES FAILED DATA(f) REPORTED DATA(r).",
+        "COMMIT ENTITIES RESPONSES OF lt_dyn.",
+        "DELETE TABLE itab WITH TABLE KEY ('sk') COMPONENTS ('col2') = 1.",
+        "INSERT LINES OF itab USING KEY ('sk') INTO TABLE jtab.",
+        "x = itab[ KEY ('sk') COMPONENTS ('col1') = 1 ].",
+        "RECEIVE RESULTS FROM FUNCTION 'f' EXCEPTIONS system_failure = 1 MESSAGE msg.",
+        "UPDATE ('zt') FROM TABLE @it INDICATORS (dyn).",
+        "SELECT a FROM t WHERE b = ANY ( SELECT c FROM u ) INTO TABLE @DATA(r).",
+        "SELECT a FROM t WHERE b = SOME ( SELECT c FROM u ) INTO TABLE @DATA(r).",
+        "SELECT a FROM t INTERSECT SELECT a FROM u INTO TABLE @DATA(r).",
+        "WITH +c AS ( SELECT a, SUM( b ) AS s FROM t GROUP BY a ) SELECT * FROM +c INTO TABLE @DATA(r).",
+    ] {
+        check_case_in_both_styles(src);
+    }
+}
+
 /// GEN-CASE-001: a statement without grammar (W003) keeps the case of every
 /// word, also inside constructor expressions.
 #[test]

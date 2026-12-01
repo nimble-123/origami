@@ -1,7 +1,9 @@
 //! Config discovery and merging: defaults, then `origami.toml`, then flags.
 
 use crate::args::{Args, CaseArg, StyleArg};
-use origami_core::{Case, Code, Edition, FixRule, Options, Position, Style};
+use origami_core::{
+    AbapRelease, Case, CdsFixRule, Code, Edition, FixRule, Options, Position, Style,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -20,6 +22,8 @@ pub struct FileConfig {
     /// `fix.rules`: rule IDs, each once, in ID order. Read only for
     /// `origami fix`.
     pub fix_rules: Vec<String>,
+    /// `fix.abap_release`. Read only for `origami fix`.
+    pub abap_release: Option<AbapRelease>,
     pub unknown_keys: Vec<String>,
 }
 
@@ -91,6 +95,11 @@ pub fn parse(text: &str, path: &Path, fix: bool) -> Result<FileConfig, ConfigIss
                 for (fk, fv) in t {
                     if fk == "rules" {
                         c.fix_rules = fix_rules(fv).map_err(issue)?;
+                    } else if fk == "abap_release" {
+                        let r = fv
+                            .as_str()
+                            .ok_or_else(|| issue("`fix.abap_release` must be a string".into()))?;
+                        c.abap_release = Some(abap_release(r, "fix.abap_release").map_err(issue)?);
                     } else {
                         c.unknown_keys.push(format!("fix.{fk}"));
                     }
@@ -121,8 +130,10 @@ fn fix_rules(v: &toml::Value) -> Result<Vec<String>, String> {
 pub(crate) fn known_rules(ids: &[&str], key: &str) -> Result<Vec<String>, String> {
     let mut set = BTreeSet::new();
     for id in ids {
-        if origami_fix::rule(id).is_none() {
-            let known: Vec<&str> = origami_fix::rule_ids().collect();
+        if origami_fix::rule(id).is_none() && origami_fix::cds::rule(id).is_none() {
+            let known: Vec<&str> = origami_fix::rule_ids()
+                .chain(origami_fix::cds::rule_ids())
+                .collect();
             return Err(if known.is_empty() {
                 format!("Unknown rule `{id}` in `{key}`; this version has no rules")
             } else {
@@ -137,13 +148,70 @@ pub(crate) fn known_rules(ids: &[&str], key: &str) -> Result<Vec<String>, String
     Ok(set.into_iter().collect())
 }
 
-impl FileConfig {
-    /// The rules of `fix.rules`, in ID order.
-    pub fn rules(&self) -> Vec<FixRule> {
-        self.fix_rules
+/// An `abap_release` value; an invalid one is an error naming `key`.
+pub(crate) fn abap_release(s: &str, key: &str) -> Result<AbapRelease, String> {
+    AbapRelease::parse(s).ok_or_else(|| {
+        format!("`{key}` must be an ABAP release such as \"7.54\" or \"754\", got `{s}`")
+    })
+}
+
+/// What `origami fix` runs with: the rules of `fix.rules`, ABAP and CDS
+/// (engine stage E4), and `fix.abap_release`.
+#[derive(Debug, Clone, Default)]
+pub struct FixConfig {
+    /// The ABAP rules, in ID order.
+    pub rules: Vec<FixRule>,
+    /// The CDS rules, in ID order.
+    pub cds: Vec<CdsFixRule>,
+    pub release: Option<AbapRelease>,
+}
+
+impl FixConfig {
+    /// The rules of the registered IDs `ids`, and `release`.
+    pub(crate) fn of(ids: &[String], release: Option<AbapRelease>) -> FixConfig {
+        FixConfig {
+            rules: ids.iter().filter_map(|id| origami_fix::rule(id)).collect(),
+            cds: ids
+                .iter()
+                .filter_map(|id| origami_fix::cds::rule(id))
+                .collect(),
+            release,
+        }
+    }
+
+    /// The IDs of all its rules, in ID order.
+    pub(crate) fn ids(&self) -> Vec<&'static str> {
+        let mut ids: Vec<&'static str> = self.rules.iter().map(|r| r.id).collect();
+        ids.extend(self.cds.iter().map(|r| r.id));
+        ids.sort_unstable();
+        ids
+    }
+
+    /// The W102 messages: one for each rule that does not run at the
+    /// release, naming `key`, the setting or argument the rules came from.
+    pub(crate) fn not_running(&self, key: &str) -> Vec<String> {
+        let release = match self.release {
+            Some(r) => format!("is {r}"),
+            None => "is not set".into(),
+        };
+        self.rules
             .iter()
-            .filter_map(|id| origami_fix::rule(id))
+            .filter(|r| !r.runs_at(self.release))
+            .filter_map(|r| {
+                let min = r.min_release?;
+                Some(format!(
+                    "`{}` in `{key}` does not run: it needs `abap_release` {min} or later, and `abap_release` {release}",
+                    r.id
+                ))
+            })
             .collect()
+    }
+}
+
+impl FileConfig {
+    /// The rules of `fix.rules`, in ID order, and `fix.abap_release`.
+    pub fn fix(&self) -> FixConfig {
+        FixConfig::of(&self.fix_rules, self.abap_release)
     }
 }
 
@@ -305,5 +373,66 @@ impl Resolver {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(dir, found.clone());
         found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FixConfig, parse};
+    use origami_core::{AbapRelease, FixRule};
+    use std::path::Path;
+
+    fn release(text: &str) -> Result<Option<AbapRelease>, String> {
+        parse(text, Path::new("origami.toml"), true)
+            .map(|c| c.abap_release)
+            .map_err(|i| i.message)
+    }
+
+    #[test]
+    fn abap_release_is_read_for_fix_only() {
+        let r = |s: &str| release(&format!("[fix]\nabap_release = {s}\n"));
+        assert_eq!(r("\"7.54\""), Ok(AbapRelease::parse("7.54")));
+        assert_eq!(r("\"754\""), Ok(AbapRelease::parse("7.54")));
+        assert_eq!(release("[fix]\nrules = []\n"), Ok(None));
+        for bad in ["\"7.5\"", "\"latest\"", "\"\""] {
+            let m = r(bad).unwrap_err();
+            assert!(
+                m.contains("`fix.abap_release` must be an ABAP release"),
+                "{m}"
+            );
+        }
+        assert_eq!(
+            r("7.54").unwrap_err(),
+            "`fix.abap_release` must be a string"
+        );
+        // The plain command does not read the section.
+        let plain = parse("[fix]\nabap_release = 7\n", Path::new("o.toml"), false);
+        assert_eq!(plain.map(|c| c.abap_release).ok(), Some(None));
+    }
+
+    #[test]
+    fn a_rule_below_its_minimum_release_is_named() {
+        const NEEDS_754: FixRule = FixRule {
+            id: "ABAP-FIX-900",
+            edits: |_| Vec::new(),
+            check: None,
+            min_release: Some(AbapRelease::new(7, 54)),
+        };
+        let mut rules = vec![origami_fix::rule("ABAP-FIX-001").unwrap(), NEEDS_754];
+        let at = |rules: &Vec<FixRule>, release| {
+            FixConfig {
+                rules: rules.clone(),
+                cds: Vec::new(),
+                release: AbapRelease::parse(release),
+            }
+            .not_running("fix.rules")
+        };
+        let needs = "`ABAP-FIX-900` in `fix.rules` does not run: it needs `abap_release` 7.54 or later, and `abap_release`";
+        assert_eq!(at(&rules, ""), [format!("{needs} is not set")]);
+        assert_eq!(at(&rules, "7.50"), [format!("{needs} is 7.50")]);
+        assert!(at(&rules, "7.54").is_empty());
+        assert!(at(&rules, "816").is_empty());
+        rules.remove(1);
+        assert!(at(&rules, "").is_empty());
     }
 }

@@ -55,12 +55,12 @@ pub fn parse(p: &mut P) -> Option<Stmt> {
             p.pos = start;
             return None;
         }
-        let eml_ops = ["OPERATIONS", "PRIVILEGED", "FORWARDING"]
-            .iter()
-            .any(|w| p.is(start + 2, w));
-        if (w0 == "READ" || w0 == "MODIFY")
-            && (p.is(start + 1, "ENTITIES") || p.is(start + 1, "ENTITY"))
-            && !eml_ops
+        let augmenting = w0 == "MODIFY"
+            && p.is(start + 1, "AUGMENTING")
+            && (p.is(start + 2, "ENTITIES") || p.is(start + 2, "ENTITY"));
+        if ((w0 == "READ" || w0 == "MODIFY")
+            && (p.is(start + 1, "ENTITIES") || p.is(start + 1, "ENTITY")))
+            || augmenting
         {
             let saved = p.c.mark();
             if let Some(d) = eml(p) {
@@ -72,8 +72,9 @@ pub fn parse(p: &mut P) -> Option<Stmt> {
             return None;
         }
         // `CALL METHOD OF obj 'name'` (OLE) is a keyword statement.
+        // `CALL BADI badi->meth …` has the parameter list of `CALL METHOD`.
         if w0 == "CALL"
-            && (p.is(start + 1, "FUNCTION") || p.is(start + 1, "METHOD"))
+            && (p.is(start + 1, "FUNCTION") || p.is(start + 1, "METHOD") || p.is(start + 1, "BADI"))
             && !(p.is(start + 1, "METHOD") && p.is(start + 2, "OF"))
         {
             let saved = p.c.mark();
@@ -186,6 +187,7 @@ const FIRST_OPERAND_KEYWORDS: &[(&[&str], &str)] = &[
     (&["AT", "SELECTION-SCREEN"], "OUTPUT"),
     (&["SELECTION-SCREEN"], "SKIP"),
     (&["SELECTION-SCREEN"], "ULINE"),
+    (&["COMMIT", "ENTITIES"], "RESPONSES"),
 ];
 
 /// How the parts between keywords are parsed.
@@ -418,6 +420,8 @@ static SPECS: &[Spec] = &[
             "LANGUAGE",
             "EXTENSION TYPE",
             "PROGRAM TYPE",
+            "VALUES",
+            "USING KEY",
         ],
         bare: false,
         ..spec(&["INSERT"])
@@ -451,7 +455,13 @@ static SPECS: &[Spec] = &[
         ..spec(&["READ", "TABLE"])
     },
     Spec {
-        words: &["WITH", "INITIAL"],
+        words: &[
+            "WITH",
+            "INITIAL",
+            "IN CHARACTER MODE",
+            "IN BYTE MODE",
+            "NULL",
+        ],
         bare: false,
         ..spec(&["CLEAR"])
     },
@@ -565,6 +575,8 @@ static SPECS: &[Spec] = &[
             "MODE",
             "FROM",
             "TO",
+            // Obsolete: `REPLACE sub WITH new INTO dobj`.
+            "INTO",
         ],
         bare: false,
         ..spec(&["REPLACE"])
@@ -618,6 +630,7 @@ static SPECS: &[Spec] = &[
             "INCREMENT",
             "RANGE",
             "UNASSIGN",
+            "TYPE HANDLE",
         ],
         bare: false,
         ..spec(&["ASSIGN"])
@@ -665,6 +678,7 @@ static SPECS: &[Spec] = &[
             "CLIENT SPECIFIED",
             "USING CLIENT",
             "CONNECTION",
+            "COMPONENTS",
         ],
         logical_clauses: LOGIC_WHERE,
         bare: false,
@@ -727,6 +741,7 @@ static SPECS: &[Spec] = &[
             "MEMORY",
             "ENABLED",
             "FOR BEHAVIOR OF",
+            "FOR EVENTS OF",
         ],
         bare: false,
         ..spec(&["CLASS"])
@@ -758,7 +773,7 @@ static SPECS: &[Spec] = &[
         ..spec(&["CONDENSE"])
     },
     Spec {
-        words: &["TO", "UPPER", "LOWER", "CASE"],
+        words: &["TO", "UPPER", "LOWER", "CASE", "USING"],
         bare: false,
         ..spec(&["TRANSLATE"])
     },
@@ -894,7 +909,7 @@ static SPECS: &[Spec] = &[
     },
     Spec {
         clauses: &["RESPONSE OF", "FAILED", "REPORTED", "MAPPED"],
-        words: &["IN", "SIMULATION", "MODE"],
+        words: &["IN", "SIMULATION", "MODE", "RESPONSES OF", "RESPONSES"],
         ..spec(&["COMMIT", "ENTITIES"])
     },
     spec(&["ROLLBACK", "ENTITIES"]),
@@ -910,6 +925,8 @@ static SPECS: &[Spec] = &[
             "IN",
             "LOCAL",
             "MODE",
+            "FORWARDING",
+            "PRIVILEGED",
         ],
         bare: false,
         ..spec(&["GET", "PERMISSIONS"])
@@ -1236,6 +1253,9 @@ static SPECS: &[Spec] = &[
     },
     Spec {
         clauses: &["TO"],
+        // Obsolete sequences: `ADD a THEN b UNTIL z {TO|GIVING} r [ACCORDING
+        // TO sel]`, `ADD a FROM i TO j GIVING r`.
+        words: &["THEN", "UNTIL", "GIVING", "ACCORDING TO", "FROM"],
         bare: false,
         ..spec(&["ADD"])
     },
@@ -1256,7 +1276,7 @@ static SPECS: &[Spec] = &[
     },
     Spec {
         clauses: &["TO"],
-        words: &["EXACT"],
+        words: &["EXACT", "PERCENTAGE"],
         bare: false,
         ..spec(&["MOVE"])
     },
@@ -1518,18 +1538,6 @@ static SPECS: &[Spec] = &[
         all_clauses: true,
 
         ..spec(&["MERGE", "INTO"])
-    },
-    Spec {
-        clauses: &["MAPPED", "FAILED", "REPORTED", "RESULT"],
-        words: &["FORWARDING", "PRIVILEGED", "OPERATIONS"],
-        bare: false,
-        ..spec(&["MODIFY", "ENTITIES"])
-    },
-    Spec {
-        clauses: &["RESULT", "FAILED", "REPORTED"],
-        words: &["PRIVILEGED", "OPERATIONS"],
-        bare: false,
-        ..spec(&["READ", "ENTITIES"])
     },
     // ---- rare and obsolete statements (abaplint statement catalog) --------
     Spec {
@@ -1900,7 +1908,7 @@ static SPECS: &[Spec] = &[
     },
     Spec {
         clauses: &["IMPORTING", "TABLES", "CHANGING", "EXCEPTIONS"],
-        words: &["KEEPING TASK", "OTHERS"],
+        words: &["KEEPING TASK", "OTHERS", "MESSAGE"],
         bare: false,
         ..spec(&["RECEIVE", "RESULTS", "FROM", "FUNCTION"])
     },
@@ -2029,7 +2037,7 @@ static SPECS: &[Spec] = &[
         ..spec(&["PUT"])
     },
     Spec {
-        words: &["WITH", "USING"],
+        words: &["WITH", "USING", "ONLY"],
         bare: false,
         ..spec(&["OVERLAY"])
     },
@@ -2735,12 +2743,19 @@ fn spec_body(p: &mut P, spec: &Spec, first_gap: bool) -> Option<Doc> {
     let mut clause_at = None;
     while !p.at_end() {
         let i = p.pos;
-        // `EXCEPTIONS … OTHERS = n`; `EVENTS e EXPORTING VALUE(p) …`
-        let event_value = spec.lead == ["EVENTS"]
+        // `EXCEPTIONS … OTHERS = n`; `[CLASS-]EVENTS e EXPORTING VALUE(p) …`;
+        // `MOVE … PERCENTAGE perc LEFT|RIGHT` (the last word).
+        let event_value = matches!(spec.lead, ["EVENTS"] | ["CLASS-EVENTS"])
             && p.is(i, "VALUE")
             && p.glued(i + 1)
             && p.kind(i + 1) == LPAREN;
+        let percentage_side = spec.lead == ["MOVE"]
+            && (p.is(i, "LEFT") || p.is(i, "RIGHT"))
+            && i + 1 == p.end
+            && i >= 2
+            && p.is(i - 2, "PERCENTAGE");
         if event_value
+            || percentage_side
             || (in_exceptions && p.is(i, "OTHERS") && p.is(i + 1, "=") && !p.glued(i + 1))
         {
             current.push(gap(p, i, skip));
@@ -3372,6 +3387,7 @@ fn subquery(p: &mut P, lp: usize, rp: usize) -> Option<Doc> {
         if !q.at_end() {
             return None;
         }
+        mark_sql_keywords(&mut q, lp + 1, rp);
         b::concat(vec![head, body])
     };
     // Flat: `( SELECT … )`. Broken: the query on its own lines, one level
@@ -3541,6 +3557,7 @@ const SQL_WORDS: &[&str] = &[
     "INTO",
     "UNION",
     "INTERSECT",
+    "EXCEPT",
 ];
 
 /// SQL functions written as keywords when a bracket follows (`COUNT( * )`,
@@ -3621,7 +3638,26 @@ fn mark_sql_keywords(p: &mut P, from: usize, to: usize) {
                 "ROWS" | "UNBOUNDED" | "PRECEDING" | "FOLLOWING" => true,
                 "CURRENT" => p.is(k + 1, "ROW"),
                 "ROW" => k > from && p.is(k - 1, "CURRENT"),
-                "ALL" => k > from && p.is(k - 1, "UNION"),
+                "ALL" if k > from && p.is(k - 1, "UNION") => true,
+                // `col > ALL ( SELECT … )`
+                "ALL" | "ANY" | "SOME" => p.kind(k + 1) == LPAREN && p.is(k + 2, "SELECT"),
+                // `UPDATE … INDICATORS [NOT] SET STRUCTURE ind`,
+                // `INDICATORS (syntax)`
+                "INDICATORS" => {
+                    p.is(k + 1, "SET")
+                        || (p.is(k + 1, "NOT") && p.is(k + 2, "SET"))
+                        || p.kind(k + 1) == LPAREN
+                }
+                "SET" => {
+                    k > from
+                        && (p.is(k - 1, "INDICATORS")
+                            || (p.is(k - 1, "NOT") && p.is(k - 2, "INDICATORS")))
+                }
+                "STRUCTURE" => {
+                    k > from + 1
+                        && p.is(k - 1, "SET")
+                        && (p.is(k - 2, "INDICATORS") || p.is(k - 2, "NOT"))
+                }
                 // `ORDER BY col DESCENDING NULLS FIRST`; a column may be
                 // called `first`.
                 "NULLS" => p.is(k + 1, "FIRST") || p.is(k + 1, "LAST"),
@@ -3829,8 +3865,10 @@ fn decl_tokens(p: &mut P, from: usize, to: usize) -> Vec<Doc> {
             prev_kw = None;
             continue;
         }
-        let operand_slot = prev_kw.as_deref().is_some_and(takes_operand)
-            && !prev_kw.as_deref().is_some_and(|pk| keyword_after(pk, &w));
+        // `PREFERRED PARAMETER name` in a method signature.
+        let operand_slot = (prev_kw.as_deref().is_some_and(takes_operand)
+            && !prev_kw.as_deref().is_some_and(|pk| keyword_after(pk, &w)))
+            || (i >= from + 2 && p.is(i - 1, "PARAMETER") && p.is(i - 2, "PREFERRED"));
         // After COMPONENTS, words are field names unless they start the
         // next key clause.
         let ends_components = matches!(
@@ -4415,18 +4453,32 @@ const RAP_PARAM_OPERAND: &[&str] = &[
 const FORM_SECTIONS: &[&str] = &["TABLES", "USING", "CHANGING", "RAISING"];
 
 fn is_section(p: &P, i: usize, sections: &[&str]) -> bool {
-    // A parameter may be named like a section keyword (`IMPORTING importing TYPE i`).
+    // A parameter may be named like a section keyword (`IMPORTING importing
+    // TYPE i`), and the first parameter of a section like `TYPE` or `LIKE`
+    // (`IMPORTING type TYPE i`).
+    let typing = |k: usize| p.is(k, "TYPE") || p.is(k, "LIKE");
     p.kind(i) == WORD
         && !p.glued(i)
         && sections.contains(&p.upper(i).as_str())
         && !operand_follows_glued(p, i)
-        && !(p.is(i + 1, "TYPE") || p.is(i + 1, "LIKE"))
+        && !(typing(i + 1) && !typing(i + 2))
+}
+
+/// `RESUMABLE(cx)` in a `RAISING` section `from..to`.
+fn mark_resumable(p: &mut P, from: usize, to: usize) {
+    for k in from..to {
+        if p.is(k, "RESUMABLE") && p.glued(k + 1) && p.kind(k + 1) == LPAREN {
+            p.c.keywords.push(k);
+        }
+    }
 }
 
 /// Start of a parameter: `name TYPE|LIKE`, or `VALUE(name)`/`REFERENCE(name)`
-/// followed by `TYPE|LIKE`.
+/// followed by `TYPE|LIKE`; pragmas may stand in between (`name ##NEEDED
+/// TYPE i`).
 fn param_start(p: &P, i: usize) -> bool {
-    if p.kind(i) != WORD || p.glued(i) {
+    // `PREFERRED PARAMETER type`: the name of a parameter, not one.
+    if p.kind(i) != WORD || p.glued(i) || (p.is(i, "PARAMETER") && p.is(i - 1, "PREFERRED")) {
         return false;
     }
     let mut j = i + 1;
@@ -4435,6 +4487,9 @@ fn param_start(p: &P, i: usize) -> bool {
             Some(close) => j = close + 1,
             None => return false,
         }
+    }
+    while p.kind(j) == PRAGMA {
+        j += 1;
     }
     p.is(j, "TYPE") || p.is(j, "LIKE") || p.is(j, "STRUCTURE")
 }
@@ -4691,6 +4746,7 @@ fn method_item_inner(p: &mut P, name: usize, sections_kw: &[&str]) -> Option<Met
         let mut params: Vec<(usize, usize)> = Vec::new();
         let raising = p.is(i, "RAISING");
         if raising {
+            mark_resumable(p, j, section_end);
             while j < section_end {
                 let mut e = j + 1;
                 while e < section_end && p.glued(e) {
@@ -4816,6 +4872,9 @@ fn method_table(p: &mut P, mut i: usize, below: bool) -> Option<Doc> {
             // list) stays on one line.
             if (j..section_end).any(|k| k > j && p.c.commented[k]) {
                 return None;
+            }
+            if p.is(i, "RAISING") {
+                mark_resumable(p, j, section_end);
             }
             // RAP handler parameters: `keys FOR ACTION Travel~accept RESULT
             // result`, `REQUEST requested FOR Travel RESULT result`.
@@ -4980,18 +5039,25 @@ fn take_kw(p: &mut P, head: &mut Vec<Doc>) {
     p.pos += 1;
 }
 
-/// `READ ENTITIES OF … | READ ENTITY … | MODIFY ENTITIES OF … | MODIFY ENTITY …`
+/// `READ ENTITIES OF … | READ ENTITY … | MODIFY [AUGMENTING] ENTITIES OF … |
+/// MODIFY [AUGMENTING] ENTITY … | READ|MODIFY ENTITIES … OPERATIONS …`
 /// (ABAP-EML-001). After every keyword that takes an operand, the next token
 /// is an operand, so `REPORTED reported` works.
 fn eml(p: &mut P) -> Option<Doc> {
     let start = p.pos;
-    let mut head = vec![p.kw(start), p.sp(start + 1), p.kw(start + 1)];
-    let plural = p.is(start + 1, "ENTITIES");
-    p.pos = start + 2;
-    if plural {
-        if !p.is(p.pos, "OF") {
-            return None;
-        }
+    let mut head = vec![p.kw(start)];
+    let mut k = start + 1;
+    // `MODIFY AUGMENTING ENTITY|ENTITIES`
+    if p.is(k, "AUGMENTING") {
+        head.extend([p.sp(k), p.kw(k)]);
+        k += 1;
+    }
+    head.extend([p.sp(k), p.kw(k)]);
+    let plural = p.is(k, "ENTITIES");
+    p.pos = k + 1;
+    // The dynamic form `ENTITIES [options] OPERATIONS op_tab [responses]`.
+    let dynamic = plural && !p.is(p.pos, "OF");
+    if plural && !dynamic {
         take_kw(p, &mut head);
         head.push(p.sp(p.pos));
         head.push(p.operand()?);
@@ -5003,11 +5069,20 @@ fn eml(p: &mut P) -> Option<Doc> {
             }
         } else if p.is(p.pos, "PRIVILEGED") {
             take_kw(p, &mut head);
+        } else if p.is(p.pos, "FORWARDING") && p.is(p.pos + 1, "PRIVILEGED") {
+            take_kw(p, &mut head);
+            take_kw(p, &mut head);
         } else {
             break;
         }
     }
-    if !plural {
+    if dynamic {
+        if !p.is(p.pos, "OPERATIONS") {
+            return None;
+        }
+        take_kw(p, &mut head);
+    }
+    if !plural || dynamic {
         head.push(p.sp(p.pos));
         head.push(p.operand()?);
     }
@@ -5060,8 +5135,8 @@ fn eml(p: &mut P) -> Option<Doc> {
                 op_open = false;
                 entity_line = true;
             }
-            "FAILED" | "REPORTED" | "MAPPED" | "RESULT" | "LINK" => {
-                let level = if matches!(w.as_str(), "RESULT" | "LINK") {
+            "FAILED" | "REPORTED" | "MAPPED" | "RESULT" | "LINK" | "REQUEST" => {
+                let level = if matches!(w.as_str(), "RESULT" | "LINK" | "REQUEST") {
                     op_level
                 } else {
                     1
@@ -5074,6 +5149,25 @@ fn eml(p: &mut P) -> Option<Doc> {
                     level,
                     first: i,
                     content: vec![kw, sp, value],
+                    data: vec![],
+                });
+                op_open = false;
+            }
+            // `MODIFY AUGMENTING …`: an operation `RELATING TO orig BY rela`.
+            "RELATING" if p.is(i + 1, "TO") => {
+                let mut content = vec![p.kw(i), p.sp(i + 1), p.kw(i + 1)];
+                p.pos = i + 2;
+                content.extend([p.sp(p.pos), p.operand()?]);
+                if !p.is(p.pos, "BY") {
+                    return None;
+                }
+                content.extend([p.sp(p.pos), p.kw(p.pos)]);
+                p.pos += 1;
+                content.extend([p.sp(p.pos), p.operand()?]);
+                lines.push(EmlLine {
+                    level: op_level,
+                    first: i,
+                    content,
                     data: vec![],
                 });
                 op_open = false;
@@ -5141,7 +5235,7 @@ fn eml(p: &mut P) -> Option<Doc> {
             _ => return None,
         }
     }
-    if lines.is_empty() {
+    if lines.is_empty() && !dynamic {
         return None;
     }
     let mut body = Vec::new();
@@ -5349,6 +5443,154 @@ fn call_with_groups(p: &mut P) -> Option<Doc> {
 mod tests {
     use super::SQL_FUNCTIONS;
     use crate::block_pairs::AGGREGATES;
+    use crate::keyword_words;
+
+    #[test]
+    fn method_parameters_named_like_keywords() {
+        let cases: &[(&str, &[&str])] = &[
+            (
+                "methods m importing type type i.",
+                &["METHODS", "IMPORTING", "TYPE"],
+            ),
+            (
+                "methods m importing like like x.",
+                &["METHODS", "IMPORTING", "LIKE"],
+            ),
+            (
+                "methods m importing importing type i.",
+                &["METHODS", "IMPORTING", "TYPE"],
+            ),
+            (
+                "methods m importing a type i preferred parameter type.",
+                &["METHODS", "IMPORTING", "TYPE", "PREFERRED", "PARAMETER"],
+            ),
+        ];
+        for (src, kw) in cases {
+            assert_eq!(keyword_words(src), *kw, "{src}");
+        }
+    }
+
+    #[test]
+    fn eml_forms_and_names_after_responses() {
+        let cases: &[(&str, &[&str])] = &[
+            (
+                "modify entities in local mode operations op failed mapped reported failed.",
+                &[
+                    "MODIFY",
+                    "ENTITIES",
+                    "IN",
+                    "LOCAL",
+                    "MODE",
+                    "OPERATIONS",
+                    "FAILED",
+                    "REPORTED",
+                ],
+            ),
+            (
+                "read entities forwarding privileged operations operations result result.",
+                &[
+                    "READ",
+                    "ENTITIES",
+                    "FORWARDING",
+                    "PRIVILEGED",
+                    "OPERATIONS",
+                    "RESULT",
+                ],
+            ),
+            (
+                "modify augmenting entity e update from a relating to relating by by.",
+                &[
+                    "MODIFY",
+                    "AUGMENTING",
+                    "ENTITY",
+                    "UPDATE",
+                    "FROM",
+                    "RELATING",
+                    "TO",
+                    "BY",
+                ],
+            ),
+            (
+                "modify entity privileged e execute a from k request request result r.",
+                &[
+                    "MODIFY",
+                    "ENTITY",
+                    "PRIVILEGED",
+                    "EXECUTE",
+                    "FROM",
+                    "REQUEST",
+                    "RESULT",
+                ],
+            ),
+            (
+                "call badi lo_badi->m exporting a = 1.",
+                &["CALL", "BADI", "EXPORTING"],
+            ),
+        ];
+        for (src, kw) in cases {
+            assert_eq!(keyword_words(src), *kw, "{src}");
+        }
+    }
+
+    #[test]
+    fn pragma_in_front_of_a_parameter_type() {
+        assert_eq!(
+            keyword_words("methods m importing a ##needed type i b type i."),
+            ["METHODS", "IMPORTING", "TYPE", "TYPE"]
+        );
+    }
+
+    #[test]
+    fn additions_of_keyword_statements() {
+        let cases: &[(&str, &[&str])] = &[
+            (
+                "move a to b percentage 50 right.",
+                &["MOVE", "TO", "PERCENTAGE", "RIGHT"],
+            ),
+            ("move a to right.", &["MOVE", "TO"]),
+            (
+                "add a then b until c giving d according to e.",
+                &["ADD", "THEN", "UNTIL", "GIVING", "ACCORDING", "TO"],
+            ),
+            (
+                "clear a with b in byte mode.",
+                &["CLEAR", "WITH", "IN", "BYTE", "MODE"],
+            ),
+            (
+                "commit entities responses failed f.",
+                &["COMMIT", "ENTITIES", "RESPONSES", "FAILED"],
+            ),
+            (
+                "class-events e exporting value(p) type i.",
+                &["CLASS-EVENTS", "EXPORTING", "VALUE", "TYPE"],
+            ),
+            (
+                "methods m raising resumable(cx_a) cx_b.",
+                &["METHODS", "RAISING", "RESUMABLE"],
+            ),
+            (
+                "update t from table @it indicators not set structure s.",
+                &[
+                    "UPDATE",
+                    "FROM",
+                    "TABLE",
+                    "INDICATORS",
+                    "NOT",
+                    "SET",
+                    "STRUCTURE",
+                ],
+            ),
+            (
+                "select a from t where b > all ( select c from u ) into table @r.",
+                &[
+                    "SELECT", "FROM", "WHERE", "ALL", "SELECT", "FROM", "INTO", "TABLE",
+                ],
+            ),
+        ];
+        for (src, kw) in cases {
+            assert_eq!(keyword_words(src), *kw, "{src}");
+        }
+    }
 
     #[test]
     fn every_aggregate_function_is_a_sql_function() {

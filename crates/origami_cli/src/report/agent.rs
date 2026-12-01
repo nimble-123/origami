@@ -35,6 +35,9 @@ fn hint(code: Code) -> &'static str {
             "A rewrite failed its check, so the statement was kept as written; nothing to do except report it."
         }
         Code::W101 => "Remove or fix the key in origami.toml.",
+        Code::W102 => {
+            "Set fix.abap_release in origami.toml to the release the code runs on, or remove the rule from fix.rules."
+        }
         Code::X001 | Code::X002 => {
             "Internal error; the file was not changed. Report it with the file."
         }

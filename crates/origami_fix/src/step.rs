@@ -1,5 +1,7 @@
 //! The input of one pipeline step.
 
+use crate::Release;
+use origami_abap::block_pairs::Role;
 use origami_abap::structure;
 use origami_syntax::{
     Diagnostic, SourceText, Token, TokenIndex, TokenStream, Trivia, TriviaPosition,
@@ -17,21 +19,43 @@ pub struct Step {
     /// Token ranges of the statements, each up to and including its period
     /// (the structural pass, `origami_abap::structure`).
     pub statements: Vec<Range<usize>>,
+    /// The configured `abap_release`, the same in every step of a run; `None`
+    /// when it is not set.
+    pub release: Option<Release>,
     /// Indices into `stream.trivia` of the comments. Their anchors ascend,
     /// which those of all trivia do not (whitespace before an end-of-line
     /// comment leads the next token).
     comments: Vec<usize>,
+    /// For each statement, its role in a block (the structural pass), and
+    /// for an opener or closer the statement it pairs with.
+    roles: Vec<Option<Role>>,
+    pairs: Vec<Option<usize>>,
 }
 
 impl Step {
     /// Lexes `text` and runs the structural pass; an error there is E001 to
-    /// E004.
+    /// E004. The step has no release.
     pub fn new(text: String) -> Result<Step, Diagnostic> {
         let stream = origami_abap::lex(&SourceText::from_normalized(text.as_str()))?;
-        let statements = structure::check(&text, &stream)?
+        let (statements, roles): (Vec<_>, Vec<_>) = structure::check(&text, &stream)?
             .into_iter()
-            .map(|s| s.tokens)
-            .collect();
+            .map(|s| (s.tokens, s.role))
+            .unzip();
+        // The structural pass accepted the pairs, so a stack of the open
+        // openers finds them.
+        let mut pairs = vec![None; roles.len()];
+        let mut open = Vec::new();
+        for (s, role) in roles.iter().enumerate() {
+            match role {
+                Some(Role::Opener(_)) => open.push(s),
+                Some(Role::Closer) => {
+                    if let Some(o) = open.pop() {
+                        (pairs[o], pairs[s]) = (Some(s), Some(o));
+                    }
+                }
+                _ => {}
+            }
+        }
         let comments = (0..stream.trivia.len())
             .filter(|&k| stream.trivia[k].is_comment())
             .collect();
@@ -39,7 +63,10 @@ impl Step {
             text,
             stream,
             statements,
+            release: None,
             comments,
+            roles,
+            pairs,
         })
     }
 
@@ -60,6 +87,27 @@ impl Step {
         let i = i.0 as usize;
         let k = self.statements.partition_point(|s| s.end <= i);
         self.statements.get(k).filter(|s| s.contains(&i)).map(|_| k)
+    }
+
+    /// Whether statement `s` opens or closes a block (docs/REWRITES.md,
+    /// "Terms", "Blocks"): `IF`, `ENDIF`, `METHOD`, `CLASS … DEFINITION`
+    /// and so on, as the structural pass pairs them; not `ELSE`, `WHEN` or
+    /// the visibility sections.
+    pub fn opens_or_closes_block(&self, s: usize) -> bool {
+        matches!(self.roles[s], Some(Role::Opener(_) | Role::Closer))
+    }
+
+    /// The role of statement `s` in a block: an opener with the word of its
+    /// closer, an intermediate (`ELSE`, `WHEN`, a visibility section) or a
+    /// closer; `None` for any other statement.
+    pub fn block_role(&self, s: usize) -> Option<Role> {
+        self.roles[s]
+    }
+
+    /// For an opener the closer the structural pass pairs it with, for a
+    /// closer its opener.
+    pub fn block_pair(&self, s: usize) -> Option<usize> {
+        self.pairs[s]
     }
 
     /// The comments attached to token `i` in `position`, in source order.

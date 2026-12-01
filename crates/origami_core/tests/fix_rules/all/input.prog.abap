@@ -8,6 +8,8 @@ CLASS lcl_demo DEFINITION.
   PUBLIC SECTION.
     METHODS: run IMPORTING io_object TYPE REF TO object
                  RETURNING VALUE(rv_ok) TYPE abap_bool.
+    METHODS handle IMPORTING !iv_event TYPE i !iv_other TYPE i !text TYPE string.
+    METHODS: on_changed FOR EVENT changed OF lcl_demo IMPORTING !e_row !e_column !sender.
 ENDCLASS.
 
 CLASS lcl_demo IMPLEMENTATION.
@@ -31,6 +33,7 @@ CLASS lcl_demo IMPLEMENTATION.
     CHECK: lv_count EQ 1, NOT lv_other IS INITIAL.
     rv_ok = xsdbool( NOT lv_count IS INITIAL AND lv_other GE p_max ).
     lv_other := lv_count.
+    lv_other = 1..
 
     LOOP AT lt_items ASSIGNING <ls_item> WHERE table_line GT p_max AND NOT table_line IS INITIAL.
       lv_count = lv_count + 1.
@@ -49,6 +52,27 @@ CLASS lcl_demo IMPLEMENTATION.
           lv_late TYPE i.
     DATA: lv_pragma TYPE i ##NEEDED.
 
+    " the rules ABAP-FIX-004 to 009
+    MOVE lv_count TO lv_other.
+    MOVE: lv_other TO lv_count.
+    MOVE lv_count TO lv_other ##NEEDED.
+    MOVE EXACT lv_count TO lv_other.
+    MOVE: lv_count TO lv_other, lv_other TO lv_count.
+    MOVE io_object->check( EXPORTING iv_a = 1 ) TO rv_ok.
+    ADD 1 TO lv_count.
+    ADD: 2 TO lv_count.
+    SUBTRACT lv_other FROM lv_count. " one less
+    MULTIPLY lv_count BY p_max.
+    DIVIDE lv_count BY 2.
+    ADD lv_count THEN lv_other UNTIL p_max GIVING lv_late.
+    IF ( lv_count EQ 1 AND NOT lv_other IS INITIAL ).
+      lv_count = 8.
+    ENDIF.
+    CHECK: ( lv_count EQ 3 ).
+    rv_ok = xsdbool( ( lv_count EQ 3 ) ).
+    rv_ok = io_object->check( EXPORTING iv_a = lv_count ).
+    io_object->check( EXPORTING iv_a = lv_count IMPORTING ev_b = lv_other ).
+
     " forms that stay as written
     IF eq EQ 1 OR NOT ( lv_count IS INITIAL ).
       lv_count = 6.
@@ -61,3 +85,163 @@ CLASS lcl_demo IMPLEMENTATION.
     SUBMIT zreport WITH p_flag EQ abap_true AND RETURN.
   ENDMETHOD.
 ENDCLASS.
+
+" a structure over several statements: the colons inside stay
+TYPES: BEGIN OF ty_row.
+TYPES: count TYPE i.
+TYPES: END OF ty_row.
+DATA: gs_row TYPE ty_row.
+
+CLASS lcl_more DEFINITION.
+  PUBLIC SECTION.
+    DATA mv_total TYPE i.
+    METHODS constructor IMPORTING iv_x TYPE i OPTIONAL.
+    METHODS compute IMPORTING io_peer TYPE REF TO lcl_more.
+    METHODS get RETURNING VALUE(rv_value) TYPE i.
+    METHODS get_into IMPORTING iv_a TYPE i RETURNING VALUE(rv_value) TYPE i.
+  PROTECTED SECTION.
+ENDCLASS.
+
+CLASS lcl_more IMPLEMENTATION.
+  METHOD constructor.
+  ENDMETHOD.
+
+  METHOD get.
+    rv_value = 1.
+  ENDMETHOD.
+
+  METHOD get_into.
+    rv_value = iv_a.
+  ENDMETHOD.
+
+  METHOD compute.
+    DATA lo_new TYPE REF TO lcl_more.
+    DATA lo_other TYPE REF TO lcl_more.
+    DATA lt_rows TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    DATA lv_rows TYPE i.
+    DATA lv_value TYPE i.
+    DATA lv_sum TYPE i.
+    DATA lv_flag.
+    DATA lv_text(20).
+
+    " ABAP-FIX-024, then ABAP-FIX-003
+    CLEAR: io_peer, lv_rows.
+
+    " ABAP-FIX-006: next to ABAP-FIX-005
+    lv_sum = lv_value = lv_value + 1.
+    lv_sum = lv_sum + lv_value * 2.
+    lv_sum = lv_sum + lv_value - 1.
+    SUBTRACT 1 FROM lv_sum.
+
+    " ABAP-FIX-010, with ABAP-FIX-003 in front of it
+    CREATE OBJECT: lo_new.
+    CREATE OBJECT lo_other EXPORTING iv_x = 1.
+    mv_total = lo_new->get( ) + lo_other->get( ).
+
+    " ABAP-FIX-011
+    IF mv_total < 0.
+      RAISE EXCEPTION TYPE cx_sy_arithmetic_error EXPORTING textid = cx_sy_arithmetic_error=>cx_root.
+    ENDIF.
+
+    " ABAP-FIX-012, then ABAP-FIX-008, then ABAP-FIX-013
+    CALL METHOD io_peer->get_into EXPORTING iv_a = 1 RECEIVING rv_value = lv_value.
+    CALL METHOD: io_peer->get.
+
+    " ABAP-FIX-014
+    DESCRIBE TABLE lt_rows LINES lv_rows.
+    DESCRIBE TABLE: lt_rows LINES lv_rows.
+
+    " ABAP-FIX-015
+    lv_flag = 'X'.
+    lv_text = 'text'.
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltcl_all DEFINITION DURATION SHORT RISK LEVEL HARMLESS FINAL FOR TESTING.
+  PRIVATE SECTION.
+    METHODS check FOR TESTING.
+ENDCLASS.
+
+CLASS ltcl_all IMPLEMENTATION.
+  METHOD check.
+    DATA lv_text TYPE string.
+    DATA lv_name TYPE string.
+    DATA lv_count TYPE i.
+    DATA lt_x TYPE STANDARD TABLE OF zs_line WITH EMPTY KEY.
+
+    " ABAP-FIX-020 and ABAP-FIX-021
+    lv_text = 'Name: ' && lv_name.
+    lt_x = VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) ).
+
+    " ABAP-FIX-017, also behind ABAP-FIX-012 and ABAP-FIX-008
+    cl_abap_unit_assert=>assert_equals( act = lv_text exp = 'Name: ' ).
+    CALL METHOD cl_abap_unit_assert=>assert_equals EXPORTING act = lv_count exp = 2.
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS lcl_flow DEFINITION.
+  PUBLIC SECTION.
+    METHODS run IMPORTING it_items TYPE STANDARD TABLE iv_a TYPE i.
+    METHODS finish IMPORTING iv_a TYPE i.
+ENDCLASS.
+
+CLASS lcl_flow IMPLEMENTATION.
+  METHOD run.
+    DATA lv_count TYPE i.
+    DATA a TYPE i.
+    DATA b TYPE i.
+    DATA c TYPE i.
+    DATA d TYPE i.
+    DATA e TYPE i.
+    DATA f TYPE i.
+    DATA g TYPE i.
+    DATA h TYPE i.
+    FIELD-SYMBOLS <ls_item> TYPE any.
+
+    " ABAP-FIX-027: next to ABAP-FIX-002, ABAP-FIX-030 counts what it wrote
+    LOOP AT it_items ASSIGNING <ls_item>.
+      CHECK NOT <ls_item> IS INITIAL.
+      IF iv_a EQ 1.
+        a = 1.
+        b = 2.
+        c = 3.
+        d = 4.
+        e = 5.
+        f = 6.
+        g = 7.
+        h = 8.
+      ENDIF.
+    ENDLOOP.
+
+    " ABAP-FIX-028, ABAP-FIX-029
+    lv_count = lines( it_items ).
+    CHECK lv_count > 0.
+    IF lv_count = 5.
+      EXIT.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD finish.
+    " ABAP-FIX-031
+    a = iv_a.
+    IF iv_a NE 0.
+      b = 2.
+      c = 3.
+      d = 4.
+      e = 5.
+      f = 6.
+      g = 7.
+      h = 8.
+      i = 9.
+    ENDIF.
+  ENDMETHOD. "finish
+ENDCLASS. "lcl_flow
+
+* ABAP-FIX-032: text that the formatter indents
+* and a second line of it
+DATA gv_note TYPE string.
+* kept: code
+* gv_note = 'x'.
+DATA: gv_p TYPE i, "#EC NEEDED
+      gv_q TYPE i.
+gv_note = 'abc'. "#EC NOTEXT texts

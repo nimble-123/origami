@@ -76,6 +76,20 @@ fn always_keyword(src: &str, stream: &TokenStream, k: usize) -> bool {
             .is_some_and(|ty| ty.kind == kinds::WORD && !ty.glued)
 }
 
+/// The words of `src` that the parsers marked as keywords, upper-cased.
+#[cfg(test)]
+pub(crate) fn keyword_words(src: &str) -> Vec<String> {
+    let text = SourceText::from_normalized(src);
+    let none = BTreeSet::new();
+    let r = format(&text, &LangOptions::default(), &none, &none, false);
+    r.input_tokens
+        .tokens
+        .iter()
+        .filter(|t| t.keyword)
+        .map(|t| t.text(text.text()).to_ascii_uppercase())
+        .collect()
+}
+
 fn format_with(
     src: &SourceText,
     opts: &LangOptions,

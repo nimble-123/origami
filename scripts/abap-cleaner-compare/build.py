@@ -188,9 +188,8 @@ RAISE_TYPE CALL_METHOD DESCRIBE_TABLE EQUALS_SIGN_CHAIN STRING_TEMPLATE VALUE_ST
 CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK_AT_METHOD_END
 CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
 NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
-RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT ABAP_DOC_LANG
-ABAP_DOC_PARAMETERS PRAGMA_POSITION ASSERT_PARAMETER_ORDER ASSERT_EQUALS_BOOLEAN
-ASSERT_EQUALS_SUBRC DDL_ANNO_NESTING
+RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
+ASSERT_PARAMETER_ORDER DDL_ANNO_NESTING
 """.split()
 
 FIX = {
@@ -200,8 +199,66 @@ FIX = {
         "NOT a IS INITIAL becomes a IS NOT INITIAL; also BOUND, ASSIGNED, SUPPLIED, REQUESTED, NULL and INSTANCE OF."),
     "CHAIN_OF_ONE": ("fixed", ["ABAP-FIX-003"],
         "The colon of a chain with one element is removed; longer chains are left."),
-    "CLASS_DEFINITION": ("planned", [],
-        "As a rewrite rule: the fixed order of the additions (FINAL, FOR TESTING, RISK LEVEL, DURATION, …). Its line breaks are a matter for formatting."),
+    "MOVE_TO": ("fixed", ["ABAP-FIX-004"],
+        "MOVE a TO b becomes b = a, a chain MOVE: a TO b, c TO d becomes one assignment per element; MOVE EXACT and a comment in the way are left."),
+    "ADD_TO_ETC": ("fixed", ["ABAP-FIX-005"],
+        "ADD, SUBTRACT, MULTIPLY and DIVIDE, chains included, become x += 1 from release 7.54, x = x + 1 below it."),
+    "CALCULATION_ASSIGNMENT": ("fixed", ["ABAP-FIX-006"],
+        "a = a + b becomes a += b from release 7.54, where it means the same: not a = a + b - c, not a call as the rest, not a = b + a."),
+    "NEEDLESS_PARENTHESES": ("fixed", ["ABAP-FIX-007"],
+        "The brackets around a whole logical expression are removed."),
+    "EXPORTING_KEYWORD": ("fixed", ["ABAP-FIX-008"],
+        "EXPORTING is omitted in a call that only passes inputs."),
+    "ESCAPE_CHAR_FOR_PARAMS": ("fixed", ["ABAP-FIX-009"],
+        "The ! is removed before parameter names with an underscore; it is never added."),
+    "CREATE_OBJECT": ("fixed", ["ABAP-FIX-010"],
+        "CREATE OBJECT becomes NEW from release 7.40, for a local variable that nothing else reads, outside loops and TRY."),
+    "RAISE_TYPE": ("fixed", ["ABAP-FIX-011"],
+        "RAISE EXCEPTION TYPE x becomes RAISE EXCEPTION NEW x( ) from release 7.52; MESSAGE forms are left."),
+    "CALL_METHOD": ("fixed", ["ABAP-FIX-012"],
+        "CALL METHOD becomes a functional call; EXPORTING is left to ABAP-FIX-008 in the next pass."),
+    "RECEIVING_KEYWORD": ("fixed", ["ABAP-FIX-013"],
+        "RECEIVING becomes an assignment, for a local variable or an inline declaration outside TRY."),
+    "DESCRIBE_TABLE": ("fixed", ["ABAP-FIX-014"],
+        "DESCRIBE TABLE ... LINES becomes lines( ) in procedures of a file that does not read sy-tfill or sy-tleng."),
+    "IMPLICIT_TYPE": ("fixed", ["ABAP-FIX-015"],
+        "The implicit type, length and decimals of DATA, CONSTANTS, STATICS, CLASS-DATA and TYPES are written out."),
+    "CLASS_DEFINITION": ("fixed", ["ABAP-FIX-016"],
+        "The additions of CLASS ... DEFINITION are put in the documented order; the line breaks are a matter for formatting."),
+    "ASSERT_PARAMETER_ORDER": ("fixed", ["ABAP-FIX-017"],
+        "The expectation is put in front of the actual value in cl_abap_unit_assert calls, where the order of evaluation cannot matter."),
+    "STRING_TEMPLATE": ("fixed", ["ABAP-FIX-020"],
+        "A concatenation with && becomes a string template when it holds a text literal and a data object; calls and text-only runs are left."),
+    "VALUE_STATEMENT": ("fixed", ["ABAP-FIX-021"],
+        "Component values that every row of VALUE has move in front of the rows; literals and data objects, no method calls."),
+    "EMPTY_COMMAND": ("fixed", ["ABAP-FIX-022"],
+        "Statements of nothing but periods, colons and commas are removed; one with a comment is left."),
+    "EMPTY_SECTIONS": ("fixed", ["ABAP-FIX-023"],
+        "Empty visibility sections are removed from a class that has other statements; global classes that are not final or that inherit, and sections with comments, are left."),
+    "NEEDLESS_CLEAR": ("fixed", ["ABAP-FIX-024"],
+        "CLEAR of a local variable at the start of a procedure is removed, element by element in a chain; no comment is written at the end of a procedure."),
+    "DECLARATION_CHAIN": ("fixed", ["ABAP-FIX-025"],
+        "A chain of declarations (DATA, TYPES, METHODS and so on) becomes one statement per element; chains with a structure, other statements and chains with the colon after more than the keyword are left."),
+    "EQUALS_SIGN_CHAIN": ("fixed", ["ABAP-FIX-026"],
+        "a = b = c becomes b = c and a = b, for destinations that are data objects."),
+    "CHECK_IN_LOOP": ("fixed", ["ABAP-FIX-027"],
+        "CHECK in a loop becomes IF NOT ... CONTINUE; chains of two or more, CHECK in a CLEANUP block and CHECK SELECT-OPTIONS are left."),
+    "CHECK_OUTSIDE_LOOP": ("fixed", ["ABAP-FIX-028"],
+        "CHECK in a procedure becomes IF NOT ... RETURN, except at the start of the procedure and in files with a macro definition."),
+    "EXIT_OUTSIDE_LOOP": ("fixed", ["ABAP-FIX-029"],
+        "EXIT outside loops in a procedure becomes RETURN; event blocks are left."),
+    "IF_BLOCK_AT_LOOP_END": ("fixed", ["ABAP-FIX-030"],
+        "A long IF block at the end of a LOOP, DO or WHILE becomes IF NOT ... CONTINUE in front of its statements; the size counts statements, not lines."),
+    "IF_BLOCK_AT_METHOD_END": ("fixed", ["ABAP-FIX-031"],
+        "A long IF block at the end of a method, form or function becomes IF NOT ... RETURN in front of its statements; the size counts statements, not lines."),
+    "COMMENT_TYPE": ("fixed", ["ABAP-FIX-032"],
+        "Runs of * comment lines that are text become \" lines; a run with a line that looks like code or is generated by the Workbench is left."),
+    "END_OF_COMMENT": ("fixed", ["ABAP-FIX-033"],
+        "An end-of comment behind a closer that only repeats its opener is removed; the distance counts statements."),
+    "PSEUDO_COMMENT": ("fixed", ["ABAP-FIX-034"],
+        "\"#EC IDs of the system's list become pragmas from release 7.02, behind a period or a comma of a chain element; Code Inspector pseudo comments are left."),
+    "DDL_ANNO_NESTING": ("fixed", ["CDS-FIX-001"],
+        "Annotations from the third level on become one structured annotation, in DDLS and DDLX files; the order of the annotations is kept."),
     "READ_TABLE": ("unplanned", [],
         "sy-subrc against an exception: the behaviour changes."),
     "UNUSED_VARIABLES": ("unplanned", [],
@@ -218,6 +275,16 @@ FIX = {
         "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
     "TRANSLATE": ("unplanned", [],
         "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
+    "ASSERT_EQUALS_BOOLEAN": ("unplanned", [],
+        "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
+    "ASSERT_EQUALS_SUBRC": ("unplanned", [],
+        "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
+    "ABAP_DOC_LANG": ("unplanned", [],
+        "Whether lang=\"en\" names the original language is not in the file; removing it loses documented information or hides a syntax check warning."),
+    "ABAP_DOC_PARAMETERS": ("unplanned", [],
+        "Adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings."),
+    "PRAGMA_POSITION": ("unplanned", [],
+        "Its default moves only wrongly placed pragmas, which have no effect, so the move gives them one."),
     "UNUSED_PARAMETERS": ("unplanned", [],
         "A diagnostic without a change, declined for now."),
     "TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
@@ -321,9 +388,9 @@ def block(label, text, cls=""):
 def rewrite_anchors():
     """GitHub's anchors of the rule headings in docs/REWRITES.md."""
     anchors = {}
-    for h in re.findall(r"^### (ABAP-FIX-\d+: .*)$", (ROOT / "docs" / "REWRITES.md").read_text(), re.M):
+    for h in re.findall(r"^### ((?:ABAP|CDS)-FIX-\d+: .*)$", (ROOT / "docs" / "REWRITES.md").read_text(), re.M):
         slug = re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-")
-        anchors[h.split(":")[0]] = slug
+        anchors.setdefault(h.split(":")[0], slug)
     return anchors
 
 
@@ -332,7 +399,7 @@ REWRITE_ANCHORS = rewrite_anchors()
 
 def rule_links(ids):
     def link(i):
-        if i.startswith("ABAP-FIX-"):
+        if i.startswith(("ABAP-FIX-", "CDS-FIX-")):
             return f'<a href="{REWRITES}#{REWRITE_ANCHORS[i]}">{i}</a>'
         return f'<a href="{STYLE}#{i.lower()}">{i}</a>'
     return " ".join(link(i) for i in ids)

@@ -4,90 +4,28 @@
 //! them: it must accept every rewrite of the specification and reject every
 //! excluded form, wrong report and wrong result (W005, statement unchanged).
 
+mod common;
+
+use common::{Plan, accepted, edit, find, ix, kept, new, rejected, rejected_by, run};
 use origami_abap::kinds::{COLON, WORD};
-use origami_fix::{Change, Edit, Rewritten, Rule, Step, rewrite};
-use origami_syntax::{Code, TokenIndex};
-use std::cell::RefCell;
+use origami_fix::{Edit, Item, Rewritten, Step};
 
-// ---- the test-only rule -------------------------------------------------------
-
-type Plan = Box<dyn Fn(&Step) -> Vec<Edit>>;
-
-thread_local! {
-    /// The edits the test-only rule reports, set per test, with the source
-    /// they are planned for.
-    static PLAN: RefCell<Option<(String, Plan)>> = RefCell::new(None);
+/// Token `i` replaced by `to`, with its `glued` flag.
+fn replaced(rule: &'static str, step: &Step, i: usize, to: &str) -> Edit {
+    edit(rule, i, i..i + 1, vec![new(to, step.tokens()[i].glued)])
 }
 
-fn planned(step: &Step) -> Vec<Edit> {
-    // The plan is made for the input; in a later pass over the rewritten
-    // text (F.7) the test-only rule has nothing more to report.
-    PLAN.with(|p| match p.borrow().as_ref().expect("a plan") {
-        (src, plan) if *src == step.text => plan(step),
-        _ => Vec::new(),
-    })
+/// The `NOT` at `n` written anew behind the token `is`: `NOT X IS` becomes
+/// `X IS NOT`.
+fn not_behind(step: &Step, n: usize, is: usize) -> Edit {
+    let mut with: Vec<Item> = (n + 1..=is).map(|j| Item::keep(step, j)).collect();
+    with.push(new(step.token_text(ix(n)), false));
+    edit(R2, n, n..is + 1, with)
 }
 
-/// Runs the pipeline with a rule `id` that reports `plan`, judged by the
-/// check registered for `id`.
-fn run(id: &'static str, src: &str, plan: impl Fn(&Step) -> Vec<Edit> + 'static) -> Rewritten {
-    PLAN.with(|p| *p.borrow_mut() = Some((src.to_string(), Box::new(plan))));
-    let check = origami_fix::checks::CHECKS
-        .iter()
-        .find(|c| c.0 == id)
-        .map(|c| c.1);
-    assert!(check.is_some(), "no check registered for {id}");
-    rewrite(
-        src,
-        &[Rule {
-            id,
-            edits: planned,
-            check,
-        }],
-    )
-}
-
-fn accepted(r: &Rewritten, expected: &str) {
-    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
-    assert_eq!(r.text.as_deref(), Some(expected));
-}
-
-/// W005 for the statement by `invariant`, and nothing rewritten.
-fn rejected_by(r: &Rewritten, id: &str, invariant: &str) {
-    assert_eq!(r.text, None, "rewritten although rejected");
-    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
-    let d = &r.diagnostics[0];
-    assert_eq!(d.code, Code::W005);
-    assert!(
-        d.message.contains(id) && d.message.contains(invariant) && d.message.contains("statement"),
-        "{}",
-        d.message
-    );
-}
-
-fn rejected(r: &Rewritten, id: &str) {
-    rejected_by(r, id, "F.3");
-}
-
-/// The `nth` token (from 0) whose text is `text`, letter case included.
-fn find(step: &Step, text: &str, nth: usize) -> usize {
-    (0..step.tokens().len())
-        .filter(|&i| step.token_text(TokenIndex(i as u32)) == text)
-        .nth(nth)
-        .unwrap_or_else(|| panic!("no {nth}. `{text}`"))
-}
-
-fn ix(i: usize) -> TokenIndex {
-    TokenIndex(i as u32)
-}
-
-fn edit(rule: &'static str, anchor: usize, change: Change, names: &[usize]) -> Edit {
-    Edit {
-        rule,
-        anchor: ix(anchor),
-        change,
-        names: names.iter().map(|&i| ix(i)).collect(),
-    }
+/// The colon at `c` removed, the token after it unglued.
+fn colon_removed(c: usize) -> Edit {
+    edit(R3, c, c..c + 2, vec![kept(c + 1, false)])
 }
 
 // ---- ABAP-FIX-001 -------------------------------------------------------------
@@ -108,7 +46,7 @@ fn symbol(word: &str) -> Option<&'static str> {
 
 fn replace(step: &Step, i: usize) -> Edit {
     let to = symbol(step.token_text(ix(i))).expect("an operator word");
-    edit(R1, i, Change::Replace(to.into()), &[i])
+    replaced(R1, step, i, to)
 }
 
 /// Every unglued operator word.
@@ -256,7 +194,7 @@ fn fix_001_rejects_what_the_specification_does_not_rewrite() {
         let r = run(R1, src, move |step| {
             let i = find(step, text, nth);
             let to = symbol(text).unwrap_or("<>");
-            vec![edit(R1, i, Change::Replace(to.into()), &[i])]
+            vec![replaced(R1, step, i, to)]
         });
         rejected(&r, R1);
     }
@@ -277,36 +215,44 @@ fn fix_001_rejects_wrong_reports_and_results() {
     let eq = |step: &Step| find(step, "EQ", 0);
     // Wrong replacement text.
     rejected(
-        &run(R1, src, move |s| {
-            vec![edit(R1, eq(s), Change::Replace("<>".into()), &[eq(s)])]
-        }),
+        &run(R1, src, move |s| vec![replaced(R1, s, eq(s), "<>")]),
         R1,
     );
     rejected(
         &run(R1, "IF a NE b.\nENDIF.\n", |s| {
-            let i = find(s, "NE", 0);
-            vec![edit(R1, i, Change::Replace("=".into()), &[i])]
+            vec![replaced(R1, s, find(s, "NE", 0), "=")]
         }),
         R1,
     );
-    // Names too many tokens.
+    // A range of too many tokens, the second kept.
     rejected(
         &run(R1, src, move |s| {
+            let i = eq(s);
             vec![edit(
                 R1,
-                eq(s),
-                Change::Replace("=".into()),
-                &[eq(s), eq(s) + 1],
+                i,
+                i..i + 2,
+                vec![new("=", false), Item::keep(s, i + 1)],
             )]
         }),
         R1,
     );
-    // The wrong kind of change.
+    // The wrong kind of change: the operator removed.
     rejected(
         &run(R1, src, move |s| {
-            vec![edit(R1, eq(s), Change::Remove, &[eq(s), eq(s) + 1])]
+            let i = eq(s);
+            vec![edit(R1, i, i..i + 2, vec![kept(i + 1, false)])]
         }),
         R1,
+    );
+    // The wrong glue: `=` glued to the token before.
+    rejected_by(
+        &run(R1, "IF a EQ b.\nENDIF.\n", move |s| {
+            let i = eq(s);
+            vec![edit(R1, i, i..i + 1, vec![new("=", true)])]
+        }),
+        R1,
+        "F.2",
     );
 }
 
@@ -314,8 +260,8 @@ fn fix_001_rejects_wrong_reports_and_results() {
 
 const R2: &str = "ABAP-FIX-002";
 
-/// Moves the `nth` `NOT` (any case) behind the next `IS`, naming `NOT`,
-/// `IS` and the token after `IS`.
+/// Moves the `nth` `NOT` (any case) behind the next `IS`: the tokens from
+/// `NOT` to `IS` become the operand, `IS` and a new `NOT`.
 fn not_is(nth: usize) -> impl Fn(&Step) -> Vec<Edit> {
     move |step| {
         let text = |i: usize| step.token_text(ix(i)).to_ascii_uppercase();
@@ -326,7 +272,7 @@ fn not_is(nth: usize) -> impl Fn(&Step) -> Vec<Edit> {
         let is = (n + 1..step.tokens().len())
             .find(|&i| text(i) == "IS")
             .expect("an IS");
-        vec![edit(R2, n, Change::MoveAfter(ix(is)), &[n, is, is + 1])]
+        vec![not_behind(step, n, is)]
     }
 }
 
@@ -450,7 +396,7 @@ fn fix_002_rejects_what_the_specification_does_not_rewrite() {
         move |step: &Step| {
             let n = find(step, "NOT", 0);
             let is = find(step, text, 0);
-            vec![edit(R2, n, Change::MoveAfter(ix(is)), &[n, is, is + 1])]
+            vec![not_behind(step, n, is)]
         }
     };
     for (src, text) in [
@@ -474,26 +420,32 @@ fn fix_002_rejects_wrong_reports_and_results() {
     let cases: [Plan; 5] = [
         // `NOT` put somewhere else.
         Box::new(move |s| {
-            let (n, is, p) = at(s);
-            vec![edit(R2, n, Change::MoveAfter(ix(p)), &[n, is, p])]
+            let (n, _, p) = at(s);
+            vec![not_behind(s, n, p)]
         }),
         Box::new(move |s| {
-            let (n, is, p) = at(s);
-            vec![edit(R2, n, Change::MoveAfter(ix(n + 1)), &[n, is, p])]
+            let (n, _, _) = at(s);
+            vec![not_behind(s, n, n + 1)]
         }),
-        // Names too few or too many tokens.
+        // `NOT` kept, so that its comments would go with it, instead of
+        // written anew; the output text is the same.
         Box::new(move |s| {
             let (n, is, _) = at(s);
-            vec![edit(R2, n, Change::MoveAfter(ix(is)), &[n, is])]
+            let with = vec![Item::keep(s, n + 1), Item::keep(s, is), kept(n, false)];
+            vec![edit(R2, n, n..is + 1, with)]
         }),
+        // A range of too many tokens: P in it as well.
         Box::new(move |s| {
             let (n, is, p) = at(s);
-            vec![edit(R2, n, Change::MoveAfter(ix(is)), &[n, n + 1, is, p])]
+            let mut e = not_behind(s, n, is);
+            e.range.end = p + 1;
+            e.with.push(Item::keep(s, p));
+            vec![e]
         }),
         // The wrong kind of change.
         Box::new(move |s| {
-            let (n, is, p) = at(s);
-            vec![edit(R2, n, Change::Replace("NOT".into()), &[n, is, p])]
+            let (n, _, _) = at(s);
+            vec![edit(R2, n, n..n + 1, vec![new("NOT", false)])]
         }),
     ];
     for plan in cases {
@@ -505,12 +457,12 @@ fn fix_002_rejects_wrong_reports_and_results() {
 
 const R3: &str = "ABAP-FIX-003";
 
-/// Removes the first colon, naming it and the token after it.
+/// Removes the first colon and unglues the token after it.
 fn colon(step: &Step) -> Vec<Edit> {
     let c = (0..step.tokens().len())
         .find(|&i| step.tokens()[i].kind == COLON)
         .expect("a colon");
-    vec![edit(R3, c, Change::Remove, &[c, c + 1])]
+    vec![colon_removed(c)]
 }
 
 #[test]
@@ -568,9 +520,10 @@ fn fix_003_rejects_what_the_specification_does_not_rewrite() {
     for src in cases {
         rejected(&run(R3, src, colon), R3);
     }
-    // A pragma after the colon is named by the edit, which the generic
-    // check rejects first (F.4); see the unit tests for condition 3.
-    rejected_by(&run(R3, "DATA: ##NEEDED lv_a TYPE i.\n", colon), R3, "F.4");
+    // A pragma after the colon is in the edit's range. The edit keeps it
+    // next to the token after it, which the generic check allows (F.4), so
+    // condition 3 rejects it.
+    rejected(&run(R3, "DATA: ##NEEDED lv_a TYPE i.\n", colon), R3);
 }
 
 #[test]
@@ -578,21 +531,206 @@ fn fix_003_rejects_wrong_reports_and_results() {
     let src = "DATA: lv TYPE i.\n";
     let c = |s: &Step| find(s, ":", 0);
     let cases: [Plan; 3] = [
-        // Names too few tokens: the token after the colon was not glued,
-        // so the generic check sees no change.
-        Box::new(move |s| vec![edit(R3, c(s), Change::Remove, &[c(s)])]),
-        // Names too many.
+        // A range of the colon alone: the token after the colon was not
+        // glued, so the output is right, but not the edit.
+        Box::new(move |s| vec![edit(R3, c(s), c(s)..c(s) + 1, Vec::new())]),
+        // A range of too many tokens.
         Box::new(move |s| {
             let c = c(s);
-            vec![edit(R3, c, Change::Remove, &[c, c + 1, c + 2])]
+            vec![edit(
+                R3,
+                c,
+                c..c + 3,
+                vec![kept(c + 1, false), Item::keep(s, c + 2)],
+            )]
         }),
         // Moves the colon instead of removing it.
         Box::new(move |s| {
             let c = c(s);
-            vec![edit(R3, c, Change::MoveAfter(ix(c + 1)), &[c, c + 1])]
+            vec![edit(
+                R3,
+                c,
+                c..c + 2,
+                vec![kept(c + 1, false), kept(c, false)],
+            )]
         }),
     ];
     for plan in cases {
         rejected(&run(R3, src, plan), R3);
+    }
+}
+
+// ---- ABAP-FIX-003, condition 6: the structure level ---------------------------
+
+/// Removes the colons at `nths` (counted from 0), each with the token after
+/// it in the range.
+fn colons(nths: &[usize]) -> impl Fn(&Step) -> Vec<Edit> + 'static {
+    let nths = nths.to_vec();
+    move |step| {
+        let all: Vec<usize> = (0..step.tokens().len())
+            .filter(|&i| step.tokens()[i].kind == COLON)
+            .collect();
+        nths.iter().map(|&n| colon_removed(all[n])).collect()
+    }
+}
+
+fn rejected_by_6(r: &Rewritten) {
+    rejected_by(r, R3, "F.3 (Pattern 6");
+}
+
+#[test]
+fn fix_003_structure_examples_pass() {
+    let cases: [(&str, &[usize], &str); 7] = [
+        // The specification's examples.
+        (
+            "TYPES: BEGIN OF ty_s.\nTYPES: comp TYPE i.\nTYPES: END OF ty_s.\nTYPES: ty_t TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.\n",
+            &[0, 3],
+            "TYPES BEGIN OF ty_s.\nTYPES: comp TYPE i.\nTYPES: END OF ty_s.\nTYPES ty_t TYPE STANDARD TABLE OF ty_s WITH EMPTY KEY.\n",
+        ),
+        (
+            "DATA: BEGIN OF status_ztab.  \"state vector\n  INCLUDE STRUCTURE vimstatus.\nDATA: END OF status_ztab.\n",
+            &[0],
+            "DATA BEGIN OF status_ztab.  \"state vector\n  INCLUDE STRUCTURE vimstatus.\nDATA: END OF status_ztab.\n",
+        ),
+        // Before and after a complete structure, a chained one included.
+        (
+            "DATA: a TYPE i.\nTYPES BEGIN OF t.\nTYPES c TYPE i.\nTYPES END OF t.\nDATA: BEGIN OF s, x TYPE i, END OF s.\nDATA: b TYPE t.\n",
+            &[0, 2],
+            "DATA a TYPE i.\nTYPES BEGIN OF t.\nTYPES c TYPE i.\nTYPES END OF t.\nDATA: BEGIN OF s, x TYPE i, END OF s.\nDATA b TYPE t.\n",
+        ),
+        // A pragma in front of `TYPES`: no exception for `INCLUDE`.
+        (
+            "##NEEDED TYPES: BEGIN OF t.\n  INCLUDE TYPE x.\nTYPES END OF t.\n",
+            &[0],
+            "##NEEDED TYPES BEGIN OF t.\n  INCLUDE TYPE x.\nTYPES END OF t.\n",
+        ),
+        // An `END OF` without a `BEGIN OF`, balanced by a later declaration:
+        // a running sum, not a pairing.
+        (
+            "TYPES END OF t.\nTYPES BEGIN OF u.\nDATA: a TYPE i.\n",
+            &[0],
+            "TYPES END OF t.\nTYPES BEGIN OF u.\nDATA a TYPE i.\n",
+        ),
+        // The statement's own balance does not count: `TYPES: END OF` at
+        // level 0, after a statement that is no `INCLUDE`.
+        (
+            "DATA a TYPE i.\nTYPES: END OF t.\n",
+            &[0],
+            "DATA a TYPE i.\nTYPES END OF t.\n",
+        ),
+        // `TYPES: BEGIN OF` in front of a statement that is no `INCLUDE`.
+        (
+            "TYPES: BEGIN OF t.\nTYPES c TYPE i.\nTYPES END OF t.\n",
+            &[0],
+            "TYPES BEGIN OF t.\nTYPES c TYPE i.\nTYPES END OF t.\n",
+        ),
+    ];
+    for (src, nths, expected) in cases {
+        accepted(&run(R3, src, colons(nths)), expected);
+    }
+}
+
+#[test]
+fn fix_003_statements_that_do_not_change_the_level() {
+    let cases = [
+        // Not declarations, whatever their words.
+        "SELECTION-SCREEN BEGIN OF BLOCK b1.\nDATA: a TYPE i.\n",
+        "LOOP AT t INTO s.\n  AT END OF f.\n    DATA: a TYPE i.\n  ENDAT.\nENDLOOP.\n",
+        "begin = of.\nDATA: a TYPE i.\n",
+        // `BEGIN OF` inside brackets.
+        "DATA x TYPE c LENGTH ( begin of ).\nDATA: a TYPE i.\n",
+        "DATA x TYPE string VALUE |{ begin OF }|.\nDATA: a TYPE i.\n",
+        // A macro body: its verbatim token is not read.
+        "DEFINE m.\n  DATA: BEGIN OF &1.\nEND-OF-DEFINITION.\nDATA: a TYPE i.\n",
+    ];
+    // Removes the last colon (a colon in a macro body is no `COLON` token).
+    let last = |step: &Step| {
+        let c = (0..step.tokens().len())
+            .rfind(|&i| step.tokens()[i].kind == COLON)
+            .expect("a colon");
+        vec![colon_removed(c)]
+    };
+    for src in cases {
+        let expected = src.replacen("DATA: a", "DATA a", 1);
+        accepted(&run(R3, src, last), &expected);
+    }
+}
+
+#[test]
+fn fix_003_rejects_statements_at_another_structure_level() {
+    let cases = [
+        // The specification's "Not rewritten": a component and the
+        // `END OF` at level 1.
+        (
+            "TYPES BEGIN OF t.\nTYPES: comp TYPE i.\nTYPES END OF t.\n",
+            0,
+        ),
+        (
+            "TYPES BEGIN OF t.\nTYPES comp TYPE i.\nTYPES: END OF t.\n",
+            0,
+        ),
+        ("DATA BEGIN OF s.\nDATA comp TYPE i.\nDATA: END OF s.\n", 0),
+        // `TYPES: END OF` after an `INCLUDE`, at level 1 as well.
+        (
+            "TYPES BEGIN OF t.\n  INCLUDE TYPE x.\nTYPES: END OF t.\n",
+            0,
+        ),
+        // Every statement after a `BEGIN OF` that is never closed.
+        (
+            "TYPES BEGIN OF t.\nDATA: a TYPE i.\nWRITE: b.\nx = : 1.\n",
+            0,
+        ),
+        (
+            "TYPES BEGIN OF t.\nDATA: a TYPE i.\nWRITE: b.\nx = : 1.\n",
+            1,
+        ),
+        (
+            "TYPES BEGIN OF t.\nDATA: a TYPE i.\nWRITE: b.\nx = : 1.\n",
+            2,
+        ),
+        // After an `END OF` without a `BEGIN OF` (level -1), which
+        // `ENDFORM` does not reset.
+        ("TYPES END OF t.\nDATA: a TYPE i.\n", 0),
+        ("FORM f.\n  TYPES END OF t.\nENDFORM.\nDATA: a TYPE i.\n", 0),
+        // Nesting: level 2.
+        (
+            "TYPES BEGIN OF a.\nTYPES BEGIN OF b.\nTYPES: c TYPE i.\nTYPES END OF b.\nTYPES END OF a.\n",
+            0,
+        ),
+        // `BEGIN OF ENUM`.
+        (
+            "TYPES BEGIN OF ENUM e.\nTYPES: a.\nTYPES END OF ENUM e.\n",
+            0,
+        ),
+        // A chain that leaves a structure open, glued and in lower case.
+        (
+            "types:begin of t, a type i.\nTYPES: b TYPE i.\nTYPES END OF t.\n",
+            1,
+        ),
+        // A pragma between `BEGIN` and `OF`, and in front of the lead word.
+        ("TYPES BEGIN ##P OF t.\nTYPES: a TYPE i.\n", 0),
+        ("##NEEDED TYPES BEGIN OF t.\nTYPES: a TYPE i.\n", 0),
+        // The other declarations open structures too.
+        ("CONSTANTS BEGIN OF c.\nCONSTANTS: a TYPE i VALUE 1.\n", 0),
+        ("STATICS BEGIN OF s.\nSTATICS: a TYPE i.\n", 0),
+        ("CLASS-DATA BEGIN OF s.\nCLASS-DATA: a TYPE i.\n", 0),
+    ];
+    for (src, nth) in cases {
+        rejected_by_6(&run(R3, src, colons(&[nth])));
+    }
+}
+
+#[test]
+fn fix_003_rejects_types_begin_and_end_next_to_an_include() {
+    let cases = [
+        "TYPES: BEGIN OF t.\n  INCLUDE TYPE x.\nTYPES END OF t.\n",
+        "TYPES: BEGIN OF t.\n  INCLUDE STRUCTURE x.\nTYPES END OF t.\n",
+        "TYPES: BEGIN OF t.\nINCLUDE zprogram.\n",
+        // At level 0, rejected by the exception alone.
+        "INCLUDE zprogram.\nTYPES: END OF t.\n",
+        "TYPES BEGIN OF t.\nTYPES END OF t.\nINCLUDE TYPE x.\ntypes:end of u.\n",
+    ];
+    for src in cases {
+        rejected_by_6(&run(R3, src, colons(&[0])));
     }
 }

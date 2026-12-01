@@ -1,7 +1,8 @@
 //! ABAP-FIX-003: chain of one without the colon.
 
-use super::terms::{Statement, fail, glued, has_trailing_comment, kind, names_exactly, text};
-use crate::{Change, Edit, Transition, Violation};
+use super::context::{balance, of_after};
+use super::terms::{Statement, fail, glued, has_trailing_comment, kind, lead_word, text, word_in};
+use crate::{Edit, Item, Transition, Violation};
 use origami_abap::kinds::{
     CHAR_LITERAL, COLON, COMMA, PRAGMA, STRING_LITERAL, TEMPLATE_FULL, TEMPLATE_HEAD, WORD,
 };
@@ -55,34 +56,44 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
             "Pattern 5: the colon and the token before it both have an end-of-line comment",
         ));
     }
-
-    // The report: remove the colon, name it and the token after it.
-    if edit.change != Change::Remove {
+    // Pattern 6.
+    let s = step
+        .statement_of(edit.anchor)
+        .ok_or_else(|| fail("the anchor is in no statement"))?;
+    let level: i64 = step.statements[..s].iter().map(|r| balance(step, r)).sum();
+    if level != 0 {
         return Err(fail(format!(
-            "the colon must be removed, the edit reports {:?}",
-            edit.change
+            "Pattern 6: the statement has structure level {level}"
         )));
     }
-    if !names_exactly(edit, &[c, a]) {
-        return Err(fail(
-            "the edit must name the colon and the token after it, and no other token",
-        ));
+    let lead = |k: Option<usize>| {
+        k.and_then(|k| step.statements.get(k))
+            .and_then(|r| lead_word(step, r))
+    };
+    if c == range.start + 1 && word_in(step, range.start, &["TYPES"]) {
+        if of_after(step, a, "BEGIN") && lead(Some(s + 1)).as_deref() == Some("INCLUDE") {
+            return Err(fail(
+                "Pattern 6: `TYPES: BEGIN OF` in front of an `INCLUDE`",
+            ));
+        }
+        if of_after(step, a, "END") && lead(s.checked_sub(1)).as_deref() == Some("INCLUDE") {
+            return Err(fail("Pattern 6: `TYPES: END OF` after an `INCLUDE`"));
+        }
     }
 
-    // The output: no colon, the token after it unchanged but unglued.
-    if t.after_index(edit.anchor).is_some() {
-        return Err(fail("the colon is still in the output"));
-    }
-    let word = text(step, a);
-    let b = t
-        .after_index(TokenIndex(a as u32))
-        .ok_or_else(|| fail(format!("`{word}` is missing from the output")))?;
-    let out = t.after.token(b);
-    if out.kind != kind(step, a) || t.after.token_text(b) != word {
-        return Err(fail(format!("`{word}` became `{}`", t.after.token_text(b))));
-    }
-    if out.glued {
-        return Err(fail(format!("`{word}` is still glued in the output")));
+    // The report: the colon and the token after it become that token alone,
+    // unglued.
+    let after = [Item::Kept {
+        token: TokenIndex(a as u32),
+        glued: false,
+    }];
+    if edit.range != (c..a + 1) || edit.with != after {
+        return Err(fail(format!(
+            "the colon must be removed and `{}` unglued, the edit replaces {:?} by {:?}",
+            text(step, a),
+            edit.range,
+            edit.with
+        )));
     }
     Ok(())
 }
@@ -90,23 +101,26 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
 #[cfg(test)]
 mod tests {
     use super::super::terms::check_directly;
-    use crate::{Change, Edit};
+    use crate::{Edit, Item};
     use origami_abap::kinds::COLON;
     use origami_syntax::TokenIndex;
 
-    /// Removes the first colon. The generic checks reject these inputs
-    /// first (F.4, F.6), so the pipeline never asks the check; asked
-    /// directly, it must reject them too.
+    /// Removes the first colon. The generic checks reject the first and the
+    /// last input first (F.6, F.4), so the pipeline never asks the check;
+    /// asked directly, it must reject them too.
     fn colon(src: &str) -> String {
         let edits = |step: &crate::Step| {
             let c = (0..step.tokens().len())
                 .find(|&i| step.tokens()[i].kind == COLON)
-                .unwrap() as u32;
+                .unwrap();
             vec![Edit {
                 rule: "ABAP-FIX-003",
-                anchor: TokenIndex(c),
-                change: Change::Remove,
-                names: vec![TokenIndex(c), TokenIndex(c + 1)],
+                anchor: TokenIndex(c as u32),
+                range: c..c + 2,
+                with: vec![Item::Kept {
+                    token: TokenIndex(c as u32 + 1),
+                    glued: false,
+                }],
             }]
         };
         check_directly(src, edits, super::check)

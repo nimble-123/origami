@@ -12,8 +12,9 @@
 //!
 //! An ABAP input that passes these checks also goes through `fix` with all
 //! rewrite rules at the same settings: no X001 or X002, and a second `fix`
-//! over the output rewrites nothing and returns it unchanged (F.8). W005 is
-//! counted in the summary, not a failure.
+//! over the output rewrites nothing and returns it unchanged (F.8). A DDLS or
+//! DDLX input does the same with the CDS rules. W005 is counted in the
+//! summary, not a failure.
 //!
 //! The mutations are drawn one after another, so a seed always gives the
 //! same inputs; the checks run in batches on one thread per core.
@@ -22,7 +23,7 @@
 
 use crate::corpus::{files, manifest};
 use crate::root;
-use origami_core::{Code, FixRule, Language, LanguageHint, Options, fix, format};
+use origami_core::{CdsFixRule, Code, FixRule, Language, LanguageHint, Options, fix_with, format};
 
 /// xorshift64*: deterministic, no dependency.
 struct Rng(u64);
@@ -163,7 +164,12 @@ struct Outcome {
     problem: Option<String>,
 }
 
-fn check(mutated: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule]) -> Outcome {
+fn check(
+    mutated: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: (&[FixRule], &[CdsFixRule]),
+) -> Outcome {
     let mut o = Outcome::default();
     let r = format(mutated, hint, opts);
     if r.has(Code::X001) || r.has(Code::X002) {
@@ -184,8 +190,16 @@ fn check(mutated: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule])
     }
     // The same input through `fix` with every rule: no X001 or X002, and a
     // second run over the output is stable (F.8).
-    if o.problem.is_none() && r.language == Some(Language::Abap) {
-        let f = fix(mutated, hint, opts, rules);
+    let fixable = matches!(
+        r.language,
+        Some(Language::Abap | Language::Ddls | Language::Ddlx)
+    );
+    if o.problem.is_none() && fixable {
+        let fix = |src: &[u8]| {
+            let (abap, cds) = rules;
+            fix_with(src, hint, opts, abap, cds, crate::fix_oracle::RELEASE)
+        };
+        let f = fix(mutated);
         if let Some(d) = f
             .result
             .diagnostics
@@ -196,7 +210,7 @@ fn check(mutated: &[u8], hint: &LanguageHint, opts: &Options, rules: &[FixRule])
         } else if let Some(out) = &f.result.output {
             o.fixed = !f.rewrites.is_empty();
             o.discarded = f.result.has(Code::W005);
-            let again = fix(out, hint, opts, rules);
+            let again = fix(out);
             if again.result.output.as_deref() != Some(&out[..]) || !again.rewrites.is_empty() {
                 o.problem = Some("fix: not idempotent".into());
             }
@@ -230,6 +244,9 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     let settings = crate::idempotency::options();
     let mut rng = Rng(seed | 1);
     let rules = crate::fix_oracle::all_rules();
+    let cds_rules: Vec<CdsFixRule> = origami_fix::cds::rule_ids()
+        .filter_map(origami_fix::cds::rule)
+        .collect();
     let mut failures = 0;
     let mut formatted = 0;
     let mut errors = 0;
@@ -247,7 +264,12 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             })
             .collect();
         let outcomes = crate::parallel(&batch, |(_, name, mutated, opts)| {
-            check(mutated, &LanguageHint::Path(name.to_string()), opts, &rules)
+            check(
+                mutated,
+                &LanguageHint::Path(name.to_string()),
+                opts,
+                (&rules, &cds_rules),
+            )
         });
         for ((it, name, mutated, opts), o) in batch.iter().zip(outcomes) {
             formatted += o.formatted as usize;
@@ -275,7 +297,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         }
     }
     println!(
-        "stress: {iterations} mutated inputs (seed {seed}): {formatted} formatted, {errors} rejected with E-codes; fix with all rules rewrote {fixed}, W005 in {discarded}; {failures} failures"
+        "stress: {iterations} mutated inputs (seed {seed}): {formatted} formatted, {errors} rejected with E-codes; fix with all rules (ABAP and CDS) rewrote {fixed}, W005 in {discarded}; {failures} failures"
     );
     if failures > 0 {
         Err(format!("{failures} stress failure(s)"))

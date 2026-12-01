@@ -100,8 +100,8 @@ write `--changed=REF path…` or put the paths first (`origami src/
 |---|---|---|
 | `format` | `source`, optional `filename`, `language`, `lines` (`[[start, end]]`) | formatted text; `structuredContent`: `source`, `changed`, `status`, `diagnostics`. A structural error returns `isError: true` and the diagnostics. |
 | `format_files` | optional `paths`, `write` (default false), `changed` (git revision) | summary and unified diffs; `structuredContent.files`: per file `path`, `status`, `changed`, `diagnostics`, `diff` (or `diff_omitted: true`); `truncated` and `omitted` when the result was shortened |
-| `fix` (experimental) | `source`, optional `filename`, `language`, `rules` (rule IDs) | as `format`, plus the summary as a second text item; `structuredContent` adds `rules` (the IDs in effect), `rewrites` (`[{rule, line}]`, `line` in the result) and `summary` |
-| `fix_files` (experimental) | optional `paths`, `write` (default false), `rules` (rule IDs) | as `format_files`, plus the summary after the first line of the text; `structuredContent` adds `rules`, `rewrites` (the number of rewrites in all files) and `summary`, and each entry of `files` has `rewrites` (`[{rule, line}]`) |
+| `fix` (experimental) | `source`, optional `filename`, `language`, `rules` (rule IDs), `abap_release` | as `format`, plus the summary as a second text item; `structuredContent` adds `rules` (the IDs in effect), `rewrites` (`[{rule, line}]`, `line` in the result) and `summary` |
+| `fix_files` (experimental) | optional `paths`, `write` (default false), `rules` (rule IDs), `abap_release` | as `format_files`, plus the summary after the first line of the text; `structuredContent` adds `rules`, `rewrites` (the number of rewrites in all files) and `summary`, and each entry of `files` has `rewrites` (`[{rule, line}]`) |
 
 Configuration discovery, the self-check and the diagnostic codes are the same
 as on the command line. Nothing is written unless `format_files` or
@@ -116,13 +116,18 @@ rule, the tools only format, and the summary says that no rule was enabled
 (`"No rule was enabled: the source was only formatted. …"`); otherwise it
 reads like `"3 rewrites: ABAP-FIX-001 ×1, ABAP-FIX-002 ×1, ABAP-FIX-003 ×1"`,
 with `"; N statement(s) kept as written (W005)"` appended when a rewrite
-failed its check. An unknown rule ID in `rules` is the JSON-RPC error -32602
+failed its check. The `abap_release` argument (`"7.54"` or `"754"`)
+replaces `fix.abap_release` for the call in the same way; a listed rule
+that does not run at the release adds `"; W102: …"` with the message of
+W102 to the summary, once per call. An unknown rule ID in `rules` and an
+invalid `abap_release` are the JSON-RPC error -32602
 (a configuration error in `origami.toml` is a tool error). `lines` (for
 `fix`) and `changed` (for `fix_files`) are not supported and give -32602, as
 `--lines` and `--changed` are rejected by `origami fix`. The `fix` tool
 declares itself read-only (it returns text, nothing is written); `fix_files`
-declares itself destructive, like `format_files`. Other languages than ABAP
-are only formatted.
+declares itself destructive, like `format_files`. A file of the CDS family
+is rewritten by the CDS rules in the list (DDLS and DDLX: `CDS-FIX-001`), and
+only formatted otherwise.
 
 Limits:
 
@@ -225,14 +230,19 @@ setting makes it do so. The rules are specified in
 6. As with the plain command, the file is written, or with `--check` and
    `--review` only reported.
 
-Run on its own output, `origami fix` changes nothing. Files that are not ABAP
-(the CDS family) are only formatted.
+Run on its own output, `origami fix` changes nothing. A file of the CDS
+family is rewritten by the CDS rules in the list that are specified for its
+kind (`CDS-FIX-001`: DDLS and DDLX); DCL, SRVD and BDEF files are only
+formatted, and so is every CDS file for which no CDS rule is listed. A DDLX file is
+recognized by `.asddlxs`, the extension abapGit repositories use, not
+`.asddlx`.
 
 ### Configuration
 
 ```toml
 [fix]
-rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009"]
+abap_release = "7.54"
 ```
 
 | ID | Rule | Example |
@@ -240,15 +250,60 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003"]
 | [ABAP-FIX-001](REWRITES.md#abap-fix-001-comparison-operators-as-symbols) | comparison operators as symbols (`EQ` `NE` `LT` `GT` `LE` `GE` and the obsolete `><` `=<` `=>`) | `IF a EQ b.` becomes `IF a = b.` |
 | [ABAP-FIX-002](REWRITES.md#abap-fix-002-is-not-instead-of-not--is) | `IS NOT` instead of `NOT … IS` | `IF NOT a IS INITIAL.` becomes `IF a IS NOT INITIAL.` |
 | [ABAP-FIX-003](REWRITES.md#abap-fix-003-chain-of-one-without-the-colon) | chain of one element without the colon | `DATA: a TYPE i.` becomes `DATA a TYPE i.` |
+| [ABAP-FIX-004](REWRITES.md#abap-fix-004-assignment-instead-of-move--to) | assignment instead of `MOVE … TO` | `MOVE a TO b.` becomes `b = a.` (also `MOVE: a TO b, c TO d.`) |
+| [ABAP-FIX-005](REWRITES.md#abap-fix-005-calculation-assignment-instead-of-add-subtract-multiply-divide) | calculation assignment instead of `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`; from `abap_release` 7.54, below it or without it the long form | `ADD 1 TO x.` becomes `x += 1.` (long form `x = x + 1.`) |
+| [ABAP-FIX-006](REWRITES.md#abap-fix-006-calculation-assignment-instead-of-a--a--b) | calculation assignment instead of `a = a + b`; from `abap_release` 7.54 | `a = a + 1.` becomes `a += 1.` |
+| [ABAP-FIX-007](REWRITES.md#abap-fix-007-no-brackets-around-a-whole-logical-expression) | no brackets around a whole logical expression | `IF ( a = b ).` becomes `IF a = b.` |
+| [ABAP-FIX-008](REWRITES.md#abap-fix-008-no-exporting-in-a-call-that-only-passes-inputs) | no `EXPORTING` in a call that only passes inputs | `m( EXPORTING a = 1 ).` becomes `m( a = 1 ).` |
+| [ABAP-FIX-009](REWRITES.md#abap-fix-009-no--before-parameter-names-that-cannot-be-abap-words) | no `!` before parameter names with an underscore, which cannot be ABAP words | `METHODS m IMPORTING !iv_a TYPE i.` becomes `METHODS m IMPORTING iv_a TYPE i.` |
+| [ABAP-FIX-010](REWRITES.md#abap-fix-010-new-instead-of-create-object) | `NEW` instead of `CREATE OBJECT`, for a local variable that nothing else reads; from `abap_release` 7.40 | `CREATE OBJECT lo.` becomes `lo = NEW #( ).` |
+| [ABAP-FIX-011](REWRITES.md#abap-fix-011-raise--new-instead-of-raise--type) | `RAISE … NEW` instead of `RAISE … TYPE`; from `abap_release` 7.52 | `RAISE EXCEPTION TYPE zcx.` becomes `RAISE EXCEPTION NEW zcx( ).` |
+| [ABAP-FIX-012](REWRITES.md#abap-fix-012-method-call-without-call-method) | method call without `CALL METHOD` | `CALL METHOD lo->m.` becomes `lo->m( ).` |
+| [ABAP-FIX-013](REWRITES.md#abap-fix-013-assignment-instead-of-receiving) | assignment instead of `RECEIVING`, for a local variable or an inline declaration outside `TRY` | `lo->m( RECEIVING r = lv_x ).` becomes `lv_x = lo->m( ).` |
+| [ABAP-FIX-014](REWRITES.md#abap-fix-014-lines--instead-of-describe-table--lines) | `lines( )` instead of `DESCRIBE TABLE … LINES` | `DESCRIBE TABLE lt LINES n.` becomes `n = lines( lt ).` |
+| [ABAP-FIX-015](REWRITES.md#abap-fix-015-explicit-type-length-and-decimals-in-declarations) | explicit type, length and decimals in declarations | `DATA lv_text(30).` becomes `DATA lv_text TYPE c LENGTH 30.` |
+| [ABAP-FIX-016](REWRITES.md#abap-fix-016-additions-of-class--definition-in-the-documented-order) | additions of `CLASS … DEFINITION` in the documented order | `CLASS c DEFINITION FOR TESTING FINAL.` becomes `CLASS c DEFINITION FINAL FOR TESTING.` |
+| [ABAP-FIX-017](REWRITES.md#abap-fix-017-expectation-in-front-of-the-actual-value-in-cl_abap_unit_assert-calls) | expectation in front of the actual value in `cl_abap_unit_assert` calls, where the order of evaluation cannot matter | `…=>assert_equals( act = a exp = 1 ).` becomes `…=>assert_equals( exp = 1 act = a ).` |
+| [ABAP-FIX-020](REWRITES.md#abap-fix-020-string-template-instead-of-a-concatenation-with-) | string template instead of a concatenation with `&&` | `lv_x = 'Name: ' && lv_name.` becomes `lv_x = \|Name: { lv_name }\|.` |
+| [ABAP-FIX-021](REWRITES.md#abap-fix-021-component-values-common-to-all-rows-of-value-in-front-of-the-rows) | component values common to all rows of `VALUE` in front of the rows | `VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) )` becomes `VALUE #( a = 1 ( b = 2 ) ( b = 3 ) )` |
+| [ABAP-FIX-022](REWRITES.md#abap-fix-022-no-empty-statements) | no empty statements | `lv_x = 1..` becomes `lv_x = 1.` |
+| [ABAP-FIX-023](REWRITES.md#abap-fix-023-no-empty-visibility-sections) | no empty visibility sections in a class that has other statements | `PROTECTED SECTION.` with nothing in it before `ENDCLASS.` is removed |
+| [ABAP-FIX-024](REWRITES.md#abap-fix-024-no-clear-of-a-local-variable-at-the-start-of-a-procedure) | no `CLEAR` of a local variable at the start of a procedure | `DATA a TYPE i.` followed by `CLEAR a.` loses the `CLEAR` |
+| [ABAP-FIX-025](REWRITES.md#abap-fix-025-one-declaration-per-statement) | one declaration per statement | `DATA: a TYPE i, b TYPE i.` becomes `DATA a TYPE i.` and `DATA b TYPE i.` |
+| [ABAP-FIX-026](REWRITES.md#abap-fix-026-one-assignment-per-statement) | one assignment per statement | `a = b = c.` becomes `b = c.` and `a = b.` |
+| [ABAP-FIX-027](REWRITES.md#abap-fix-027-if--continue-instead-of-check-in-a-loop) | `IF … CONTINUE` instead of `CHECK` in a loop | `CHECK a = 1.` becomes `IF a <> 1.`, `CONTINUE.`, `ENDIF.` |
+| [ABAP-FIX-028](REWRITES.md#abap-fix-028-if--return-instead-of-check-in-a-procedure) | `IF … RETURN` instead of `CHECK` in a procedure, except at its start | `CHECK a = 1.` becomes `IF a <> 1.`, `RETURN.`, `ENDIF.` |
+| [ABAP-FIX-029](REWRITES.md#abap-fix-029-return-instead-of-exit-outside-loops) | `RETURN` instead of `EXIT` outside loops in a procedure | `EXIT.` becomes `RETURN.` |
+| [ABAP-FIX-030](REWRITES.md#abap-fix-030-if--continue-instead-of-a-long-if-block-at-the-end-of-a-loop) | `IF … CONTINUE` instead of a long `IF` block at the end of a loop | `IF a = 1. …8 statements… ENDIF.` becomes `IF a <> 1. CONTINUE. ENDIF. …8 statements…` |
+| [ABAP-FIX-031](REWRITES.md#abap-fix-031-if--return-instead-of-a-long-if-block-at-the-end-of-a-procedure) | `IF … RETURN` instead of a long `IF` block at the end of a procedure | `IF a = 1. …8 statements… ENDIF.` becomes `IF a <> 1. RETURN. ENDIF. …8 statements…` |
+| [ABAP-FIX-032](REWRITES.md#abap-fix-032-instead-of--for-comment-lines-of-text) | `"` instead of `*` for comment lines of text; runs with a line that looks like code or is generated by the Workbench are left | `* compute the total` becomes `" compute the total` |
+| [ABAP-FIX-033](REWRITES.md#abap-fix-033-no-end-of-comments-that-repeat-the-opener) | no end-of comments that repeat the opener of the block | `ENDIF. " IF a IS ASSIGNED.` becomes `ENDIF.` |
+| [ABAP-FIX-034](REWRITES.md#abap-fix-034-pragma-instead-of-pseudo-comment) | pragma instead of pseudo comment (`"#EC`); from `abap_release` 7.02 | `x = 'abc'. "#EC NOTEXT` becomes `x = 'abc' ##NO_TEXT.` |
+| [CDS-FIX-001](REWRITES.md#cds-fix-001-structured-annotations-from-the-third-level-on) | structured annotations from the third level on, in DDLS and DDLX files; the order of the annotations is kept | `@A.b.c: 1 @A.b.d: 2` becomes `@A.b: { c: 1, d: 2 }` |
 
 * `rules` is a list of rule IDs; the first version has no per-rule options.
   The order in the list does not matter, and an ID listed twice runs once.
 * An ID that is not in the table is E020 and ends the run before any file is
   touched (exit 3):
-  ``Unknown rule `ABAP-FIX-009` in `fix.rules`; known rules: ABAP-FIX-001,
-  ABAP-FIX-002, ABAP-FIX-003``. So is a `rules` value that is not a list of
+  ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
+  ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006,
+  ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011,
+  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, CDS-FIX-001``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
+* `abap_release` is the ABAP release the code must compile against:
+  `"7.54"` or `"754"`, a major release 7, 8 or 9 and two digits of minor
+  release, compared by number as ABAP Cleaner does (7.02 < 7.58 < 8.16).
+  Any other value is E020 (`` `fix.abap_release` must be an ABAP release
+  such as "7.54" or "754", got `7.5` ``), and so is a value that is not a
+  string. A rule with a minimum release runs only when `abap_release` is
+  set and at least that release; ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40)
+  and ABAP-FIX-011 (7.52) have one, the others of the table have none, so
+  they run without it (ABAP-FIX-005 writes the long form then). A listed rule that does not run for this reason is
+  **W102**, once per configuration file and rule (`` `ABAP-FIX-0NN` in
+  `fix.rules` does not run: it needs `abap_release` 7.54 or later, and
+  `abap_release` is not set ``): a warning, exit 0 (5 with `--strict`); the
+  other rules run.
 * An unknown key in `[fix]` is W101 (``Unknown config key `fix.foo` ``), as
   in every other section.
 * The plain command does not read `[fix]` at all: the section is neither an
@@ -318,7 +373,8 @@ precedence:
   `--changed`, other usage errors).
 * 5: with `--strict`, any warning, W005 included.
 
-**W005** is the one code that belongs to `origami fix`. It means that a
+**W102** (see "Configuration" above) and **W005** belong to `origami fix`.
+W005 means that a
 rewrite did not pass its check, so origami kept the statement (or, if the
 difference could not be traced to a statement, the whole file) as it was
 written, only formatted. The message names the rule and the check that
@@ -389,6 +445,7 @@ for the path `<internal>`.
 | W004 | warning | nesting-depth or size limit reached; the affected units, or the whole file, are left as written | 0 / 5 | file | yes |
 | W005 | warning | `origami fix` only: a rewrite failed its check; the rewrites of the statement (of the whole file, if the failure cannot be traced to a statement) are discarded and it is only formatted ([`origami fix`](#origami-fix), [REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
 | W101 | warning | unknown config key | 0 / 5 | run | yes |
+| W102 | warning | `origami fix` only: a rule in `fix.rules` does not run because `fix.abap_release` is not set or lower than the rule's minimum release ([`origami fix`](#origami-fix)) | 0 / 5 | run | yes |
 | X001 | internal | self-check failed after quarantine | 70 | file | yes |
 | X002 | internal | panic caught | 70 | file | yes |
 
@@ -443,6 +500,7 @@ keyword_case = "upper"          # "upper" | "lower"
 
 [fix]                           # read only by `origami fix`
 rules = []                      # rule IDs, e.g. ["ABAP-FIX-001"]; none by default
+abap_release = "7.54"           # release the code compiles against; unset by default
 ```
 
 * **Discovery:** from each file's directory upwards, including the directory

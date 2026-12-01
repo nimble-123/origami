@@ -1,5 +1,36 @@
-# ABAP Cleaner 1.29.2 and origami fix, each rule alone with default options, on the 1920 ABAP files of the corpus (cargo xtask fix-compare)
-rule	abap_cleaner	cleaner_files	origami_files	identical_files	cleaner_failed	origami_failed	differing_statements	unexplained	differences
-ABAP-FIX-001	COMPARISON_OPERATOR	92	92	1887	29	0	5	0	bool-eq 3, reserved-name 0, glued-or-sign 0, read-key 0, macro-body 2, obsolete-in-class 0
-ABAP-FIX-002	NOT_IS	84	84	1889	29	0	2	0	not-case 0, realign 0, reserved-name 1, macro-body 1
-ABAP-FIX-003	CHAIN_OF_ONE	672	674	1848	29	0	79	0	colon-comment 12, pragma-colon 0, glued-bracket 0, structure-statement 66, macro-body 1
+# ABAP Cleaner 1.29.2 and origami fix, each rule alone with default options, on the 1920 ABAP files and the 190 DDLS, DDLX, DCL and SRVD files of the corpus; CDS-FIX-001 counts scopes, not statements, and its second row is ABAP Cleaner with SortOrder "keep as is" (cargo xtask fix-compare)
+rule	abap_cleaner	cleaner_files	origami_files	identical_files	cleaner_failed	origami_failed	differing_statements	unexplained	differences	cleaner_units	origami_units	same_units
+ABAP-FIX-001	COMPARISON_OPERATOR	92	92	1887	29	0	5	0	bool-eq 3, reserved-name 0, glued-or-sign 0, read-key 0, macro-body 2, obsolete-in-class 0			
+ABAP-FIX-002	NOT_IS	84	84	1889	29	0	2	0	not-case 0, realign 0, reserved-name 1, macro-body 1			
+ABAP-FIX-003	CHAIN_OF_ONE	672	672	1881	29	0	13	0	colon-comment 12, pragma-colon 0, glued-bracket 0, structure-statement 0, macro-body 1			
+ABAP-FIX-004	MOVE_TO	17	16	1890	29	0	1	0	chain 1, exact 0, comment 0, offset-target 0, to-name 0, macro-body 0			
+ABAP-FIX-005	ADD_TO_ETC	24	24	1891	29	0	0	0	chain 0, expression-operand 0, comment 0, pragma 0, offset-target 0, release-unset 0, macro-body 0			
+ABAP-FIX-006	CALCULATION_ASSIGNMENT	158	157	1876	29	0	25	0	additive-rest 11, single-operand 8, bracket-operand 1, operand-at-end 2, reserved-name 1, higher-priority 1, macro-body 1, hash-constructor 0, sign-first 0, comment 0, pragma 0, offset-target 0, realign 0			
+ABAP-FIX-007	NEEDLESS_PARENTHESES	6	6	1891	29	0	0	0	bool-eq 0, not-logical 0, nested 0, comment 0, realign 0, macro-body 0			
+ABAP-FIX-008	EXPORTING_KEYWORD	25	25	1891	29	0	0	0	pragma 0, out-of-scope 0, realign 0, macro-body 0			
+ABAP-FIX-009	ESCAPE_CHAR_FOR_PARAMS	656	438	1651	29	0	620	0	add-escape 571, plain-name 49, comment 0, realign 0			
+ABAP-FIX-010	CREATE_OBJECT	512	226	1473	29	0	1051	0	not-local 844, loop-or-try 104, used-before 98, dynamic-assign 1, chain 2, pragma 0, comment 0, macro-body 2			
+ABAP-FIX-011	RAISE_TYPE	135	135	1883	29	0	9	0	comment 0, chain 0, macro-body 9			
+ABAP-FIX-012	CALL_METHOD	73	70	1840	29	0	135	0	exporting 123, parameter-table 0, keyword-name 0, comment 0, chain 0, macro-body 9, comment-before-period 3			
+ABAP-FIX-013	RECEIVING_KEYWORD	20	10	1874	29	0	41	0	not-local 18, in-try 14, field-symbol 4, receiver 0, receiver-in-args 0, comment 3, pragma 0, macro-body 1, comment-moved 1			
+ABAP-FIX-014	DESCRIBE_TABLE	9	9	1891	29	0	0	0	sy-fields 0, lines-shadow 0, include 0, pragma 0, macro-body 0			
+ABAP-FIX-015	IMPLICIT_TYPE	97	97	1891	29	0	0	0	leading-zero 0, comment 0, pragma 0, realign 0, macro-body 0			
+ABAP-FIX-016	CLASS_DEFINITION	272	272	1891	29	0	0	0	pragma 0, comment 0, realign 0, macro-body 0			
+ABAP-FIX-017	ASSERT_PARAMETER_ORDER	215	202	1800	29	0	832	0	side-effect 832, own-class 0, comment 0, pragma 0, realign 0, macro-body 0			
+ABAP-FIX-020	STRING_TEMPLATE	199	152	1768	29	0	439	0	text-only 183, call 106, long 37, multi-line 90, can-fail 16, comment 2, embedded 2, out-of-scope 1, control-char 0, empty-literal 1, macro-body 1			
+ABAP-FIX-021	VALUE_STATEMENT	28	27	1885	29	0	23	0	call 9, expression-value 7, comment 1, for 0, row-comment 6, realign 0, macro-body 0			
+ABAP-FIX-022	EMPTY_COMMAND	17	17	1885	29	0	15	0	comment 15, macro-body 0			
+ABAP-FIX-023	EMPTY_SECTIONS	235	221	1870	29	0	21	0	include-warning 21, macro-body 0			
+ABAP-FIX-024	NEEDLESS_CLEAR	16	10	1884	29	0	9	0	end-of-procedure 9, assert-before 0, comment 0, macro-body 0			
+ABAP-FIX-025	DECLARATION_CHAIN	715	698	1795	29	0	158	0	structure 97, complex 6, pragma 0, colon-comment 54, macro-body 1			
+ABAP-FIX-026	EQUALS_SIGN_CHAIN	5	5	1891	29	0	0	0	comment 0, pragma 0, macro-body 0			
+ABAP-FIX-027	CHECK_IN_LOOP	40	40	1880	29	0	14	0	abap-bool 6, de-morgan 5, byte 0, chain 3, cleanup 0, with-loop 0, macro-body 0			
+ABAP-FIX-028	CHECK_OUTSIDE_LOOP	25	25	1888	29	0	4	0	abap-bool 2, de-morgan 1, byte 0, chain 1, cleanup 0, macro-body 0, define 0, with-loop 0			
+ABAP-FIX-029	EXIT_OUTSIDE_LOOP	11	11	1891	29	0	0	0	event-block 0, cleanup 0, define 0, macro-body 0			
+ABAP-FIX-030	IF_BLOCK_AT_LOOP_END	36	24	1863	29	0	33	0	line-count 28, abap-bool 2, de-morgan 2, byte 0, comment 1, macro-body 0			
+ABAP-FIX-031	IF_BLOCK_AT_METHOD_END	82	80	1842	29	0	70	0	line-count 47, abap-bool 11, de-morgan 10, byte 0, comment 2, macro-body 0			
+ABAP-FIX-032	COMMENT_TYPE	596	561	1667	29	0	2278	0	code-like 2210, generated 0, in-statement 0, text-heuristic 68	7695	5553	5485
+ABAP-FIX-033	END_OF_COMMENT	54	53	1890	29	0	2	0	far 2, fuzzy 0	340	338	338
+ABAP-FIX-034	PSEUDO_COMMENT	61	58	1886	29	0	8	0	mid-statement 3, several-blanks 5, comment-line 0, cleaner-only-id 0, system-only-id 0	684	676	676
+CDS-FIX-001	DDL_ANNO_NESTING	94	30	96	1	0	260	0	sort 257, array-element 1, file-kind 2, comment 0	304	178	44
+CDS-FIX-001-keep	DDL_ANNO_NESTING (SortOrder keep as is)	31	30	187	1	0	2	0	sort 0, array-element 1, file-kind 1, comment 0	179	178	177

@@ -1,0 +1,96 @@
+//! ABAP-FIX-022: no empty statements.
+
+use super::terms::{fail, has_leading_comment, has_trailing_comment, kind, text};
+use crate::{Edit, Transition, Violation};
+use origami_abap::kinds::{COLON, COMMA, PERIOD};
+
+pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
+    let step = t.before;
+    let s = step
+        .statement_of(edit.anchor)
+        .ok_or_else(|| fail("the anchor is in no statement"))?;
+    let range = step.statements[s].clone();
+
+    // Pattern 1.
+    if let Some(k) = range
+        .clone()
+        .find(|&k| !matches!(kind(step, k), PERIOD | COLON | COMMA))
+    {
+        return Err(fail(format!(
+            "Pattern 1: `{}` is no period, colon or comma",
+            text(step, k)
+        )));
+    }
+    // Pattern 2.
+    if let Some(k) = range.clone().find(|&k| {
+        has_trailing_comment(step, k) || (k != range.start && has_leading_comment(step, k))
+    }) {
+        return Err(fail(format!(
+            "Pattern 2: a comment is attached to `{}` other than in front of the statement",
+            text(step, k)
+        )));
+    }
+    if has_leading_comment(step, range.start) && range.end >= step.tokens().len() {
+        return Err(fail(
+            "Pattern 2: comments lead the statement and no token of the file stands after it",
+        ));
+    }
+
+    // The report: the whole statement removed, anchored at its first token.
+    if edit.anchor.0 as usize != range.start || edit.range != range || !edit.with.is_empty() {
+        return Err(fail(format!(
+            "the empty statement {range:?} must be removed from its first token, the edit at {} replaces {:?} by {:?}",
+            edit.anchor.0, edit.range, edit.with
+        )));
+    }
+    if t.group(edit).is_none_or(|g| !g.is_empty()) {
+        return Err(fail("the statement is not removed from the output"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::terms::check_directly;
+    use crate::{Edit, Step};
+    use origami_syntax::TokenIndex;
+
+    /// Statement `nth` removed. The generic checks reject these inputs
+    /// first (F.4), so the pipeline never asks the check; asked directly, it
+    /// must reject them too.
+    fn removed(src: &str, nth: usize) -> String {
+        let edits = move |step: &Step| {
+            let r = step.statements[nth].clone();
+            vec![Edit {
+                rule: "ABAP-FIX-022",
+                anchor: TokenIndex(r.start as u32),
+                range: r,
+                with: Vec::new(),
+            }]
+        };
+        check_directly(src, edits, super::check)
+            .unwrap_err()
+            .message
+    }
+
+    #[test]
+    fn rejects_comments_and_pragmas_the_generic_checks_reject_first() {
+        // An end-of-line comment (the specification's "Not rewritten"), a
+        // comment inside, a comment in front of the last statement of the
+        // file.
+        let cases = [
+            (
+                "LOOP AT lt_items INTO ls_item.\n  ... \" handle the item\nENDLOOP.\n",
+                3,
+                "Pattern 2",
+            ),
+            ("x = 1.\n:\n\" inside\n,.\n", 1, "Pattern 2"),
+            ("x = 1.\n\" c\n.\n", 1, "Pattern 2"),
+            ("x = 1.\n##NEEDED.\n", 1, "Pattern 1"),
+        ];
+        for (src, nth, why) in cases {
+            let message = removed(src, nth);
+            assert!(message.starts_with(why), "{src}: {message}");
+        }
+    }
+}

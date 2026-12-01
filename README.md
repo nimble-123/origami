@@ -106,6 +106,36 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-001 | comparison operators as symbols: `EQ` becomes `=`, `NE` becomes `<>`, `GE` becomes `>=` |
 | ABAP-FIX-002 | `NOT a IS INITIAL` becomes `a IS NOT INITIAL` |
 | ABAP-FIX-003 | `DATA: a TYPE i.` becomes `DATA a TYPE i.` (a chain of one element) |
+| ABAP-FIX-004 | `MOVE a TO b.` becomes `b = a.` (also a chain: `MOVE: a TO b, c TO d.` becomes `b = a.` and `d = c.`) |
+| ABAP-FIX-005 | `ADD 1 TO x.` becomes `x += 1.` with `abap_release` 7.54 or later, `x = x + 1.` below it (also `SUBTRACT`, `MULTIPLY`, `DIVIDE`) |
+| ABAP-FIX-006 | `a = a + b.` becomes `a += b.` with `abap_release` 7.54 or later (also `-`, `*`, `/`, where the result is the same) |
+| ABAP-FIX-007 | `IF ( a = b ).` becomes `IF a = b.` (brackets around the whole condition) |
+| ABAP-FIX-008 | `m( EXPORTING a = 1 ).` becomes `m( a = 1 ).` |
+| ABAP-FIX-009 | `METHODS m IMPORTING !iv_a TYPE i.` becomes `METHODS m IMPORTING iv_a TYPE i.` (names with an underscore) |
+| ABAP-FIX-010 | `CREATE OBJECT lo.` becomes `lo = NEW #( ).` with `abap_release` 7.40 or later, for a local variable that nothing else reads |
+| ABAP-FIX-011 | `RAISE EXCEPTION TYPE zcx.` becomes `RAISE EXCEPTION NEW zcx( ).` with `abap_release` 7.52 or later |
+| ABAP-FIX-012 | `CALL METHOD lo->m EXPORTING a = 1.` becomes `lo->m( EXPORTING a = 1 ).` |
+| ABAP-FIX-013 | `lo->m( RECEIVING r = lv_x ).` becomes `lv_x = lo->m( ).` (a local variable or an inline declaration, outside `TRY`) |
+| ABAP-FIX-014 | `DESCRIBE TABLE lt LINES n.` becomes `n = lines( lt ).` |
+| ABAP-FIX-015 | `DATA lv_text(30).` becomes `DATA lv_text TYPE c LENGTH 30.` (implicit type, length and decimals written out) |
+| ABAP-FIX-016 | `CLASS c DEFINITION FOR TESTING FINAL.` becomes `CLASS c DEFINITION FINAL FOR TESTING.` (the additions in the documented order) |
+| ABAP-FIX-017 | `cl_abap_unit_assert=>assert_equals( act = a exp = b ).` becomes `… ( exp = b act = a ).` (the expectation first, where the order of evaluation cannot matter) |
+| ABAP-FIX-020 | `lv_x = 'Name: ' && lv_name.` becomes `lv_x = \|Name: { lv_name }\|.` (a string template instead of a concatenation) |
+| ABAP-FIX-021 | `VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) )` becomes `VALUE #( a = 1 ( b = 2 ) ( b = 3 ) )` (what every row has, in front of the rows) |
+| ABAP-FIX-022 | `lv_x = 1..` becomes `lv_x = 1.` (empty statements removed) |
+| ABAP-FIX-023 | an empty `PROTECTED SECTION.` or `PRIVATE SECTION.` in a class that has other statements is removed |
+| ABAP-FIX-024 | `DATA a TYPE i.` followed by `CLEAR a.` at the start of a procedure loses the `CLEAR` |
+| ABAP-FIX-025 | `DATA: a TYPE i, b TYPE i.` becomes `DATA a TYPE i.` and `DATA b TYPE i.` |
+| ABAP-FIX-026 | `a = b = c.` becomes `b = c.` and `a = b.` |
+| ABAP-FIX-027 | `CHECK a = 1.` in a loop becomes `IF a <> 1.`, `CONTINUE.`, `ENDIF.` |
+| ABAP-FIX-028 | `CHECK a = 1.` in a procedure (not at its start) becomes `IF a <> 1.`, `RETURN.`, `ENDIF.` |
+| ABAP-FIX-029 | `EXIT.` outside loops in a procedure becomes `RETURN.` |
+| ABAP-FIX-030 | a long `IF` block at the end of a loop becomes `IF a <> 1. CONTINUE. ENDIF.` in front of its statements |
+| ABAP-FIX-031 | a long `IF` block at the end of a procedure becomes `IF a <> 1. RETURN. ENDIF.` in front of its statements |
+| ABAP-FIX-032 | `* compute the total` becomes `" compute the total` (runs of comment lines of text only, never code or generated lines) |
+| ABAP-FIX-033 | `ENDIF. " IF a IS ASSIGNED.` becomes `ENDIF.` (an end-of comment that only repeats its opener) |
+| ABAP-FIX-034 | `x = 'abc'. "#EC NOTEXT` becomes `x = 'abc' ##NO_TEXT.` with `abap_release` 7.02 or later |
+| CDS-FIX-001 | `@A.b.c: 1 @A.b.d: 2` becomes `@A.b: { c: 1, d: 2 }` in DDLS and DDLX files (structured annotations from the third level on; the order is kept) |
 
 ```toml
 # origami.toml

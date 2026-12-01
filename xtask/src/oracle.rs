@@ -24,7 +24,18 @@ pub(crate) struct Lexed {
     tokens: Vec<Tok>,
     /// abaplint's statements in source order (used by `fix-oracle`).
     pub statements: Vec<Statement>,
+    /// abaplint's `IF` blocks: where the `If` and its `EndIf` start, line
+    /// and column (used by `fix-oracle`).
+    #[serde(default)]
+    pub ifs: Vec<[u32; 4]>,
+    /// For a DDLS or DDLX file, the leaves of its annotations as abaplint's
+    /// CDS parser reads them; `None` when it fails (used by `fix-oracle`).
+    #[serde(default)]
+    pub cds: Option<Vec<CdsLeaf>>,
 }
+
+/// One leaf of an annotation: introducer, path, value tokens.
+pub(crate) type CdsLeaf = (String, Vec<String>, Vec<String>);
 
 #[derive(Deserialize)]
 pub(crate) struct Statement {
@@ -32,6 +43,9 @@ pub(crate) struct Statement {
     #[serde(rename = "type")]
     pub kind: String,
     pub row: u32,
+    /// The column of its first token, from 1, in characters.
+    #[serde(default)]
+    pub col: u32,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -195,5 +209,147 @@ pub fn run() -> Result<(), String> {
         Err(format!("{mismatches} oracle mismatch(es)"))
     } else {
         Ok(())
+    }
+}
+
+/// The tokens of `l` without comments, normalized as for the comparison.
+fn code(l: &Lexed) -> Vec<(String, String)> {
+    l.tokens
+        .iter()
+        .filter(|t| t.kind != "Comment")
+        .map(normalize)
+        .collect()
+}
+
+/// The `"#EC` comments of `l` (in any letter case).
+fn pseudo_comments(l: &Lexed) -> usize {
+    l.tokens
+        .iter()
+        .filter(|t| t.kind == "Comment" && t.text.to_ascii_uppercase().starts_with("\"#EC"))
+        .count()
+}
+
+/// `fix-oracle` for a rule that changes only comments (E3): the output has
+/// the tokens of the input, comments left out.
+pub(crate) fn same_code(input: &Lexed, output: &Lexed) -> bool {
+    code(input) == code(output)
+}
+
+/// `fix-oracle` for a rule that creates pragmas for pseudo comments (E3):
+/// the output has the tokens of the input, comments left out, and new
+/// `Pragma` tokens, each directly in front of a `.` or `,` that a `"#EC`
+/// comment followed in the input; and the input has as many more `"#EC`
+/// comments. The number of new pragmas, or what differs.
+pub(crate) fn created_pragmas(input: &Lexed, output: &Lexed) -> Result<usize, String> {
+    // The input's tokens without comments, each `.` or `,` marked when a
+    // pseudo comment follows it.
+    let mut xs: Vec<((String, String), bool)> = Vec::new();
+    for t in &input.tokens {
+        if t.kind == "Comment" {
+            if t.text.to_ascii_uppercase().starts_with("\"#EC")
+                && let Some(last) = xs.last_mut()
+            {
+                last.1 = matches!(last.0.1.as_str(), "." | ",");
+            }
+            continue;
+        }
+        xs.push((normalize(t), false));
+    }
+    let ys = code(output);
+    let (mut i, mut j, mut made) = (0, 0, 0);
+    while j < ys.len() {
+        let x = xs.get(i);
+        if x.is_some_and(|x| x.0 == ys[j]) {
+            (i, j) = (i + 1, j + 1);
+        } else if ys[j].0 == "Pragma" && x.is_some_and(|x| x.1 && ys.get(j + 1) == Some(&x.0)) {
+            (made, j) = (made + 1, j + 1);
+        } else {
+            return Err(format!(
+                "token {j} of the output, `{}`, is not the input's",
+                ys[j].1
+            ));
+        }
+    }
+    if i != xs.len() {
+        return Err("the output ends before the input".into());
+    }
+    if pseudo_comments(input) != pseudo_comments(output) + made {
+        return Err(format!(
+            "{made} pragmas, but not as many pseudo comments fewer"
+        ));
+    }
+    Ok(made)
+}
+
+#[cfg(test)]
+mod comment_tests {
+    use super::{Lexed, Tok, created_pragmas, same_code};
+
+    fn lexed(tokens: &[(&str, &str)]) -> Lexed {
+        Lexed {
+            path: String::new(),
+            tokens: tokens
+                .iter()
+                .map(|&(kind, text)| Tok {
+                    kind: kind.into(),
+                    text: text.into(),
+                })
+                .collect(),
+            statements: Vec::new(),
+            ifs: Vec::new(),
+            cds: None,
+        }
+    }
+
+    const ID: &str = "Identifier";
+    const P: &str = "Punctuation";
+
+    #[test]
+    fn comments_only_keeps_the_tokens() {
+        let a = lexed(&[("Comment", "* a"), (ID, "x"), (P, ".")]);
+        let b = lexed(&[("Comment", "\" a"), (ID, "x"), (P, ".")]);
+        assert!(same_code(&a, &b));
+        let c = lexed(&[(ID, "y"), (P, ".")]);
+        assert!(!same_code(&a, &c));
+    }
+
+    #[test]
+    fn created_pragmas_stand_where_their_pseudo_comments_were() {
+        let a = lexed(&[
+            (ID, "a"),
+            (P, ","),
+            ("Comment", "\"#EC NEEDED"),
+            (ID, "b"),
+            (P, "."),
+        ]);
+        let b = lexed(&[
+            (ID, "a"),
+            ("Pragma", "##NEEDED"),
+            (P, ","),
+            (ID, "b"),
+            (P, "."),
+        ]);
+        assert_eq!(created_pragmas(&a, &b), Ok(1));
+        // In front of another token.
+        let c = lexed(&[
+            ("Pragma", "##NEEDED"),
+            (ID, "a"),
+            (P, ","),
+            (ID, "b"),
+            (P, "."),
+        ]);
+        assert!(created_pragmas(&a, &c).is_err());
+        // The pseudo comment kept.
+        let d = lexed(&[
+            (ID, "a"),
+            ("Pragma", "##NEEDED"),
+            (P, ","),
+            ("Comment", "\"#EC NEEDED"),
+            (ID, "b"),
+            (P, "."),
+        ]);
+        assert!(created_pragmas(&a, &d).is_err());
+        // Nothing created.
+        assert_eq!(created_pragmas(&a, &a), Ok(0));
     }
 }

@@ -617,6 +617,32 @@ impl<'c, 'a> P<'c, 'a> {
                 }
             }
         }
+        // Parameter keywords in front of `name =`, also with pragmas around
+        // them (`( ##NO_TEXT EXPORTING a = 1 )`, `( EXPORTING ##NO_TEXT a = 1 )`).
+        let mut depth = 0i32;
+        let mut prev = lp;
+        for j in lp + 1..rp {
+            match self.kind(j) {
+                LPAREN | LBRACKET => depth += 1,
+                RPAREN | RBRACKET => depth -= 1,
+                PRAGMA => continue,
+                WORD if depth == 0
+                    && !self.glued(j)
+                    && !self.is(prev, "=")
+                    && PARAM_KEYWORDS.contains(&self.upper(j).as_str()) =>
+                {
+                    let mut n = j + 1;
+                    while self.kind(n) == PRAGMA {
+                        n += 1;
+                    }
+                    if n < rp && !self.glued(n) && self.is_named_row(n) {
+                        self.c.keywords.push(j);
+                    }
+                }
+                _ => {}
+            }
+            prev = j;
+        }
         self.mark_phrases(lp + 1, rp);
     }
 
@@ -670,10 +696,19 @@ impl<'c, 'a> P<'c, 'a> {
             self.c.keywords.push(k);
             k += 1;
         }
-        if k + 2 < close && self.is(k, "KEY") && self.kind(k + 1) == WORD && !self.glued(k + 1) {
+        if !self.is(k, "KEY") || self.glued(k + 1) {
+            return;
+        }
+        // The key's name, or `(name)` for a dynamic key.
+        let after = match self.kind(k + 1) {
+            WORD => Some(k + 2),
+            LPAREN => self.matching(k + 1).map(|c| c + 1),
+            _ => None,
+        };
+        if let Some(n) = after.filter(|&n| n < close) {
             self.c.keywords.push(k);
-            if self.is(k + 2, "COMPONENTS") || self.is(k + 2, "INDEX") {
-                self.c.keywords.push(k + 2);
+            if self.is(n, "COMPONENTS") || self.is(n, "INDEX") {
+                self.c.keywords.push(n);
             }
         }
     }
@@ -1281,10 +1316,16 @@ impl<'c, 'a> P<'c, 'a> {
         self.kind(i) == WORD && self.is(i + 1, "=") && !self.glued(i + 1)
     }
 
+    /// A parameter keyword at `i`; one followed by `=` is a parameter named
+    /// like it (`EXPORTING importing = 1`).
+    fn is_param_keyword(&self, i: usize) -> bool {
+        PARAM_KEYWORDS.contains(&self.upper(i).as_str()) && !self.is_named_row(i)
+    }
+
     /// `name = value` rows up to a parameter keyword or the end.
     fn rows(&mut self) -> Option<Vec<AlignItem>> {
         let mut items = Vec::new();
-        while !self.at_end() && !PARAM_KEYWORDS.contains(&self.upper(self.pos).as_str()) {
+        while !self.at_end() && !self.is_param_keyword(self.pos) {
             let name = self.pos;
             if !self.is_named_row(name) || self.glued(name) {
                 return None;
@@ -1319,11 +1360,11 @@ impl<'c, 'a> P<'c, 'a> {
     /// ABAP-CALL-001 / ABAP-CALL-002 spans.
     fn call_args(&mut self, lp: usize, rp: usize, call: bool) -> Option<Doc> {
         let first = self.pos;
-        if PARAM_KEYWORDS.contains(&self.upper(first).as_str()) {
+        if self.is_param_keyword(first) {
             let mut groups: Vec<(usize, Vec<AlignItem>)> = Vec::new();
             while !self.at_end() {
                 let k = self.pos;
-                if !PARAM_KEYWORDS.contains(&self.upper(k).as_str()) {
+                if !self.is_param_keyword(k) {
                     return None;
                 }
                 self.c.keywords.push(k);
@@ -2646,7 +2687,46 @@ const CTOR_TAKES_OPERAND: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::Ctx;
+    use crate::keyword_words;
     use origami_syntax::TokenStream;
+
+    #[test]
+    fn parameter_named_like_a_parameter_keyword() {
+        for src in [
+            "lo->put( exporting importing = 1 ).",
+            "lo->put( exporting exporting = 1 ).",
+            "lo->put( exporting a = exporting importing = 1 ).",
+        ] {
+            assert_eq!(keyword_words(src), ["EXPORTING"], "{src}");
+        }
+        assert!(keyword_words("lo->put( importing = 1 ).").is_empty());
+    }
+
+    #[test]
+    fn parameter_keyword_next_to_a_pragma() {
+        for src in [
+            "lo->put( ##needed exporting a = 1 ).",
+            "lo->put( exporting ##needed a = 1 ).",
+        ] {
+            assert_eq!(keyword_words(src), ["EXPORTING"], "{src}");
+        }
+        assert_eq!(
+            keyword_words("lo->put( exporting ##needed a = 1 importing b = exporting ).",),
+            ["EXPORTING", "IMPORTING"]
+        );
+    }
+
+    #[test]
+    fn dynamic_table_key() {
+        assert_eq!(
+            keyword_words("x = itab[ key ('SK') index 1 ]."),
+            ["KEY", "INDEX"]
+        );
+        assert_eq!(
+            keyword_words("x = itab[ key (k) components (c) = 1 ]."),
+            ["KEY", "COMPONENTS"]
+        );
+    }
 
     #[test]
     fn reset_drops_spans_of_a_failed_attempt() {

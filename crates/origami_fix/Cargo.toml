@@ -14,6 +14,7 @@ categories.workspace = true
 [dependencies]
 origami_syntax.workspace = true
 origami_abap.workspace = true
+origami_cds.workspace = true
 
 [lints]
 workspace = true

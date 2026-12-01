@@ -17,3 +17,14 @@ MODIFY ENTITIES OF /dmo/i_travel_m IN LOCAL MODE
     ENTITY travel
       EXECUTE accept FROM CORRESPONDING #( keys )
       RESULT DATA(accepted).
+MODIFY AUGMENTING ENTITIES OF /dmo/i_travel_m
+    ENTITY travel
+      UPDATE FIELDS ( overall_status ) WITH augmented_update
+      RELATING TO original_update BY relates
+    ENTITY booking
+      CREATE FROM augmented_create
+      RELATING TO original_create BY relates_create.
+MODIFY ENTITIES IN LOCAL MODE OPERATIONS operation_table
+    FAILED DATA(failed)
+    REPORTED DATA(reported)
+    MAPPED DATA(mapped).
