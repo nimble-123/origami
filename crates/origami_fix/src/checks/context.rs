@@ -244,4 +244,36 @@ impl<'a> Blocks<'a> {
     pub fn innermost(&self, s: usize) -> Option<(usize, usize)> {
         self.around(s).max_by_key(|&(o, _)| o)
     }
+
+    /// The opener of the block closed by statement `c`.
+    pub fn opener(&self, c: usize) -> Option<usize> {
+        self.pairs.iter().find(|p| p.1 == c).map(|p| p.0)
+    }
+
+    /// Whether statement `s` lies in a loop ("Terms", "Blocks").
+    pub fn in_loop(&self, s: usize) -> bool {
+        self.inside(s, LOOPS).is_some()
+    }
+
+    /// Whether statement `s` lies in a `CLEANUP` block (ABAP-FIX-027,
+    /// condition 3): for a `TRY` block that `s` lies in, a `CLEANUP`
+    /// statement of that block stands in front of `s`.
+    pub fn in_cleanup(&self, s: usize) -> bool {
+        self.around(s)
+            .filter(|&(o, _)| self.lead(o).as_deref() == Some("TRY"))
+            .any(|block| {
+                (block.0 + 1..s).any(|k| {
+                    self.lead(k).as_deref() == Some("CLEANUP") && self.innermost(k) == Some(block)
+                })
+            })
+    }
+
+    /// Whether the file holds a `DEFINE` statement (ABAP-FIX-028,
+    /// condition 5).
+    pub fn defines_macro(&self) -> bool {
+        (0..self.step.statements.len()).any(|k| self.lead(k).as_deref() == Some("DEFINE"))
+    }
 }
+
+/// The lead words of the openers of loops ("Terms", "Blocks").
+pub(super) const LOOPS: &[&str] = &["LOOP", "DO", "WHILE", "SELECT", "WITH", "PROVIDE"];
