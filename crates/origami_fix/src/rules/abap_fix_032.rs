@@ -2,6 +2,7 @@
 //! (docs/REWRITES.md).
 
 use crate::{CommentChange, CommentEdit, Edit, Step};
+use origami_abap::kinds::PERIOD;
 use origami_syntax::{CommentSyntax, Placement, TokenIndex, TriviaKind, TriviaPosition};
 
 const ID: &str = "ABAP-FIX-032";
@@ -291,13 +292,16 @@ pub fn edits(step: &Step) -> Vec<Edit> {
         let run = &lines[k..e];
         k = e;
         let token = run[0].token;
-        // the token is the first of a statement, or the end of the file
-        if token != end && first_tokens.binary_search(&token).is_err() {
+        // the token is the first of a statement, the end of the file, or a
+        // statement's period, behind which `format` puts the lines
+        // (ABAP-SPACE-001): they then lead the next statement
+        let period = token != end && step.tokens()[token].kind == PERIOD;
+        if token != end && !period && first_tokens.binary_search(&token).is_err() {
             continue;
         }
         if run.iter().any(|l| {
             let content = l.text[1..].trim_start_matches('*').trim_matches(blank);
-            l.text.contains('\t') || generated(&l.text) || code_like(content)
+            l.text.chars().any(char::is_control) || generated(&l.text) || code_like(content)
         }) {
             continue;
         }
@@ -403,6 +407,26 @@ mod tests {
     fn tabs_leave_the_run() {
         none("* some\ttext\nx = 1.\n");
         none("*\ttext\nx = 1.\n");
+    }
+
+    #[test]
+    fn other_control_characters_leave_the_run() {
+        for c in ['\r', '\u{b}', '\u{c}', '\u{1}', '\u{85}'] {
+            none(&format!("* abc{c}def\n* more\nx = 1.\n"));
+        }
+    }
+
+    #[test]
+    fn lines_in_front_of_a_period_lead_the_next_statement() {
+        // `format` puts the period in front of them (ABAP-SPACE-001)
+        case("x = 1\n* note\n.\ny = 2.\n", "x = 1\n\" note\n.\ny = 2.\n");
+        case("x = 1\n* note\n.\n", "x = 1\n\" note\n.\n");
+        // a run of its own beside the lines that lead the next statement
+        case(
+            "x = 1\n* a\n.\n* b\ny = 2.\n",
+            "x = 1\n\" a\n.\n\" b\ny = 2.\n",
+        );
+        none("x = 1\n* a = b\n.\n");
     }
 
     #[test]

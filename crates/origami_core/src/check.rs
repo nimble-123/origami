@@ -141,8 +141,10 @@ fn run_at(
         );
         let failed = again.result.has_error();
         let settled = again.result.output;
-        if !failed && settled != result.output && problems(src, lang, &result, &settled).is_empty()
-        {
+        // Compared as the first pass reads the input: a unit left as
+        // written marks no keywords, and the settled output may lay it out
+        // (and change the case of its keywords) after all.
+        if !failed && settled != result.output && problems(src, lang, &first, &settled).is_empty() {
             result.output = settled;
         }
     }

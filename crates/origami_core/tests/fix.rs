@@ -897,6 +897,13 @@ fn stable(src: &str, ids: &[&str], width: u16, indent: u8, case: origami_core::C
     opts.lang.line_width = width;
     opts.lang.indent_width = indent;
     opts.lang.abap_keyword_case = case;
+    stable_with(src, ids, &opts);
+}
+
+/// `stable` at the options `opts`.
+#[track_caller]
+fn stable_with(src: &str, ids: &[&str], opts: &Options) {
+    let opts = opts.clone();
     let rules: Vec<FixRule> = ids
         .iter()
         .map(|id| origami_fix::rule(id).unwrap())
@@ -939,4 +946,26 @@ fn f8_abap_fix_022_keeps_an_empty_statement_whose_comment_has_nowhere_to_go() {
     let r = rewrite(src, &[origami_fix::rule("ABAP-FIX-022").unwrap()], None);
     assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
     assert_eq!(r.text.as_deref(), Some("INCLUDE zx.\n* note\n.\n"));
+}
+
+// ---- idempotence on the cases a sweep of stress seeds found -----------------
+
+#[test]
+fn f8_abap_fix_032_converts_lines_in_front_of_a_period_in_the_first_run() {
+    // `format` puts the period in front of the comment line, which then
+    // leads `ENDCLASS`: ABAP-FIX-032 converts it in the first run already.
+    // Seeds 595, 599, 605, 609, 617, 623 and 629.
+    let src = "CLASS ltc DEFINITION FOR TESTING DURATION SHORT\n* note\n.\nENDCLASS.\n";
+    let mut opts = Options::default();
+    opts.lang.line_width = 160;
+    opts.lang.indent_width = 1;
+    opts.lang.abap_keyword_case = origami_core::Case::Upper;
+    opts.lang.style = origami_core::Style::Compact;
+    stable_with(src, &["ABAP-FIX-032"], &opts);
+    let r = rewrite(src, &[origami_fix::rule("ABAP-FIX-032").unwrap()], None);
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(
+        r.text.as_deref(),
+        Some("CLASS ltc DEFINITION FOR TESTING DURATION SHORT\n\" note\n.\nENDCLASS.\n")
+    );
 }
