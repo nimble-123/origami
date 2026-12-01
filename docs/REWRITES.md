@@ -1056,7 +1056,9 @@ after D stay: `MOVE a TO b ##NEEDED.` becomes `b = a ##NEEDED.` too.
 
 **Chains (E2).** A chain whose colon directly follows M, `MOVE: e1, e2, …
 en.` with n ≥ 2, is rewritten when all of these hold: the statement has no
-other `COLON`, and every `COMMA` of it stands at depth 0; the **elements**
+other `COLON`, and every `COMMA` of it stands at depth 0, outside every
+bracket (a comma inside a plain or a nested bracket leaves the chain as
+written); the **elements**
 e1 … en are the tokens after the colon, separated by the commas, each of
 them not empty; conditions 3 to 5 hold for each element with the element in
 the place of the tokens between M and the period; no comment is attached to
@@ -1272,14 +1274,16 @@ that trailed J trail the last token of A.
 **Chains (E2).** A chain whose colon directly follows K, such as `ADD:
 retcode TO rc, 1 TO count.`, is rewritten in the same way as a chain of
 ABAP-FIX-004 (its section "Chains"): every element, the tokens between the
-colon, the commas (all at depth 0) and the period, satisfies conditions 3
-to 5 for K with the element in the place of the tokens after K; no other
-`COLON`, no `PRAGMA`, and no comment except comments that lead K and
-comments that trail a comma or the period. One edit names the
-range from K to the last token of the last element's B; its sequence is the
-"After" sequence of each element in order (for the release the
-configuration names), each element but the last followed by its comma kept
-as a period. `ADD: retcode TO rc, 1 TO count.` becomes `rc += retcode.
+colon, the commas (all at depth 0, outside every bracket, plain or nested,
+as in ABAP-FIX-004) and the period, satisfies conditions 3 to 5 for K with
+the element in the place of the tokens after K; no other `COLON`, no
+`PRAGMA`, and no comment except comments that lead K and comments that
+trail a comma or the period. One edit names the range from K to the last
+token of the last element's B; its sequence is the "After" sequence of
+each element in order (for the release the configuration names), each
+element but the last followed by its comma kept as a period. As in
+ABAP-FIX-004, the first item of the first element takes K's `glued` flag
+and the first item of every later element is not glued, whatever K's flag. `ADD: retcode TO rc, 1 TO count.` becomes `rc += retcode.
 count += 1.`, below 7.54 `rc = rc + retcode. count = count + 1.`
 
 **Why the conditions.** The keyword documentation, topic `ABAPADD`: `ADD
@@ -4557,15 +4561,24 @@ release: none. The rule needs engine stage E2 (removed statements).
 1. S is `PUBLIC SECTION.`, `PROTECTED SECTION.` or `PRIVATE SECTION.`: two
    free `WORD`s, the first in keyword position, and the period; no
    `PRAGMA`.
-2. S lies in the block of a statement `CLASS c DEFINITION …` (section
-   "Terms", "Blocks"), the opener O.
-3. The next statement is another of the three section statements or the
-   `ENDCLASS` of O.
+2. The innermost block that S lies in is the block of a statement `CLASS c
+   DEFINITION …` (section "Terms", "Blocks"), the opener O.
+3. The next statement is the `ENDCLASS` of O or has exactly the shape of
+   condition 1: the free `WORD` `PUBLIC`, `PROTECTED` or `PRIVATE`, the
+   free `WORD` `SECTION` and the period, nothing else.
 4. The class is not empty: between O and its `ENDCLASS` stands at least one
-   statement that is not one of the three section statements.
-5. If O contains the addition `PUBLIC` (a free `WORD` `PUBLIC` that does not
-   follow `CREATE`), it also contains the free `WORD` `FINAL` and no free
-   `WORD` `INHERITING`.
+   statement that is not a section statement. Here a **section statement**
+   is any statement whose first two tokens are the free `WORD` `PUBLIC`,
+   `PROTECTED` or `PRIVATE` and the free `WORD` `SECTION`, with a pragma or
+   without (`PRIVATE SECTION ##NEEDED.` is one).
+5. If O contains the addition `PUBLIC`, it also contains the addition
+   `FINAL` and no free `WORD` `INHERITING`. The addition `PUBLIC` is a free
+   `WORD` `PUBLIC` of O whose token directly in front is not a free `WORD`
+   `CREATE`; a free `PUBLIC` anywhere else in O counts. The addition
+   `FINAL` is a free `WORD` `FINAL` of O after `DEFINITION` that is neither
+   the token directly after a free `FROM` (the superclass of `INHERITING
+   FROM`) nor a word after a free `FRIENDS` (a friends list runs to the end
+   of the statement, as in ABAP-FIX-016).
 6. No comment is attached to a token of S except comments that lead its
    first token, and no comment leads the first token of the next
    statement.
@@ -4717,25 +4730,33 @@ statement.
    * V is a local variable for S (section "Terms"), and the chain element
      that declares it contains no free `WORD` `VALUE` other than in `VALUE
      IS INITIAL`;
-   * the next statement after S does not start with a `WORD` in name
-     position whose text starts with V's text followed by `-` (an
-     assignment to a component of V, ABAP Cleaner's
-     `KeepStrucBeforeAssign`).
+   * the next statement after S, with the `PRAGMA` tokens at its start
+     skipped, does not start with a `WORD` in name position whose text
+     starts with V's text followed by `-` (an assignment to a component of
+     V, ABAP Cleaner's `KeepStrucBeforeAssign`; `##NEEDED ls_s-a = 1.`
+     is one).
 4. At least one element is needless.
 5. When every element is needless: no comment is attached to a token of S
    except comments that lead `CLEAR`, and when there are such comments, a
    token of the file stands after S. Otherwise: no comment is attached to
-   a needless element or to the comma removed with it.
+   a needless element or to a comma removed with it ("After").
 
-**After.**
+**After.** All needless elements of S are removed in the same step.
 
 * Every element needless: the edit names S, its period included, with an
-  empty sequence (a removed statement).
-* Otherwise: each needless element is removed with the comma after it, or,
-  for the last element, with the comma in front of it; needless elements
-  next to each other are one edit, with an empty sequence, its anchor the
-  element's `WORD`. `CLEAR: ev_result, lv_count.` becomes `CLEAR: ev_result.`,
-  a chain of one, which ABAP-FIX-003 takes in the next pass.
+  empty sequence (a removed statement); its anchor is the `CLEAR`, the
+  first token of S, as in ABAP-FIX-022 and 023.
+* Otherwise: needless elements next to each other form a **run**, and each
+  run is one edit with an empty sequence, its anchor the `WORD` of the
+  run's first element. A run that does not end the chain is removed with
+  the comma after each of its elements; a run that ends with the last
+  element is removed with the comma in front of its first element and the
+  commas between its elements. The step holds one edit for every run of S;
+  edits for only some of the runs are not this rule's "After".
+  `CLEAR: ev_result, lv_count.` becomes `CLEAR: ev_result.`, a chain of
+  one, which ABAP-FIX-003 takes in the next pass; `CLEAR: a, b, c.` with b
+  and c needless becomes `CLEAR: a.`, one edit from the comma after `a` to
+  `c`, anchored at `b`.
 
 **Why the conditions.** Topic `ABAPCLEAR`: "Without the optional
 additions, `dobj` is assigned the type-dependent initial value"; for an
@@ -4799,6 +4820,13 @@ before: DATA lv_text TYPE string.
 after:  DATA lv_text TYPE string.
         DATA lv_max TYPE i VALUE 5.
         CLEAR: ev_result, lv_max.
+
+before: DATA lv_text TYPE string.
+        DATA lv_count TYPE i.
+        CLEAR: ev_result, lv_text, lv_count.
+after:  DATA lv_text TYPE string.
+        DATA lv_count TYPE i.
+        CLEAR: ev_result.
 ```
 
 Not rewritten:
@@ -4861,8 +4889,9 @@ release: none. The rule needs engine stage E2 (splits).
    "Structure level"), and its structure level is 0.
 4. No element starts with a `PRAGMA`, and no `PRAGMA` stands between K and
    C.
-5. No comment that trails C is a pseudo comment `"#EC CHAIN_DECL_USAG`
-   (ABAP Cleaner skips the statement, lines 198 to 202).
+5. No comment that trails C contains the text `CHAIN_DECL_USAG`, in any
+   letter case (the pseudo comment `"#EC CHAIN_DECL_USAG`; ABAP Cleaner
+   skips the statement, lines 198 to 202).
 
 **After.** The edit names the range from K to the last token of the last
 element; its anchor is K. Its sequence is, for each element in order:
@@ -4920,7 +4949,8 @@ correct statements with incorrect behavior are created by mistake"
 * A pragma at the start of an element or in front of the colon: condition
   4.
 * Empty elements, commas inside brackets: condition 2.
-* The pseudo comment `"#EC CHAIN_DECL_USAG` after the colon: condition 5.
+* A comment after the colon that contains `CHAIN_DECL_USAG`, such as the
+  pseudo comment `"#EC CHAIN_DECL_USAG`: condition 5.
 * Macro bodies: verbatim (F.5).
 
 **Examples.**
