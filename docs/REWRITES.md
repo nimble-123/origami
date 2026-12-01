@@ -29,7 +29,8 @@ specification both are written from.
 rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-006", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009",
          "ABAP-FIX-010", "ABAP-FIX-011", "ABAP-FIX-012", "ABAP-FIX-013", "ABAP-FIX-014", "ABAP-FIX-015",
          "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-020", "ABAP-FIX-021", "ABAP-FIX-022",
-         "ABAP-FIX-023", "ABAP-FIX-024", "ABAP-FIX-025", "ABAP-FIX-026"]
+         "ABAP-FIX-023", "ABAP-FIX-024", "ABAP-FIX-025", "ABAP-FIX-026",
+         "ABAP-FIX-027", "ABAP-FIX-028", "ABAP-FIX-029", "ABAP-FIX-030", "ABAP-FIX-031"]
 abap_release = "7.54"
 ```
 
@@ -60,7 +61,8 @@ abap_release = "7.54"
   already uses `&&` (which came with string templates) or `VALUE`.
   ABAP-FIX-018 and ABAP-FIX-019 are not specified (their sections).
   ABAP-FIX-022 to 026 have no minimum release; they need engine stage E2
-  (section "Edits").
+  (section "Edits"). ABAP-FIX-027 to 031 have none either; 027, 028, 030
+  and 031 need engine stage E2b.
 * A rule may also depend on the release in what it writes (for example
   `ADD 1 TO x` as `x += 1` from 7.54 and as `x = x + 1` below). The rule
   and its check read the configured release; such a rule states the
@@ -272,6 +274,109 @@ more to go wrong: ABAP-FIX-001 also needs an operand on both sides of the
 operator, and a reserved word never counts as an operand; ABAP-FIX-002
 needs the complete `NOT … IS` predicate pattern.
 
+### Negated conditions
+
+ABAP-FIX-027, 028, 030 and 031 write the negation **N(c)** of a condition
+c: the tokens of an `IF` or `CHECK` statement after its first token, up to
+and without the period. c holds no `PRAGMA`, `COLON` or `COMMA` (the rules
+leave such statements). N(c) is a token operation, read on c alone.
+
+The **operator words** of c are its free words (section "Terms") at depth
+0 that are one of `AND` `OR` `EQUIV` `NOT` `IS` `IN` `BETWEEN`, or a
+comparison operator of the table below. c is **one relational expression**
+when no operator word is `OR` or `EQUIV` and there are no more `AND`s than
+`BETWEEN`s (the `AND` of `BETWEEN … AND`). The first line that applies
+gives N(c):
+
+| # | c | N(c) |
+|---|---|---|
+| 1 | one data object (section "Terms"), such as `sel` | none: the rule does not apply |
+| 2 | not one relational expression | `NOT ( c )`: the new tokens `NOT` and `(` in front, `)` behind, none glued |
+| 3 | starts with the operator word `NOT` | c without that `NOT` |
+| 4 | one operator word, a comparison operator, with tokens of c in front of it and after it | c with that operator replaced by its complement |
+| 5 | operator words `IS`, or `IS` `NOT` next to each other | c with a new `NOT` after `IS`, or without that `NOT` |
+| 6 | operator words `IN`, or `NOT` `IN` next to each other | c with a new `NOT` in front of `IN`, or without that `NOT` |
+| 7 | operator words `BETWEEN` `AND`, or `NOT` `BETWEEN` `AND` with `NOT` next to `BETWEEN` | c with a new `NOT` in front of `BETWEEN`, or without that `NOT` |
+| 8 | any other | `NOT c`: the new token `NOT` in front, not glued |
+
+Complements (line 4), written as new tokens in upper case:
+
+| Operator | Complement |
+|---|---|
+| `=` `EQ` | `<>` |
+| `<>` `NE` `><` | `=` |
+| `<` `LT` | `>=` |
+| `>=` `GE` `=>` | `<` |
+| `>` `GT` | `<=` |
+| `<=` `LE` `=<` | `>` |
+| `CO` / `CN`, `CA` / `NA`, `CS` / `NS`, `CP` / `NP` | each other |
+
+Kept: every token of c that the line does not name, with its comments.
+Removed: the `NOT` of lines 3, 5, 6 and 7, the operator of line 4.
+
+**Why these lines.** Topic `ABENLOGEXP_NOT`: "`NOT` negates a logical
+expression", and "The operator `NOT` binds stronger than `AND`, `OR`, and
+`EQUIV`". So a `NOT` in front of c negates c only when c is one relational
+expression (lines 3 and 8); for any other c the brackets of line 2 are
+needed, and topic `ABENLOGEXP_BRACKET` allows a complete logical
+expression in brackets. ABAP logic has two values (topic `ABENLOGEXP`: the
+result "is a truth value, which means it can be true or false"), so the
+negation of a negation is the expression itself (line 3). Line 4: topic
+`ABENLOGEXP_ANY_OPERAND` defines each size comparison as true exactly when
+the values compare so, after the comparison rules (`ABENLOGEXP_RULES`) have
+brought both operands to one comparison type, and lists the equivalent
+spellings; the obsolete `><`, `=<` and `=>` are replaced by `<>`, `<=` and
+`>=` (`ABENOBSOLETE_LOGEXP_OP`). The complement of each comparison is the comparison
+that is true exactly when it is false. Topic `ABENLOGEXP_STRINGS`: `CN` is
+true exactly when `CO` is false, and so for `NA`/`CA`, `NS`/`CS` and
+`NP`/`CP`; it also sets `sy-fdpos` for the pair the same way ("`sy-fdpos`
+is set in the same way as for `CO`"), so a statement after the rewrite that
+reads `sy-fdpos` reads the same value. Line 5: topics `ABENLOGEXP_INITIAL`,
+`ABENLOGEXP_BOUND`, `ABENLOGEXP_ASSIGNED`, `ABENLOGEXP_SUPPLIED` and
+`ABENLOGEXP_INSTANCE_OF`: "With the addition `NOT`, the expression is true
+if" the predicate does not hold. Line 6: topic `ABENLOGEXP_SELECT_OPTION`,
+`operand [NOT] IN range_tab`, true when the conditions of the ranges table
+are not met "if the addition `NOT` is specified". Line 7: topic
+`ABENLOGEXP_BETWEEN` defines `operand [NOT] BETWEEN operand1 AND operand2`
+as `[NOT] ( operand >= operand1 AND operand <= operand2 )`. Line 8 takes
+everything else that is one relational expression: a predicative method
+call or predicate function (`ABENPREDICATIVE_METHOD_CALLS`, whose example
+is `IF NOT cl_demo_sap_gui=>check( ).`), a bracket, the comparisons for
+byte strings and bit patterns (`BYTE-CO` …, `O`, `Z`, `M`), which are not
+operator words, and a comparison whose operator line 4 does not take. Line
+1: a data object alone is the obsolete short form of `IN` for a selection
+table (`ABENLOGEXP_IN_SHORT_FORM`), not a relational expression the
+others can negate.
+
+A word that is an operator word by its text but a name in c (a variable
+`eq`) only adds an operator word: c is then no longer matched by lines 3
+to 7, and line 2 or 8 negates it as a whole, which is correct for any c.
+A real operator word is never missed: operator words are free words, and
+a free word at depth 0 is found by its text.
+
+**What ABAP Cleaner 1.29.2 does instead.** `LogicalExpression.negate`
+(lines 283 to 398) and `ABAP.negateComparisonOperator` (lines 743 to 818)
+negate with the option `NegationStyle` (`NegationStyle.java`; default
+"if multiple inner negations can be avoided", `AVOID_INNER_NEGATIONS`) and
+`ConvertAbapFalseAndAbapTrue` (on). Its comparison complements, `IS`, `IN`,
+`BETWEEN` and the leading `NOT` agree with lines 3 to 8 (it writes `<>`
+for `EQ` as well). Three differences, keys of the rules that use N(c):
+
+* `de-morgan`: for an `AND` or `OR` at depth 0 ABAP Cleaner applies De
+  Morgan's laws and negates each part (`a <> 1 AND b <> 2` becomes `a = 1
+  OR b = 2`) when that removes inner negations; origami writes `NOT ( … )`
+  (line 2). Both are correct; De Morgan's laws hold in two-valued logic,
+  but origami's line 2 needs no rewriting of the parts and no reasoning
+  about precedence.
+* `abap-bool`: ABAP Cleaner negates `x = abap_true` as `x = abap_false` and
+  the other way round, "assuming abap_undefined is never used" (the
+  option's text). That holds only when x has no third value, which the
+  tokens cannot show (x is often of type `abap_bool`, a `c LENGTH 1` that
+  can hold any character). origami writes `x <> abap_true` (line 4).
+* `byte`: ABAP Cleaner also swaps `BYTE-CO` with `BYTE-CN`, `BYTE-CA` with
+  `BYTE-NA` and `BYTE-CS` with `BYTE-NS`; origami writes `NOT` in front
+  (line 8), which needs no claim about these operators.
+
 ### Edits
 
 A rule reports each change as an **edit**: its rule ID, its anchor token
@@ -281,7 +386,9 @@ Removed statements and periods in a sequence (the bullets "Removed
 statement" and "Split" below, and what refers to them in this section and
 in "Fix invariants") are engine stage **E2**. ABAP-FIX-022 to 026 and the
 chain forms of ABAP-FIX-004 and 005 need them; the other rules do not use
-them.
+them. Added statements and the re-closing of a block (the bullets "Added
+statements" and "Re-closing a block") are engine stage **E2b**: specified
+here, not yet implemented; ABAP-FIX-027, 028, 030 and 031 need them.
 
 * The **range** is one or more consecutive tokens of one statement. It
   never holds a verbatim token, and it holds the period only when it is a
@@ -305,14 +412,15 @@ them.
   on. A part of a string template (`|…|`, `|…{`, `}…{`, `}…|`) is one
   token and may be new; the rule on brackets below keeps the template
   closed. A new token is no comma, colon or pragma, and no verbatim
-  region; it is a period only in a split (below). A comma or colon may be
-  removed or kept, and a comma may be kept as a period (below).
+  region; it is a period only in a split or an added statement (below). A
+  comma or colon may be removed or kept, and a comma may be kept as a
+  period (below).
 * **Removed statement.** An edit may name a whole statement, from its first
   token to its period, with an empty sequence: the statement is removed
   from the output. Such a statement holds no `PRAGMA` (an edit never
   removes one), and it opens or closes no block (section "Terms",
-  "Blocks"). The edits of other statements may stand directly in front of
-  or after it.
+  "Blocks"), except the closer of a re-closed block (E2b, below). The edits
+  of other statements may stand directly in front of or after it.
 * **Split.** A sequence may hold periods: a new token with the text `.`,
   or a `COMMA` of the range kept as a period, a **converted comma**, the
   only kept token whose text changes (to `.`, kind `PERIOD`); it keeps its
@@ -325,14 +433,48 @@ them.
   next period. A statement that opens or closes a block is never split.
   New tokens that copy kept tokens (as in ABAP-FIX-005) repeat the part a
   chain shares in front of its colon.
+* **Added statements (E2b).** An edit may name a whole statement, its
+  period included, with a sequence that keeps that period: the tokens in
+  front of the kept period form the statement's first output statement, and
+  after it the sequence holds one or more **added statements**, each made
+  of new tokens only and ended by a new period (`RETURN.`, `CONTINUE.`,
+  `ENDIF.`). A comment that trails the kept period so stays behind the
+  first output statement. New tokens may be the words of block statements,
+  `IF` and `ENDIF`: within one group, every block a new token opens is
+  closed by a new closer of the same group, in the nesting the structural
+  pass expects (an added `IF … .` and `ENDIF.` around an added `RETURN.`),
+  with the one exception of the next bullet.
+* **Re-closing a block (E2b).** An edit of a statement that opens a block
+  (an `IF`) may add, as the last of its added statements, a closer of that
+  block (`ENDIF.`), when an edit of the same rule in the same step removes
+  the closer the structural pass pairs with that opener (a removed
+  statement). The opener then closes in its own group, and the statements
+  that stood between the opener and the removed closer stay as they are,
+  in their order, but no longer inside that block. Between the opener and
+  the removed closer stands no statement that belongs to the block itself
+  (`ELSE`, `ELSEIF`). The opener and the removed closer form one **edit
+  unit**. The generic checker takes the pairing from the structural pass
+  over the step's input (`block_pairs.rs`), and verifies that both edits
+  belong to one rule and step, that the closer's edit is a removed
+  statement, and that the opener's added statements end with a closer of
+  the opener's kind; the structural pass over the step's output then pairs
+  the opener with that new closer. Several edit units may nest (an `IF`
+  block at the end of another, both re-closed in one step): their removed
+  closers then follow each other.
 * The **statement groups**: each input statement corresponds to a group of
   consecutive output statements, none for a removed statement, otherwise
-  one plus one for each period its edits add. The groups stand in the
+  one plus one for each period its edits add (a new period, a converted
+  comma, or the period of an added statement). The groups stand in the
   order of the input statements. Kept tokens move only inside the group of
   their statement. What stays excluded: joining statements (a range never
   holds tokens of two statements), moving a token into the group of
-  another statement, a new comma or colon (no chain is created), a split
-  or removal of a block's opener or closer.
+  another statement, changing the order of the groups, a new comma or colon
+  (no chain is created), a split or removal of a block's opener or closer
+  other than by added statements and re-closing (E2b), the removal of an
+  opener with its closer, and any change to the opener or closer of a
+  procedure, a class, a loop or a `TRY`. Since the groups keep their order
+  and no procedure's opener or closer changes, no statement moves into
+  another procedure.
 * Brackets introduced or removed leave the brackets of the statement, and of
   each output statement of a split, balanced: `(`/`)`, `[`/`]`, `{`/`}` and
   string templates, where a new `|…{`, `}…{` or `}…|` counts as a bracket
@@ -354,19 +496,22 @@ them.
   converted comma; without one, its first item; with an empty sequence (a
   removed statement or removed tokens), the token after its range, which
   for a removed statement is the first token that stays after it.
-  `--review` puts the edit's note below the line of its position.
+  `--review` puts the edit's note below the line of its position. An edit
+  unit (E2b) gets one note, at the position of the opener's edit.
 * Line breaks, blanks and blank lines are not tokens. Where a statement is
   removed or split, the output keeps the trivia in front of the tokens
   that stay, and `format` settles the layout (one statement per line,
-  ABAP-BLANK-001 for blank lines).
+  ABAP-BLANK-001 for blank lines). Added statements (E2b) have no trivia of
+  their own: `format` puts each on its own line, indented by its block, and
+  adds no blank line (ABAP-BLANK-001 keeps blank lines as written; ABAP
+  Cleaner's `EnsureEmptyLineAfterEndIf` adds one, a difference of layout
+  only). The statements of a re-closed block move one level out only by
+  their indentation.
 
-Not in E2, and needed by the control-flow rules of a later package
-(`CHECK_IN_LOOP`, `IF_BLOCK_AT_LOOP_END` and the like): new statements that
-copy no part of their input statement (an `IF … ENDIF.` written around
-kept statements), statements moved into another block, the removal of a
-block's opener with its closer, and therefore a correspondence between
-several input statements and their output. That is for a later version of
-this document.
+Not in E2b: the removal of a block's opener together with its closer, a
+new block written around kept statements of other groups (`IF … .` in
+front of one statement and `ENDIF.` behind another), and moving statements
+into a block. No rule of this document needs them.
 
 A rule whose output depends on `abap_release` reads the configured release;
 so does its check.
@@ -425,6 +570,10 @@ Comments are attached to tokens; where they go after an edit:
   comment line between two elements of a chain stays in front of the
   statement made of the second element. Comments of a removed colon or
   comma follow the rules above.
+* Added statements (E2b) carry no comments. Re-closing (E2b): the removed
+  closer is a removed statement and follows its rule, so comment lines in
+  front of it lead the token after it, and an end-of-line comment behind
+  it makes the edit fail; the rules that re-close leave such statements.
 
 For the first rules this gives: the comments of T stay with the new token
 of ABAP-FIX-001. Those that led the `NOT` of ABAP-FIX-002 or the colon of
@@ -462,7 +611,7 @@ against this document and the repeated pass; `fix_rules.rs`
 | F.3 | Each edit satisfies the preconditions of exactly one enabled rule at its anchor, and its range and sequence are exactly the rule's "after" for that anchor. The checker derives the "after" from this document, not from the rule's code. Its check sees the input, the output, the edit, where each input token went and where the sequence stands; F.2 already holds there, so the check reads the "after" from the edit and the output agrees with it. | `fix.rs`, `checks.rs` |
 | F.4 | No comment and no pragma is lost, duplicated, changed or moved out of the group of its statement; the one exception are the leading comments of a removed statement, which lead the next token that stays (E2). Within a group, the comments keep their order, text, syntax and placement, and each ends on the token that "Comments of removed and moved tokens" names; no token carries two end-of-line comments. No pragma is created or removed by an edit, and a moved pragma keeps a neighbour it had. | `fix.rs`, `fix_sequences.rs` |
 | F.5 | A verbatim region (an `OPAQUE` token: AMDP body, `EXEC SQL`, macro body) is never in a range, no new token is one, and it is unchanged byte for byte. | `fix.rs`, `fix_sequences.rs` |
-| F.6 | A range lies in one statement; it holds the period only as a removed statement, with an empty sequence. No new token is a comma or colon. Each period of a sequence, new or a converted comma, ends a non-empty output statement. The statements of the rewritten file form, in the order of the input, one group per input statement: none for a removed statement, one plus the number of periods its edits add for any other (with no E2 edit, one to one). No statement that opens or closes a block is removed or split, and no rule specified here joins statements. | `fix.rs`, `fix_sequences.rs`, `fix_statements.rs` |
+| F.6 | A range lies in one statement; it holds the period only as a removed statement, with an empty sequence, or with a sequence that keeps the period and adds statements behind it (E2b). No new token is a comma or colon. Each period of a sequence, new or a converted comma, ends a non-empty output statement. The statements of the rewritten file form, in the order of the input, one group per input statement: none for a removed statement, one plus the number of periods its edits add for any other (with no E2 edit, one to one). No statement that opens or closes a block is removed or split, except that an opener may get added statements and re-close its block in the same step as its closer is removed (E2b); every block that new tokens open is closed in the same group, or is such a re-closed block. No rule specified here joins statements. | `fix.rs`, `fix_sequences.rs`, `fix_statements.rs` |
 | F.7 | The rules run in the order of their IDs, each on the output of the one before. The checker checks each step against the input of that step. The pass over the rules is repeated until a pass makes no edit, at most four times, because a rule can make room for an earlier one (`CHECK a AND: NOT b IS INITIAL.`: ABAP-FIX-003 removes the colon, then ABAP-FIX-002 matches). | `fix.rs`, `passes.rs` |
 | F.8 | `fix` is idempotent: run on its own output, no rule makes an edit. | `fix.rs`, `fix_rules.rs`, `passes.rs` |
 | F.9 | A file with a structural error (E001 to E005) is neither rewritten nor formatted. | `fix.rs` |
@@ -472,7 +621,10 @@ against this document and the repeated pass; `fix_rules.rs`
 
 The unit of fallback is the **statement** of the input as defined above, a
 chain included, with its group of output statements (E2): a statement that
-was removed comes back, one that was split is restored as one.
+was removed comes back, one that was split is restored as one. An edit unit
+of E2b, a block's opener and the closer removed with it, is one unit: when
+an edit of either fails, the edits of both are discarded, and W005 is
+reported once, at the opener.
 
 1. If any edit in a statement fails F.2 to F.6, in any step, all edits of
    all rules in that statement are discarded. The statement goes to the
@@ -5083,6 +5235,549 @@ one and leave the statement a multiple assignment.
 * Same in both: all 6 statements in 5 files, with field symbols,
   components and a method call as R.
 
+### ABAP-FIX-027: `IF … CONTINUE` instead of `CHECK` in a loop
+
+ABAP Cleaner rule: `CHECK_IN_LOOP` ("Convert CHECK in loop to IF NOT ...
+CONTINUE", class `CheckInLoopRule`). Options (`CheckInLoopRule.java`,
+lines 79 and 80; `CheckStatementRuleBase.java`, lines 13 and 14):
+`KeepCondition` ("never", the default: every `CHECK` in a loop is
+converted), `ProcessChains` (on: `CHECK:` chains are unchained first),
+`NegationStyle` (`AVOID_INNER_NEGATIONS`) and `ConvertAbapFalseAndAbapTrue`
+(on). origami converts every `CHECK` in a loop, as the default does, leaves
+chains of two or more, and negates with N(c) (section "Negated
+conditions"). Minimum release: none. The rule needs engine stage E2b
+(added statements).
+
+**Pattern.** A statement S is rewritten when all of these hold:
+
+1. Its first token is the `WORD` `CHECK` in keyword position, the second
+   token is not the word `SELECT-OPTIONS`, and S holds no `COLON`, `COMMA`
+   or `PRAGMA`. c is the tokens after `CHECK`, without the period.
+2. S lies in a loop (section "Terms", "Blocks": `LOOP`, `DO`, `WHILE`,
+   `SELECT`, `WITH`, `PROVIDE`).
+3. S does not lie in a `CLEANUP` block: for no `TRY` block that S lies in
+   does a `CLEANUP` statement of that block stand in front of S.
+4. N(c) exists (not line 1 of "Negated conditions").
+5. No comment is attached to a token of S, except comments that lead
+   `CHECK` and an end-of-line comment behind the period.
+
+**After.** One edit, its anchor `CHECK`, its range S with its period. The
+sequence: a new `IF` in the place of `CHECK`, N(c), the kept period, and
+the added statements `CONTINUE.` and `ENDIF.` (new tokens; the periods
+glued). The comments that led `CHECK` lead `IF`; an end-of-line comment
+behind the period stays behind `IF … .`.
+
+**Why the conditions.** Topic `ABAPCHECK_LOOP`: "Within a loop, `CHECK
+log_exp` has the same effect as: `IF NOT log_exp. CONTINUE. ENDIF.`"; and
+`IF NOT c` is `IF N(c)` (section "Negated conditions"). Topic
+`ABAPCONTINUE`: "The statement `CONTINUE` may only be used in loops. If it
+is used, the current loop pass is terminated immediately and the program
+flow is continued with the next loop pass." Both hold in every processing
+block, so the rule needs no procedure: a `CHECK` in a loop of an event
+block is converted as well. The loops of condition 2 are those of the
+structural pass, `LOOP AT SCREEN`, `LOOP AT GROUP` and the `SELECT` and
+`WITH` loops included. `CHECK SELECT-OPTIONS` is another statement
+(`ABAPCHECK_SELECT-OPTIONS`, only in `GET` event blocks) and has no
+logical expression: condition 1. A chain `CHECK: a, b.` is two statements,
+which E2b cannot split and extend in one edit; a chain of one loses its
+colon to ABAP-FIX-003 first. Condition 3: topic `ABAPCLEANUP`, "If an
+attempt is made to exit the context of a `CLEANUP` block prematurely, a
+runtime error occurs"; the rule does not decide whether a `CHECK` there
+leaves the block, and leaves it. Condition 5 keeps the comments in their
+places without the rules for removed tokens inside c.
+
+The evaluation of c does not change: N(c) keeps every operand of c, in its
+order, and changes only operators, `NOT` and brackets around it (topic
+`ABENLOGEXP`: functional methods in operands "are executed from left to
+right and from inside to outside before the relational expression is
+evaluated").
+
+**Excluded, and why:**
+
+* `CHECK` outside loops: ABAP-FIX-028.
+* `CHECK SELECT-OPTIONS`, chains of two or more, pragmas: condition 1.
+* `CHECK sel` with a selection table alone (the obsolete short form):
+  condition 4.
+* `CHECK` in a `CLEANUP` block: condition 3.
+* Comments inside the statement: condition 5.
+* Macro bodies: verbatim (F.5).
+
+**Examples** (each in a loop):
+
+```abap
+before: CHECK ls_item-active = abap_true.
+after:  IF ls_item-active <> abap_true.
+          CONTINUE.
+        ENDIF.
+
+before: CHECK lo_x->is_valid( ls_item ).
+after:  IF NOT lo_x->is_valid( ls_item ).
+          CONTINUE.
+        ENDIF.
+
+before: CHECK lv_object <> 'SICF' AND lv_object <> 'CPUB'.
+after:  IF NOT ( lv_object <> 'SICF' AND lv_object <> 'CPUB' ).
+          CONTINUE.
+        ENDIF.
+
+before: CHECK ls_item-id NOT IN lt_range.
+after:  IF ls_item-id IN lt_range.
+          CONTINUE.
+        ENDIF.
+```
+
+Not rewritten:
+
+```abap
+CHECK: lv_a IS BOUND, lv_b IS BOUND.     " a chain: condition 1
+CHECK sel.                               " a selection table: condition 4
+CHECK lv_x = 1 " the first
+  AND lv_y = 2.                          " a comment inside: condition 5
+```
+
+**Interaction.** ABAP-FIX-001, 002, 003 and 007 run before this rule and
+may simplify c (`NOT … IS` becomes `IS NOT`, a chain of one loses its
+colon, brackets around the whole condition go). The three statements this
+rule makes count for the size conditions of ABAP-FIX-030, which runs after
+it in the same pass.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `abap-bool`, `de-morgan`, `byte`: the negation (section "Negated
+  conditions"). On the corpus 6, 5 and 0 statements.
+* `chain`: ABAP Cleaner unchains `CHECK:` and converts each element;
+  origami leaves the chain. On the corpus 3 statements.
+* `cleanup`: ABAP Cleaner also converts a `CHECK` in a `CLEANUP` block.
+  Expected: 0.
+* `with-loop`: ABAP Cleaner's loops are `LOOP`, `DO`, `WHILE`, `SELECT` and
+  `PROVIDE` (`ABAP.java`, line 238), not `WITH … ENDWITH`; its
+  `CHECK_OUTSIDE_LOOP` converts a `CHECK` there to `RETURN`, origami
+  (this rule) to `CONTINUE`. Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Same in both: 55 of the 69 statements ABAP Cleaner changes (in 40
+  files), with comparisons, `IS` predicates and predicative method calls.
+
+### ABAP-FIX-028: `IF … RETURN` instead of `CHECK` in a procedure
+
+ABAP Cleaner rule: `CHECK_OUTSIDE_LOOP` ("Convert CHECK outside loop to IF
+NOT ... RETURN", class `CheckOutsideLoopRule`). Options
+(`CheckOutsideLoopRule.java`, lines 95 to 97; `CheckStatementRuleBase.java`,
+lines 13 and 14): `KeepCondition` ("keep after declarations", the
+default: a `CHECK` that follows only declarations at the start of a
+procedure stays), `AllowCheckAfterCheckpoints` (on: `ASSERT`, `BREAK-POINT`
+and `LOG-POINT` in front of it do not count), `ProcessChains` (on),
+`NegationStyle` and `ConvertAbapFalseAndAbapTrue` (on). origami follows
+the first two defaults (lines 120 to 144 of the same file), leaves chains,
+and negates with N(c). Minimum release: none. The rule needs engine stage
+E2b (added statements).
+
+**Pattern.** A statement S is rewritten when all of these hold:
+
+1. As condition 1 of ABAP-FIX-027.
+2. S lies in a procedure (`METHOD`, `FORM`, `FUNCTION`) and in no loop.
+3. As condition 3 of ABAP-FIX-027.
+4. Not at the start: let P be the nearest statement in front of S, in the
+   order of the file, whose lead word is not `CHECK`, `ASSERT`,
+   `BREAK-POINT` or `LOG-POINT`. P is not the opener of S's procedure, and
+   P's lead word is not `DATA`, `TYPES`, `CONSTANTS`, `STATICS`,
+   `FIELD-SYMBOLS` or `INCLUDE`.
+5. The file holds no `DEFINE` statement.
+6. As conditions 4 and 5 of ABAP-FIX-027.
+
+**After.** As ABAP-FIX-027, with the added statements `RETURN.` and
+`ENDIF.`.
+
+**Why the conditions.** Topic `ABAPCHECK_PROCESSING_BLOCKS`: "In a
+procedure (a method, function module, or subroutine), `CHECK log_exp`
+works outside a loop in the same way as: `IF NOT log_exp. RETURN.
+ENDIF.`" Outside procedures the two differ: `CHECK` cannot exit
+`LOAD-OF-PROGRAM`, and after `CHECK` in `GET` "any subordinate nodes … are
+no longer processed", while `RETURN` also differs in `START-OF-SELECTION`
+(`ABAPRETURN`). origami does not delimit event blocks, so condition 2
+takes procedures only, as ABAP Cleaner does ("only change the statement if
+we are SURE to be inside a method", line 143); dialog modules (`MODULE`)
+are not procedures (section "Terms"). Condition 4 is ABAP Cleaner's
+default: a `CHECK` that guards the whole procedure behind its
+declarations stays, which is also the use the topic's example shows ("At
+the start of a procedure, a prerequisite for executing the procedure is
+checked"). The order is that of the file, so P can be the `ENDIF` or
+`ENDLOOP` of a block in front of S; `CLEAR` counts as any other statement
+(ABAP Cleaner's level "after declarations and CLEAR").
+
+Condition 5: a macro can open or close a loop (`DEFINE start_loop. DO.
+END-OF-DEFINITION.`); a `CHECK` between two such calls lies in a loop that
+the tokens do not show, and `RETURN` would leave the procedure where
+`CHECK` ends the loop pass. A file with a macro definition is left whole.
+What the file cannot show: a macro defined in another file or an include
+that opens a loop around S; origami assumes there is none, as ABAP
+Cleaner does.
+
+**Excluded, and why:**
+
+* `CHECK` in loops: ABAP-FIX-027.
+* `CHECK` outside procedures (event blocks, dialog modules): condition 2.
+* `CHECK` at the start of a procedure, behind declarations, other `CHECK`s
+  and checkpoints only: condition 4.
+* Files with macro definitions: condition 5.
+* As ABAP-FIX-027: chains, pragmas, `CHECK SELECT-OPTIONS`, `CHECK sel`,
+  `CLEANUP`, comments inside, macro bodies.
+
+**Examples** (each in a method):
+
+```abap
+before: DATA lv_x TYPE i.
+        CHECK iv_a IS NOT INITIAL.
+        lv_x = 1.
+        CHECK lv_x EQ iv_b.
+after:  DATA lv_x TYPE i.
+        CHECK iv_a IS NOT INITIAL.
+        lv_x = 1.
+        IF lv_x <> iv_b.
+          RETURN.
+        ENDIF.
+
+before: CLEAR et_messages.
+        CHECK it_booking IS NOT INITIAL.
+after:  CLEAR et_messages.
+        IF it_booking IS INITIAL.
+          RETURN.
+        ENDIF.
+```
+
+Not rewritten:
+
+```abap
+METHOD m.
+  DATA lt_ids TYPE tt_id.
+  CHECK it_items IS NOT INITIAL.         " at the start: condition 4
+ENDMETHOD.
+
+START-OF-SELECTION.
+  lv_x = 1.
+  CHECK lv_x = 1.                        " no procedure: condition 2
+```
+
+**Interaction.** As ABAP-FIX-027. The statements this rule makes count for
+the size conditions of ABAP-FIX-031.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `abap-bool`, `de-morgan`, `byte`: the negation. On the corpus 2, 1 and 0
+  statements.
+* `chain`: as ABAP-FIX-027. On the corpus 1 statement.
+* `cleanup`, `macro-body`: as ABAP-FIX-027. Expected: 0.
+* `define`: ABAP Cleaner also converts in files with a macro definition
+  (condition 5). Expected: 0 (no file with a `DEFINE` has a `CHECK` that
+  either rewrites).
+* `with-loop`: a `CHECK` in `WITH … ENDWITH`, which ABAP Cleaner converts
+  to `RETURN` and origami leaves to ABAP-FIX-027. Expected: 0.
+* Same in both: 76 of the 80 statements ABAP Cleaner changes (in 25
+  files); both leave 34 `CHECK`s at the start of a procedure.
+
+### ABAP-FIX-029: `RETURN` instead of `EXIT` outside loops
+
+ABAP Cleaner rule: `EXIT_OUTSIDE_LOOP` ("Replace EXIT outside loop with
+RETURN", class `ExitOutsideLoopRule`). Options
+(`ExitOutsideLoopRule.java`, lines 87 and 88): `ApplyToProcedures` (on)
+and `ApplyToEventBlocks` (on). origami replaces in procedures only.
+Minimum release: none. The rule needs no engine stage beyond the first.
+
+**Pattern.** A statement S is rewritten when all of these hold:
+
+1. S is two tokens: the `WORD` `EXIT` in keyword position and the period
+   (no `FROM STEP-LOOP`, no `FROM SQL`, no pragma, no chain).
+2. S lies in a procedure and in no loop.
+3. As condition 3 of ABAP-FIX-027 (no `CLEANUP` block).
+4. As condition 5 of ABAP-FIX-028 (no `DEFINE` in the file).
+
+**After.** One edit, its anchor and range the `EXIT`, its sequence a new
+`RETURN`. Comments that led or trailed `EXIT` lead or trail `RETURN`.
+
+**Why the conditions.** Topic `ABAPEXIT_PROCESSING_BLOCKS`: "If the
+statement `EXIT` is outside a loop, it immediately terminates the current
+processing block", and afterwards the runtime framework behaves as after
+a regular exit, except in `LOAD-OF-PROGRAM`, `START-OF-SELECTION` and
+`GET`; its example marks an `EXIT` in a method with "works as RETURN
+here!". Topic `ABAPRETURN`: "This statement immediately terminates the
+current processing block", with the same exceptions. In a procedure both
+end the procedure in the same way. In `GET` they differ: after `EXIT` "the
+runtime framework does not raise any more reporting events", after
+`RETURN` only the subordinate nodes are skipped. Since origami does not
+delimit event blocks, condition 2 takes procedures only. `CLEANUP`:
+leaving it early is an error (`ABAPCLEANUP`), and the rule leaves such
+code. Condition 4 as in ABAP-FIX-028: an `EXIT` between macro calls that
+open and close a loop leaves that loop.
+
+**Excluded, and why:**
+
+* `EXIT` in loops (it ends the loop) and in event blocks: condition 2.
+* `EXIT FROM STEP-LOOP`, `EXIT FROM SQL`, pragmas: condition 1.
+* `CLEANUP`, files with macro definitions: conditions 3 and 4.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: FORM f.
+          DO 3 TIMES.
+            EXIT.
+          ENDDO.
+          EXIT.
+        ENDFORM.
+after:  FORM f.
+          DO 3 TIMES.
+            EXIT.
+          ENDDO.
+          RETURN.
+        ENDFORM.
+```
+
+Not rewritten:
+
+```abap
+START-OF-SELECTION.
+  EXIT.                                  " an event block: condition 2
+```
+
+**Interaction.** None. ABAP-FIX-030 and 031 treat `RETURN` and `EXIT`
+alike (exceptional logic).
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `event-block`: ABAP Cleaner also replaces `EXIT` outside loops in event
+  blocks (option `ApplyToEventBlocks`), which changes the behaviour in
+  `GET`. Expected: 0.
+* `cleanup`, `define`, `macro-body`: as ABAP-FIX-028. Expected: 0.
+* Same in both: all 40 statements ABAP Cleaner changes (in 11 files).
+
+### ABAP-FIX-030: `IF … CONTINUE` instead of a long `IF` block at the end of a loop
+
+ABAP Cleaner rule: `IF_BLOCK_AT_LOOP_END` ("Replace long IF blocks at loop
+end", class `IfBlockAtLoopEndRule`). Options (`IfBlockRuleBase.java`,
+lines 13 to 19): `MinLineCount` (10 lines), `MinLinePercentage` (50
+percent of the lines of the loop), `KeepExceptionalLogicInIf` (on),
+`NegationStyle`, `ConvertAbapFalseAndAbapTrue` (on) and
+`EnsureEmptyLineAfterEndIf` (on). The loops are those that end with
+`ENDLOOP`, `ENDDO` or `ENDWHILE` (`IfBlockAtLoopEndRule.java`, line 12); the
+conditions and the repetition over nested blocks are at lines 111 to 152,
+the exceptional logic in `IfBlockRuleBase.java`, lines 96 to 104. origami
+counts statements instead of lines (below), keeps exceptional logic in the
+block as the default does, and leaves blank lines to `format`. Minimum
+release: none. The rule needs engine stage E2b (added statements,
+re-closing a block).
+
+**Pattern.** Let L be a loop whose opener has the lead word `LOOP`, `DO` or
+`WHILE`, and E its closer. A is the number of statements between L's
+opener and E, in the step's input. An `IF` block I, with opener F and
+closer D (section "Terms", "Blocks"), **qualifies** when:
+
+1. F's first token is the `WORD` `IF` in keyword position, F holds no
+   `PRAGMA`, `COLON` or `COMMA`, and no `ELSE` or `ELSEIF` statement
+   belongs to I.
+2. B, the number of statements between F and D (nested ones included), is
+   at least 8 and at least A / 2.
+3. No statement whose innermost block is I has the lead word `RAISE`,
+   `MESSAGE`, `RETURN` or `EXIT` (exceptional logic).
+4. N(c) exists for c, the tokens of F after `IF` without the period.
+5. No comment is attached to a token of F except comments that lead `IF`
+   and an end-of-line comment behind its period, and none to a token of D
+   except comments that lead `ENDIF`.
+
+The **end chain** of L: I1 is the `IF` block whose closer stands directly
+in front of E; I2 the one whose closer stands directly in front of I1's
+closer, and so on. The rule takes the blocks of the end chain from I1 on,
+as long as each qualifies.
+
+**After.** For each block taken, one edit unit (E2b): F becomes `IF N(c).`
+with the added statements `CONTINUE.` and `ENDIF.` (a re-closing: the
+anchor `IF`, the range F with its period, the sequence `IF`, N(c), the
+kept period and the new tokens), and D is removed (a removed statement).
+The statements between F and D stay as they are, one level further out.
+Comment lines in front of D lead the token after D, which `format` keeps in
+front of the next statement.
+
+**Why the conditions.** I is the last statement of the loop body: nothing
+follows D up to E. If c is true, both forms run the body and reach E. If
+c is false, the input skips the body and reaches E, which starts the next
+loop pass (or ends the loop, as at every pass end); the output runs
+`CONTINUE`, which "terminates the current loop pass immediately and the
+program flow is continued with the next loop pass" (`ABAPCONTINUE`). For
+`WHILE`, the next pass starts with the evaluation of the condition in
+both forms. c is evaluated once in both, at the same point, with the same
+operands (section "Negated conditions"). The blocks of the end chain stand
+in each other's last position, so after one block is rewritten, the next is the
+last statement of the loop body and the same reasoning applies; taking
+the whole chain in one step keeps the rule idempotent (F.8): after the
+step, the statement in front of E is either no `ENDIF` or the closer of a
+block that does not qualify, and it does not qualify in the next pass
+either, since A has grown and B has not. Moving statements out of an `IF`
+changes no declaration: data declared in a procedure is visible in the
+whole procedure, wherever it is declared. `ELSE` and `ELSEIF` would need
+the other branches kept; condition 1.
+
+Conditions 2 and 3 are not about meaning but about style, as in ABAP
+Cleaner: only a block that holds most of the loop is worth the rewrite,
+and an `IF` that guards a `RAISE`, `MESSAGE`, `RETURN` or `EXIT` reads
+better as it is. ABAP Cleaner counts lines, which depend on the layout:
+`format` joins and splits lines, so a line count taken before `format`
+changes between runs of `fix`, and a block could cross the threshold on
+the second run (F.8). origami counts statements, which only the tokens
+decide. The threshold 8 is the one that comes closest to ABAP Cleaner's
+10 lines on the corpus (with 50 percent in both). Blocks rewritten by both,
+only by origami and only by ABAP Cleaner, for ABAP-FIX-030 and 031: with 6
+statements 46, 20, 12 and 134, 34, 17; with 8 statements 39, 8, 19 and
+124, 22, 27; with 10 statements 37, 3, 21 and 103, 10, 48. Condition 5 keeps comments in place
+without moving an end-of-line comment of `ENDIF` to another statement.
+
+Loops ending with `ENDSELECT`, `ENDWITH` or `ENDPROVIDE` are not taken, as
+in ABAP Cleaner.
+
+**Excluded, and why:**
+
+* `SELECT`, `WITH` and `PROVIDE` loops: the pattern.
+* Blocks with `ELSE` or `ELSEIF`, pragmas: condition 1.
+* Small blocks: condition 2.
+* Blocks with exceptional logic: condition 3.
+* Conditions of one data object: condition 4.
+* Comments in `IF` or behind `ENDIF`: condition 5.
+* A block in front of a statement other than `ENDIF` or E: the end chain.
+* Macro bodies: verbatim (F.5).
+
+**Examples** (with eight statements in the body, shortened here):
+
+```abap
+before: LOOP AT lt_items INTO ls_item.
+          lv_count = lv_count + 1.
+          IF ls_item-active = abap_true.
+            a = 1.
+            …
+            h = 8.
+          ENDIF.
+        ENDLOOP.
+after:  LOOP AT lt_items INTO ls_item.
+          lv_count = lv_count + 1.
+          IF ls_item-active <> abap_true.
+            CONTINUE.
+          ENDIF.
+          a = 1.
+          …
+          h = 8.
+        ENDLOOP.
+```
+
+Not rewritten:
+
+```abap
+LOOP AT lt_items INTO ls_item.
+  IF ls_item-active = abap_true.
+    process( ls_item ).                  " one statement: condition 2
+  ENDIF.
+ENDLOOP.
+
+LOOP AT lt_items INTO ls_item.
+  IF ls_item-active = abap_true.
+    …                                    " eight statements, and
+    RAISE EXCEPTION NEW cx_failed( ).    " exceptional logic: condition 3
+  ENDIF.
+ENDLOOP.
+```
+
+**Interaction.** ABAP-FIX-027 runs before this rule in the same pass; its
+statements count in A and B. ABAP-FIX-031 runs after it and counts the
+statements this rule adds. In the simulation on the corpus, ABAP-FIX-030
+and 031 reach their result in one pass.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `line-count`: ABAP Cleaner measures in lines, origami in statements
+  (condition 2). On the corpus 18 blocks only ABAP Cleaner rewrites and 8
+  only origami rewrites.
+* `abap-bool`, `de-morgan`, `byte`: the negation. On the corpus 1, 3 and 0
+  blocks.
+* `comment`: a block condition 5 leaves. On the corpus 1.
+* `blank-line`: ABAP Cleaner adds a blank line after the new `ENDIF`
+  (`EnsureEmptyLineAfterEndIf`); layout, which the comparison does not see.
+* `macro-body`: as above. Expected: 0.
+* Same in both: 35 of the 58 blocks ABAP Cleaner changes (in 36 files).
+
+### ABAP-FIX-031: `IF … RETURN` instead of a long `IF` block at the end of a procedure
+
+ABAP Cleaner rule: `IF_BLOCK_AT_METHOD_END` ("Replace long IF blocks at
+method end", class `IfBlockAtMethodEndRule`). Options as ABAP-FIX-030
+(`IfBlockRuleBase.java`, lines 13 to 19); the conditions at
+`IfBlockAtMethodEndRule.java`, lines 102 to 137, for the ends of
+`METHOD`, `FUNCTION` and `FORM`. origami differs from it as ABAP-FIX-030
+does. Minimum release: none. The rule needs engine stage E2b.
+
+**Pattern.** As ABAP-FIX-030, with a procedure (`METHOD`, `FORM`,
+`FUNCTION`) in the place of L, its closer in the place of E, and the added
+statements `RETURN.` and `ENDIF.`. A is the number of statements between
+the procedure's opener and its closer.
+
+**After.** As ABAP-FIX-030, with `RETURN` in the place of `CONTINUE`.
+
+**Why the conditions.** As ABAP-FIX-030, with `RETURN` for `CONTINUE`:
+topic `ABAPRETURN`, "This statement immediately terminates the current
+processing block", and for a procedure the runtime framework behaves as
+after a regular exit, "In particular, the output parameters of procedures
+are passed on to the bound actual parameters". The topic also says that
+"If `RETURN` is the last statement in front of `ENDMETHOD`, it is skipped
+internally", the end of a method and a `RETURN` there being the same. The
+block stands directly in the procedure, so no `TRY`, loop or `CLEANUP`
+lies between the `RETURN` and the procedure. A functional method keeps the
+value its returning parameter has, in both forms.
+
+**Excluded, and why:** as ABAP-FIX-030, with procedures for loops. Event
+blocks and dialog modules have no closer and are not taken.
+
+**Examples** (with eight statements in the body, shortened here):
+
+```abap
+before: METHOD m.
+          lv_count = lv_count + 1.
+          IF iv_a < 5.
+            a = 1.
+            …
+            h = 8.
+          ENDIF.
+        ENDMETHOD.
+after:  METHOD m.
+          lv_count = lv_count + 1.
+          IF iv_a >= 5.
+            RETURN.
+          ENDIF.
+          a = 1.
+          …
+          h = 8.
+        ENDMETHOD.
+```
+
+Not rewritten:
+
+```abap
+METHOD m.
+  IF iv_a < 5.
+    …                                    " eight statements
+  ELSE.                                  " an ELSE: condition 1
+    lv_x = 1.
+  ENDIF.
+ENDMETHOD.
+```
+
+**Interaction.** ABAP-FIX-028 and 030 run before this rule in the same
+pass; their statements count in A and B.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `line-count`: as ABAP-FIX-030. On the corpus 26 blocks only ABAP Cleaner
+  rewrites and 22 only origami rewrites.
+* `abap-bool`, `de-morgan`, `byte`: the negation. On the corpus 7, 14 and
+  0 blocks.
+* `comment`: on the corpus 1.
+* `blank-line`, `macro-body`: as ABAP-FIX-030.
+* Same in both: 103 of the 151 blocks ABAP Cleaner changes (in 82 files).
+
 ## Verification
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
@@ -5539,3 +6234,87 @@ Not verified:
   every system is not documented either, and the rule follows ABAP Cleaner.
 * ABAP-FIX-024 assumes, as ABAP-FIX-010, that no enhancement implementation
   inserted at the start of a procedure sets the variable.
+
+### ABAP-FIX-027 to ABAP-FIX-031: ABAP Cleaner side
+
+These rules are specified, not yet implemented; ABAP-FIX-027, 028, 030 and
+031 need engine stage E2b (section "Edits"), ABAP-FIX-029 none. What was
+run on 2026-12-01, for the specification:
+
+* ABAP Cleaner 1.29.2, each of the five rules alone with its default
+  options and no release restriction, on the 1,964 `.abap` files of the
+  corpus.
+* The patterns of the five sections and N(c), reimplemented on tokens for
+  this experiment (outside the repository, with an approximation of
+  origami's lexer, statements and blocks), over the 1,920 files of
+  `corpus/manifest.toml`. ABAP-FIX-027 to 029 were compared with ABAP
+  Cleaner's output per block of changed statements, as for ABAP-FIX-022 to
+  026; ABAP-FIX-030 and 031 per `IF` statement, the k-th `IF` of the input
+  with the k-th of each output (both rewrites keep the number of `IF`s), a
+  block counting as rewritten when its `IF` is followed by `CONTINUE.` or
+  `RETURN.` and `ENDIF.`. The comparison ignores comments and blank lines;
+  the counts are simulation numbers, and `fix-compare` will count again.
+  ABAP-FIX-030 and 031 were also run with the thresholds 6 and 10 (section
+  ABAP-FIX-030) and repeated on their own output, which they left.
+* The cases the sections attribute to ABAP Cleaner, as snippets through
+  ABAP Cleaner (each rule alone): `CHECK` in a loop with a comparison with
+  `abap_true`, `NOT IN`, `BETWEEN`, `NOT … IS INITIAL`, a predicative call,
+  `AND`, `CP`; `CHECK` behind a declaration and behind an assignment, in a
+  `CLEANUP` block, in `START-OF-SELECTION`; `EXIT` in a `DO` loop, in a
+  `FORM` and in `START-OF-SELECTION`; an `IF` block of ten statements at a
+  loop end, and nested `IF` blocks at a method end, of which ABAP Cleaner
+  rewrote only the outer one (the inner one is below 50 percent). The
+  outputs of the examples went through abaplint 2.120.112, which reads them
+  as `If`, `Continue`, `Return` and `EndIf`.
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/commands/CheckStatementRuleBase.java`, `CheckInLoopRule.java`,
+  `CheckOutsideLoopRule.java`, `ExitOutsideLoopRule.java`,
+  `IfBlockRuleBase.java`, `IfBlockAtLoopEndRule.java`,
+  `IfBlockAtMethodEndRule.java`, `rulehelpers/LogicalExpression.java`,
+  `NegationStyle.java`, `base/ABAP.java`), for the options, their defaults
+  and the negation.
+* The statements the sections rest on, in the ABAP keyword documentation
+  of the latest release: `ABAPCHECK_LOOP`, `ABAPCHECK_PROCESSING_BLOCKS`,
+  `ABAPCONTINUE`, `ABAPEXIT_PROCESSING_BLOCKS`, `ABAPRETURN`, `ABAPCLEANUP`,
+  `ABENLOGEXP`, `ABENLOGEXP_NOT`, `ABENLOGEXP_BRACKET`,
+  `ABENLOGEXP_ANY_OPERAND`, `ABENOBSOLETE_LOGEXP_OP`, `ABENLOGEXP_STRINGS`,
+  `ABENLOGEXP_INITIAL`, `ABENLOGEXP_BOUND`, `ABENLOGEXP_ASSIGNED`,
+  `ABENLOGEXP_SUPPLIED`, `ABENLOGEXP_INSTANCE_OF`,
+  `ABENLOGEXP_SELECT_OPTION`, `ABENLOGEXP_IN_SHORT_FORM`,
+  `ABENLOGEXP_BETWEEN`, `ABENPREDICATIVE_METHOD_CALLS`.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Statements or blocks it changes (1,920) | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| ABAP-FIX-027 | `CHECK_IN_LOOP` | 40 / 40 | 69 | 55 | `abap-bool` 6, `de-morgan` 5, `chain` 3 |
+| ABAP-FIX-028 | `CHECK_OUTSIDE_LOOP` | 25 / 25 | 80 | 76 | `abap-bool` 2, `de-morgan` 1, `chain` 1 |
+| ABAP-FIX-029 | `EXIT_OUTSIDE_LOOP` | 11 / 11 | 40 | 40 | none |
+| ABAP-FIX-030 | `IF_BLOCK_AT_LOOP_END` | 36 / 36 | 58 blocks | 35 | `line-count` 18 (and 8 blocks only origami rewrites), `de-morgan` 3, `abap-bool` 1, `comment` 1 |
+| ABAP-FIX-031 | `IF_BLOCK_AT_METHOD_END` | 82 / 82 | 151 blocks | 103 | `line-count` 26 (and 22 blocks only origami rewrites), `de-morgan` 14, `abap-bool` 7, `comment` 1 |
+
+The keys not listed are expected at 0. Every difference is a statement or
+block only ABAP Cleaner changes, or changes in another way (the negation),
+except the blocks of `line-count` only origami rewrites.
+
+With E2b, `cargo xtask fix-oracle` compares abaplint's statement types per
+statement group (as with E2), and allows these changes in the run of the
+rule and in the run with all rules: ABAP-FIX-027 a `Check` that becomes
+the group `If`, `Continue`, `EndIf`; ABAP-FIX-028 a `Check` that becomes
+`If`, `Return`, `EndIf`; ABAP-FIX-029 an `Exit` that becomes a `Return`;
+ABAP-FIX-030 and 031 an `If` that becomes `If`, `Continue` or `Return`,
+`EndIf`, and an `EndIf` with an empty group. The statements between a
+re-closed `IF` and its removed `ENDIF` keep their types. In addition,
+`fix-oracle` has to verify that abaplint's block structure of the output
+pairs each re-closed `IF` with the new `ENDIF` of its group.
+
+Not verified:
+
+* That the size comparisons of line 4 of "Negated conditions" are total:
+  that `a < b` is false exactly when `a >= b` is true, for every pair of
+  types the comparison rules allow. `ABENLOGEXP_ANY_OPERAND` defines each
+  operator by the values compared, and ABAP Cleaner relies on the same; the
+  documentation does not state the complement in so many words.
+* Whether a `CHECK` or `EXIT` inside a loop inside a `CLEANUP` block, or a
+  `CONTINUE` there, may leave the block; the rules leave every statement in
+  a `CLEANUP` block.
+* ABAP-FIX-028 and 029 assume that no macro defined in another file and no
+  include opens or closes a loop around the statement.
