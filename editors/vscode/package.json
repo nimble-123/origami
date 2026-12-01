@@ -2,7 +2,7 @@
   "name": "abap-origami",
   "displayName": "origami – ABAP & CDS formatter",
   "description": "Formatter for ABAP and CDS (views, metadata extensions, access controls, behavior and service definitions). Changes layout only and checks every run. Previews and applies origami fix, the opt-in rewrite rules of origami.toml, as a diff; never on save.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "icon": "icon.png",
   "publisher": "nimble-123",
   "license": "MIT OR Apache-2.0",
