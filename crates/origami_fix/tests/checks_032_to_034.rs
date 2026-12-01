@@ -944,3 +944,95 @@ fn fix_034_rejects_wrong_reports() {
     );
     rejected_by(&r, R34, "F.4");
 }
+
+// ---- the settled readings -------------------------------------------------------
+
+/// The run `* plain text` and `line` in front of `x = 1.`, both converted
+/// with the text "After" gives them.
+fn whole_run(line: &'static str) -> Rewritten {
+    let src = format!("* plain text\n{line}\nx = 1.\n");
+    let new = format!("\" {}", line.trim_start_matches('*').trim());
+    run(R32, &src, move |step: &Step| {
+        vec![
+            comment_edit(
+                R32,
+                comment(step, "* plain text"),
+                CommentChange::Text("\" plain text".into()),
+            ),
+            comment_edit(R32, comment(step, line), CommentChange::Text(new.clone())),
+        ]
+    })
+}
+
+#[test]
+fn fix_032_condition_2_takes_the_ends_of_k_as_blanks_only_next_to_assignments() {
+    for line in ["* = b", "* a ="] {
+        rejected_for(&whole_run(line), R32, "condition 2");
+    }
+    // Another character next to `=`, and an arrow at an end of K.
+    for line in ["* a == b", "* a <= b", "* ->x", "* x=>"] {
+        let r = whole_run(line);
+        assert!(r.diagnostics.is_empty(), "{line}: {:?}", r.diagnostics);
+        assert!(r.text.is_some(), "{line}: nothing rewritten");
+    }
+}
+
+#[test]
+fn fix_032_condition_7_needs_no_upper_case_letter() {
+    for line in ["* 10:", "* --,"] {
+        rejected_for(&whole_run(line), R32, "condition 7");
+    }
+    // One character without the trailing one is not enough.
+    let r = whole_run("* 1.");
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+}
+
+#[test]
+fn fix_033_removes_the_longest_dot_suffix_only() {
+    // Four dots go; of five, one stays and the comment repeats nothing.
+    ok33(
+        "IF a = 1.\nENDIF. \" IF a = 1....\n",
+        &["\" IF a = 1...."],
+        "IF a = 1.\nENDIF.\n",
+    );
+    no33(
+        "IF a = 1.\nENDIF. \" IF a = 1.....\n",
+        &["\" IF a = 1....."],
+        "Pattern 3",
+    );
+}
+
+#[test]
+fn fix_034_reads_r_as_the_lexer_gives_the_comment() {
+    // A blank behind the ID and nothing else: the lexer drops it, so
+    // nothing remains and the comment goes.
+    ok34(
+        "x = 1. \"#EC NEEDED \n",
+        unit(".", 0, "##NEEDED", remove()),
+        // The blank behind the comment is no part of it and stays for
+        // `format`.
+        "x = 1 ##NEEDED. \n",
+    );
+    // Blanks at the end of the line are no part of the comment, so none of
+    // R (they stay as whitespace for `format`); blanks inside R stay.
+    ok34(
+        "x = 1. \"#EC NEEDED a  b  \n",
+        unit(".", 0, "##NEEDED", to("\" a  b")),
+        "x = 1 ##NEEDED. \" a  b  \n",
+    );
+    no34(
+        "x = 1. \"#EC NEEDED a  b\n",
+        unit(".", 0, "##NEEDED", to("\" a b")),
+        "After",
+    );
+    // `#EC` in any letter case, though the lexer gives only `"#EC` its own
+    // kind of comment.
+    for c in ["\"#Ec NEEDED", "\"#eC NEEDED"] {
+        let src = format!("x = 1. {c}\n");
+        ok34(
+            &src,
+            unit(".", 0, "##NEEDED", remove()),
+            "x = 1 ##NEEDED.\n",
+        );
+    }
+}
