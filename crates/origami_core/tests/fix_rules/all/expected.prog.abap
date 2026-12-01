@@ -44,7 +44,7 @@ CLASS lcl_demo IMPLEMENTATION.
     lv_other = lv_count.
 
     LOOP AT lt_items ASSIGNING <ls_item> WHERE table_line > p_max AND table_line IS NOT INITIAL.
-      lv_count = lv_count + 1.
+      lv_count += 1.
     ENDLOOP.
 
     " comments near the anchors
@@ -101,3 +101,73 @@ TYPES BEGIN OF ty_row.
   TYPES: count TYPE i.
 TYPES: END OF ty_row.
 DATA gs_row TYPE ty_row.
+
+CLASS lcl_more DEFINITION.
+  PUBLIC SECTION.
+    DATA mv_total TYPE i.
+
+    METHODS constructor
+      IMPORTING iv_x TYPE i OPTIONAL.
+
+    METHODS compute
+      IMPORTING io_peer TYPE REF TO lcl_more.
+
+    METHODS get
+      RETURNING VALUE(rv_value) TYPE i.
+
+    METHODS get_into
+      IMPORTING iv_a            TYPE i
+      RETURNING VALUE(rv_value) TYPE i.
+ENDCLASS.
+
+
+CLASS lcl_more IMPLEMENTATION.
+  METHOD constructor.
+  ENDMETHOD.
+
+  METHOD get.
+    rv_value = 1.
+  ENDMETHOD.
+
+  METHOD get_into.
+    rv_value = iv_a.
+  ENDMETHOD.
+
+  METHOD compute.
+    DATA lo_new   TYPE REF TO lcl_more.
+    DATA lo_other TYPE REF TO lcl_more.
+    DATA lt_rows  TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    DATA lv_rows  TYPE i.
+    DATA lv_value TYPE i.
+    DATA lv_sum   TYPE i.
+    DATA lv_flag  TYPE c LENGTH 1.
+    DATA lv_text  TYPE c LENGTH 20.
+
+    " ABAP-FIX-006: next to ABAP-FIX-005
+    lv_sum += lv_value * 2.
+    lv_sum = lv_sum + lv_value - 1.
+    lv_sum -= 1.
+
+    " ABAP-FIX-010, with ABAP-FIX-003 in front of it
+    lo_new = NEW #( ).
+    lo_other = NEW #( iv_x = 1 ).
+    mv_total = lo_new->get( ) + lo_other->get( ).
+
+    " ABAP-FIX-011
+    IF mv_total < 0.
+      RAISE EXCEPTION NEW cx_sy_arithmetic_error( textid = cx_sy_arithmetic_error=>cx_root ).
+    ENDIF.
+
+    " ABAP-FIX-012, then ABAP-FIX-008, then ABAP-FIX-013
+    lv_value = io_peer->get_into( iv_a = 1 ).
+    io_peer->get( ).
+
+    " ABAP-FIX-014
+    lv_rows = lines( lt_rows ).
+    lv_rows = lines( lt_rows ).
+
+    " ABAP-FIX-015
+    lv_flag = 'X'.
+    lv_text = 'text'.
+  ENDMETHOD.
+ENDCLASS.

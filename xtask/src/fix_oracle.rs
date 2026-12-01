@@ -101,14 +101,23 @@ fn check(name: &str, path: &PathBuf, runs: &[(&'static str, Vec<FixRule>)]) -> C
     c
 }
 
-/// ABAP-FIX-005 writes the statement `ADD`, `SUBTRACT`, `MULTIPLY` or
-/// `DIVIDE` as an assignment, which abaplint types `Move` (the calculation
-/// assignment `x += 1` and the assignment `x = x + 1` both): the one change
-/// of statement type the proof allows, and only in a run with that rule.
+/// The changes of statement type the proof allows, because the "After" of
+/// the rule makes them (docs/REWRITES.md), and only in a run with that rule
+/// (or `all`): abaplint reads an assignment as `Move`, so the statement that
+/// ABAP-FIX-005 (`ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`), ABAP-FIX-010
+/// (`CreateObject`), ABAP-FIX-013 (the `Call` with `RECEIVING`) and
+/// ABAP-FIX-014 (`Describe`) write as an assignment becomes a `Move`. The
+/// rules ABAP-FIX-006, 011, 012 and 015 keep the type: `Move`, `Raise`,
+/// `Call` and `Data`, `Constant`, `Type`.
 fn becomes_assignment(run: &str, from: &str, to: &str) -> bool {
-    matches!(run, "ABAP-FIX-005" | "all")
-        && to == "Move"
-        && matches!(from, "Add" | "Subtract" | "Multiply" | "Divide")
+    let rule = match from {
+        "Add" | "Subtract" | "Multiply" | "Divide" => "ABAP-FIX-005",
+        "CreateObject" => "ABAP-FIX-010",
+        "Call" => "ABAP-FIX-013",
+        "Describe" => "ABAP-FIX-014",
+        _ => return false,
+    };
+    to == "Move" && (run == rule || run == "all")
 }
 
 /// abaplint's statements without comment lines and empty statements, which
@@ -189,6 +198,8 @@ pub fn run() -> Result<(), String> {
     let before = lexed;
     let mut skipped = 0;
     let mut compared = 0;
+    // the allowed changes of statement type, by run and type
+    let mut allowed: BTreeMap<(String, String, String), usize> = BTreeMap::new();
     for (i, b) in before.iter().enumerate() {
         let x = code_statements(b);
         let name = &inputs[i];
@@ -209,10 +220,11 @@ pub fn run() -> Result<(), String> {
                 continue;
             }
             for (x, y) in x.iter().zip(&y) {
-                if x.kind != y.kind
-                    && x.kind != "Unknown"
-                    && !becomes_assignment(run, &x.kind, &y.kind)
-                {
+                if x.kind != y.kind && becomes_assignment(run, &x.kind, &y.kind) {
+                    *allowed
+                        .entry((run.to_string(), x.kind.clone(), y.kind.clone()))
+                        .or_default() += 1;
+                } else if x.kind != y.kind && x.kind != "Unknown" {
                     problems.push(format!(
                         "{name} [{run}]: abaplint reads the statement at input line {} as {}, at output line {} as {}",
                         x.row, x.kind, y.row, y.kind
@@ -225,12 +237,17 @@ pub fn run() -> Result<(), String> {
         eprintln!("FAIL {p}");
     }
     let per_rule: Vec<String> = count.iter().map(|(k, v)| format!("{k} {v}")).collect();
+    let changes: Vec<String> = allowed
+        .iter()
+        .map(|((run, from, to), n)| format!("{run} {from} to {to} {n}"))
+        .collect();
     println!(
-        "fix-oracle: {} files, {} runs each; rewrites: {}; abaplint compared {} files ({compared} outputs), skipped {skipped}; {} problems ({:.0?}, abaplint {:.0?})",
+        "fix-oracle: {} files, {} runs each; rewrites: {}; abaplint compared {} files ({compared} outputs), skipped {skipped}; allowed changes of statement type: {}; {} problems ({:.0?}, abaplint {:.0?})",
         todo.len(),
         runs.len(),
         per_rule.join(", "),
         inputs.len() - skipped,
+        changes.join(", "),
         problems.len(),
         start.elapsed(),
         start.elapsed() - rewritten_in

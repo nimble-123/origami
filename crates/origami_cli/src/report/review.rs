@@ -39,6 +39,10 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "ADD, SUBTRACT, MULTIPLY or DIVIDE replaced by an assignment",
     ),
     (
+        "ABAP-FIX-006",
+        "a = a + b replaced by a calculation assignment",
+    ),
+    (
         "ABAP-FIX-007",
         "brackets around the whole condition removed",
     ),
@@ -49,6 +53,21 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
     (
         "ABAP-FIX-009",
         "! removed before a parameter name that is no ABAP word",
+    ),
+    ("ABAP-FIX-010", "CREATE OBJECT replaced by NEW"),
+    ("ABAP-FIX-011", "RAISE ... TYPE replaced by RAISE ... NEW"),
+    ("ABAP-FIX-012", "CALL METHOD removed from a method call"),
+    (
+        "ABAP-FIX-013",
+        "RECEIVING replaced by an assignment of the call",
+    ),
+    (
+        "ABAP-FIX-014",
+        "DESCRIBE TABLE ... LINES replaced by lines( )",
+    ),
+    (
+        "ABAP-FIX-015",
+        "implicit type, length or decimals written out",
     ),
 ];
 

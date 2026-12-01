@@ -1,6 +1,7 @@
 //! The keys of the differences docs/REWRITES.md documents for ABAP-FIX-004
 //! to ABAP-FIX-009 ("Differences from ABAP Cleaner 1.29.2"), for
-//! `fix-compare`.
+//! `fix-compare`; the keys of ABAP-FIX-006 and ABAP-FIX-010 to ABAP-FIX-015
+//! are in `fix_classify/p2.rs`.
 //!
 //! Each key tests its own condition on the statement as written (`input`),
 //! on origami's output (`o`) and on ABAP Cleaner's (`c`, formatted by
@@ -13,6 +14,9 @@
 use crate::fix_compare::{Stmt, UNEXPLAINED};
 use origami_abap::kinds::*;
 use std::ops::Range;
+
+mod p2;
+pub(crate) use p2::{Ctx, File};
 
 impl Stmt {
     fn n(&self) -> usize {
@@ -167,6 +171,8 @@ pub(crate) fn split_into(id: &str, s: &Stmt) -> usize {
     let own = match id {
         "ABAP-FIX-004" => lead == "MOVE",
         "ABAP-FIX-005" => matches!(lead, "ADD" | "SUBTRACT" | "MULTIPLY" | "DIVIDE"),
+        "ABAP-FIX-010" => lead == "CREATE" && s.tokens.get(1).is_some_and(|t| t.0 == "OBJECT"),
+        "ABAP-FIX-012" => lead == "CALL" && s.tokens.get(1).is_some_and(|t| t.0 == "METHOD"),
         _ => false,
     };
     if own {
@@ -668,10 +674,24 @@ fn classify_009(i: &Stmt, o: &Stmt, c: &Stmt) -> &'static str {
     }
 }
 
-/// The key of one statement that differs for rules ABAP-FIX-004 to 009;
-/// `group` is the number of statements ABAP Cleaner made of it.
-pub(crate) fn classify(id: &str, i: &Stmt, o: &Stmt, c: &Stmt, group: usize) -> &'static str {
+/// The key of one statement that differs; `group` is the number of
+/// statements ABAP Cleaner made of it, `f` the file the statement is in.
+pub(crate) fn classify(
+    id: &str,
+    i: &Stmt,
+    o: &Stmt,
+    c: &Stmt,
+    group: usize,
+    f: &File,
+) -> &'static str {
     match id {
+        "ABAP-FIX-006" => p2::classify_006(i, o, c),
+        "ABAP-FIX-010" => p2::classify_010(i, o, c, group, f),
+        "ABAP-FIX-011" => p2::classify_011(i, o, c),
+        "ABAP-FIX-012" => p2::classify_012(i, o, c, group, f),
+        "ABAP-FIX-013" => p2::classify_013(i, o, c, f),
+        "ABAP-FIX-014" => p2::classify_014(i, o, c, f),
+        "ABAP-FIX-015" => p2::classify_015(i, o, c),
         "ABAP-FIX-004" => classify_004(i, o, c, group),
         "ABAP-FIX-005" => classify_005(i, o, c, group),
         "ABAP-FIX-007" => classify_007(i, o, c),
@@ -686,13 +706,18 @@ mod tests {
     use super::*;
     use crate::fix_compare::statements;
 
-    /// The statements of `src` as one.
-    fn st(src: &str) -> Stmt {
-        let closer = match src.split_whitespace().next() {
+    /// The closing statement a source that opens a block needs.
+    fn closer_of(src: &str) -> &'static str {
+        match src.split_whitespace().next() {
             Some("IF") => "\nENDIF.",
             Some("WHILE") => "\nENDWHILE.",
             _ => "",
-        };
+        }
+    }
+
+    /// The statements of `src` as one.
+    fn st(src: &str) -> Stmt {
+        let closer = closer_of(src);
         Stmt::merge(&statements(&format!("{src}{closer}")).expect("a source that parses"))
     }
 
@@ -704,7 +729,17 @@ mod tests {
         } else {
             1
         };
-        classify(id, &si, &st(o), &st(c), group)
+        let src = format!("{i}{}", closer_of(i));
+        let stmts = statements(&src).expect("a source that parses");
+        let ctx = Ctx::new(&src, &stmts).expect("a structure");
+        let file = File {
+            stmts: &stmts,
+            k: 0,
+            ctx: &ctx,
+            origami: &[],
+            cleaner: &[],
+        };
+        classify(id, &si, &st(o), &st(c), group, &file)
     }
 
     #[test]

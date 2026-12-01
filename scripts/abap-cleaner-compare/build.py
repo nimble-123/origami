@@ -189,8 +189,7 @@ CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK
 CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
 NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
 RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT ABAP_DOC_LANG
-ABAP_DOC_PARAMETERS PRAGMA_POSITION ASSERT_PARAMETER_ORDER ASSERT_EQUALS_BOOLEAN
-ASSERT_EQUALS_SUBRC DDL_ANNO_NESTING
+ABAP_DOC_PARAMETERS PRAGMA_POSITION ASSERT_PARAMETER_ORDER DDL_ANNO_NESTING
 """.split()
 
 FIX = {
@@ -200,6 +199,30 @@ FIX = {
         "NOT a IS INITIAL becomes a IS NOT INITIAL; also BOUND, ASSIGNED, SUPPLIED, REQUESTED, NULL and INSTANCE OF."),
     "CHAIN_OF_ONE": ("fixed", ["ABAP-FIX-003"],
         "The colon of a chain with one element is removed; longer chains are left."),
+    "MOVE_TO": ("fixed", ["ABAP-FIX-004"],
+        "MOVE a TO b becomes b = a; MOVE EXACT, chains and a comment in the way are left."),
+    "ADD_TO_ETC": ("fixed", ["ABAP-FIX-005"],
+        "ADD, SUBTRACT, MULTIPLY and DIVIDE become x += 1 from release 7.54, x = x + 1 below it."),
+    "CALCULATION_ASSIGNMENT": ("fixed", ["ABAP-FIX-006"],
+        "a = a + b becomes a += b from release 7.54, where it means the same: not a = a + b - c, not a call as the rest, not a = b + a."),
+    "NEEDLESS_PARENTHESES": ("fixed", ["ABAP-FIX-007"],
+        "The brackets around a whole logical expression are removed."),
+    "EXPORTING_KEYWORD": ("fixed", ["ABAP-FIX-008"],
+        "EXPORTING is omitted in a call that only passes inputs."),
+    "ESCAPE_CHAR_FOR_PARAMS": ("fixed", ["ABAP-FIX-009"],
+        "The ! is removed before parameter names with an underscore; it is never added."),
+    "CREATE_OBJECT": ("fixed", ["ABAP-FIX-010"],
+        "CREATE OBJECT becomes NEW from release 7.40, for a local variable that nothing else reads, outside loops and TRY."),
+    "RAISE_TYPE": ("fixed", ["ABAP-FIX-011"],
+        "RAISE EXCEPTION TYPE x becomes RAISE EXCEPTION NEW x( ) from release 7.52; MESSAGE forms are left."),
+    "CALL_METHOD": ("fixed", ["ABAP-FIX-012"],
+        "CALL METHOD becomes a functional call; EXPORTING is left to ABAP-FIX-008 in the next pass."),
+    "RECEIVING_KEYWORD": ("fixed", ["ABAP-FIX-013"],
+        "RECEIVING becomes an assignment, for a local variable or an inline declaration outside TRY."),
+    "DESCRIBE_TABLE": ("fixed", ["ABAP-FIX-014"],
+        "DESCRIBE TABLE ... LINES becomes lines( ) in procedures of a file that does not read sy-tfill or sy-tleng."),
+    "IMPLICIT_TYPE": ("fixed", ["ABAP-FIX-015"],
+        "The implicit type, length and decimals of DATA, CONSTANTS, STATICS, CLASS-DATA and TYPES are written out."),
     "CLASS_DEFINITION": ("planned", [],
         "As a rewrite rule: the fixed order of the additions (FINAL, FOR TESTING, RISK LEVEL, DURATION, …). Its line breaks are a matter for formatting."),
     "READ_TABLE": ("unplanned", [],
@@ -218,6 +241,10 @@ FIX = {
         "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
     "TRANSLATE": ("unplanned", [],
         "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
+    "ASSERT_EQUALS_BOOLEAN": ("unplanned", [],
+        "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
+    "ASSERT_EQUALS_SUBRC": ("unplanned", [],
+        "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
     "UNUSED_PARAMETERS": ("unplanned", [],
         "A diagnostic without a change, declined for now."),
     "TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),

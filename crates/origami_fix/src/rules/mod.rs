@@ -13,9 +13,18 @@ mod abap_fix_002;
 mod abap_fix_003;
 mod abap_fix_004;
 mod abap_fix_005;
+mod abap_fix_006;
 mod abap_fix_007;
 mod abap_fix_008;
 mod abap_fix_009;
+mod abap_fix_010;
+mod abap_fix_011;
+mod abap_fix_012;
+mod abap_fix_013;
+mod abap_fix_014;
+mod abap_fix_015;
+mod blocks;
+mod shared;
 mod structure_level;
 mod terms;
 
@@ -29,7 +38,26 @@ pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
     ("ABAP-FIX-003", abap_fix_003::edits, None),
     ("ABAP-FIX-004", abap_fix_004::edits, None),
     ("ABAP-FIX-005", abap_fix_005::edits, None),
+    (
+        "ABAP-FIX-006",
+        abap_fix_006::edits,
+        Some(Release::new(7, 54)),
+    ),
     ("ABAP-FIX-007", abap_fix_007::edits, None),
     ("ABAP-FIX-008", abap_fix_008::edits, None),
     ("ABAP-FIX-009", abap_fix_009::edits, None),
+    (
+        "ABAP-FIX-010",
+        abap_fix_010::edits,
+        Some(Release::new(7, 40)),
+    ),
+    (
+        "ABAP-FIX-011",
+        abap_fix_011::edits,
+        Some(Release::new(7, 52)),
+    ),
+    ("ABAP-FIX-012", abap_fix_012::edits, None),
+    ("ABAP-FIX-013", abap_fix_013::edits, None),
+    ("ABAP-FIX-014", abap_fix_014::edits, None),
+    ("ABAP-FIX-015", abap_fix_015::edits, None),
 ];
