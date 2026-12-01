@@ -69,6 +69,22 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "ABAP-FIX-015",
         "implicit type, length or decimals written out",
     ),
+    (
+        "ABAP-FIX-016",
+        "additions of CLASS ... DEFINITION put in the documented order",
+    ),
+    (
+        "ABAP-FIX-017",
+        "expectation put in front of the actual value in a cl_abap_unit_assert call",
+    ),
+    (
+        "ABAP-FIX-020",
+        "concatenation with && replaced by a string template",
+    ),
+    (
+        "ABAP-FIX-021",
+        "component values common to all rows of VALUE moved in front of the rows",
+    ),
 ];
 
 /// The note of one rewrite.

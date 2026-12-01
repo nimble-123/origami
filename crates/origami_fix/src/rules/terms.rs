@@ -104,6 +104,20 @@ impl<'a> Terms<'a> {
         Terms { step }
     }
 
+    /// The number of tokens of the step.
+    pub fn len(&self) -> usize {
+        self.step.tokens().len()
+    }
+
+    /// The texts of the comments attached to token `i`, leading and trailing.
+    pub fn comment_texts(&self, i: usize) -> Vec<&'a str> {
+        [TriviaPosition::Leading, TriviaPosition::Trailing]
+            .into_iter()
+            .flat_map(|p| self.step.comments(TokenIndex(i as u32), p))
+            .map(|c| c.text(&self.step.text))
+            .collect()
+    }
+
     pub fn kind(&self, i: usize) -> u16 {
         self.step.tokens()[i].kind
     }

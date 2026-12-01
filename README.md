@@ -118,6 +118,10 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-013 | `lo->m( RECEIVING r = lv_x ).` becomes `lv_x = lo->m( ).` (a local variable or an inline declaration, outside `TRY`) |
 | ABAP-FIX-014 | `DESCRIBE TABLE lt LINES n.` becomes `n = lines( lt ).` |
 | ABAP-FIX-015 | `DATA lv_text(30).` becomes `DATA lv_text TYPE c LENGTH 30.` (implicit type, length and decimals written out) |
+| ABAP-FIX-016 | `CLASS c DEFINITION FOR TESTING FINAL.` becomes `CLASS c DEFINITION FINAL FOR TESTING.` (the additions in the documented order) |
+| ABAP-FIX-017 | `cl_abap_unit_assert=>assert_equals( act = a exp = b ).` becomes `… ( exp = b act = a ).` (the expectation first, where the order of evaluation cannot matter) |
+| ABAP-FIX-020 | `lv_x = 'Name: ' && lv_name.` becomes `lv_x = \|Name: { lv_name }\|.` (a string template instead of a concatenation) |
+| ABAP-FIX-021 | `VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) )` becomes `VALUE #( a = 1 ( b = 2 ) ( b = 3 ) )` (what every row has, in front of the rows) |
 
 ```toml
 # origami.toml

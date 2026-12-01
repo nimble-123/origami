@@ -16,6 +16,7 @@ use origami_abap::kinds::*;
 use std::ops::Range;
 
 mod p2;
+mod p3;
 pub(crate) use p2::{Ctx, File};
 
 impl Stmt {
@@ -692,6 +693,10 @@ pub(crate) fn classify(
         "ABAP-FIX-013" => p2::classify_013(i, o, c, f),
         "ABAP-FIX-014" => p2::classify_014(i, o, c, f),
         "ABAP-FIX-015" => p2::classify_015(i, o, c),
+        "ABAP-FIX-016" => p3::classify_016(i, o, c),
+        "ABAP-FIX-017" => p3::classify_017(i, o, c),
+        "ABAP-FIX-020" => p3::classify_020(i, o, c),
+        "ABAP-FIX-021" => p3::classify_021(i, o, c),
         "ABAP-FIX-004" => classify_004(i, o, c, group),
         "ABAP-FIX-005" => classify_005(i, o, c, group),
         "ABAP-FIX-007" => classify_007(i, o, c),

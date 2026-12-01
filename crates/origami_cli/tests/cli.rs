@@ -2897,7 +2897,7 @@ fn fix_rules_are_a_set_that_runs_in_id_order() {
 #[test]
 fn fix_with_an_unknown_rule_lists_the_known_ones() {
     for (config_id, shown) in [
-        ("ABAP-FIX-016", "ABAP-FIX-016"),
+        ("ABAP-FIX-018", "ABAP-FIX-018"),
         ("abap-fix-001", "abap-fix-001"),
     ] {
         let d = dir();
@@ -2912,7 +2912,7 @@ fn fix_with_an_unknown_rule_lists_the_known_ones() {
         assert_eq!(
             d0["message"],
             format!(
-                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006, ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011, ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015"
+                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006, ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011, ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021"
             )
         );
     }

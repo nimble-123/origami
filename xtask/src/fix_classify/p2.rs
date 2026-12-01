@@ -27,7 +27,7 @@ pub(crate) struct Ctx {
 
 /// The first token that is not a pragma and its upper-case text, when it is
 /// a `WORD` in keyword position ("Structure level": lead word).
-fn lead(s: &Stmt) -> Option<(usize, &str)> {
+pub(super) fn lead(s: &Stmt) -> Option<(usize, &str)> {
     let i = (0..s.n()).find(|&i| s.kind(i) != PRAGMA)?;
     let next = s.tokens.get(i + 1);
     let keyword = next.is_none_or(|n| {
@@ -38,37 +38,37 @@ fn lead(s: &Stmt) -> Option<(usize, &str)> {
     (s.kind(i) == WORD && keyword).then(|| (i, s.t(i)))
 }
 
-fn lead_is(s: &Stmt, w: &str) -> bool {
+pub(super) fn lead_is(s: &Stmt, w: &str) -> bool {
     lead(s).is_some_and(|(_, l)| l == w)
 }
 
 /// The text of token `i`, empty past the end.
-fn tx(s: &Stmt, i: usize) -> &str {
+pub(super) fn tx(s: &Stmt, i: usize) -> &str {
     s.tokens.get(i).map_or("", |t| t.0.as_str())
 }
 
 /// Whether token `i` is a `WORD` that is no name word and has this text.
-fn free_at(s: &Stmt, i: usize, w: &str) -> bool {
+pub(super) fn free_at(s: &Stmt, i: usize, w: &str) -> bool {
     i < s.n() && s.free_is(i, w)
 }
 
-fn same(a: Vec<&str>, b: &[String]) -> bool {
+pub(super) fn same(a: Vec<&str>, b: &[String]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x == y)
 }
 
-fn strings(s: &Stmt, r: Range<usize>) -> Vec<String> {
+pub(super) fn strings(s: &Stmt, r: Range<usize>) -> Vec<String> {
     no_pragmas(s, r)
 }
 
 /// `s` without its pragma tokens, and for each token of it the index in `s`.
-fn without_pragmas(s: &Stmt) -> (Stmt, Vec<usize>) {
+pub(super) fn without_pragmas(s: &Stmt) -> (Stmt, Vec<usize>) {
     let idx: Vec<usize> = (0..s.n()).filter(|&k| s.kind(k) != PRAGMA).collect();
     (s.slice(&idx), idx)
 }
 
 /// The index of the first token of the tail: the pragmas in front of the
 /// period.
-fn tail_start(s: &Stmt) -> usize {
+pub(super) fn tail_start(s: &Stmt) -> usize {
     let mut t = s.period();
     while t > 0 && s.kind(t - 1) == PRAGMA {
         t -= 1;
@@ -78,7 +78,7 @@ fn tail_start(s: &Stmt) -> usize {
 
 /// Whether the word `w` (upper case) occurs in `text` as a word, bounded by
 /// the ends or by characters that are no letters, digits or underscores.
-fn has_word(text: &str, w: &str) -> bool {
+pub(super) fn has_word(text: &str, w: &str) -> bool {
     let (t, w) = (
         text.to_uppercase().into_bytes(),
         w.to_uppercase().into_bytes(),
@@ -92,7 +92,7 @@ fn has_word(text: &str, w: &str) -> bool {
         })
 }
 
-fn variable_name(t: &str) -> &str {
+pub(super) fn variable_name(t: &str) -> &str {
     t.split('-').next().unwrap_or(t)
 }
 
