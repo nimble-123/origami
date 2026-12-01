@@ -30,7 +30,8 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-F
          "ABAP-FIX-010", "ABAP-FIX-011", "ABAP-FIX-012", "ABAP-FIX-013", "ABAP-FIX-014", "ABAP-FIX-015",
          "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-020", "ABAP-FIX-021", "ABAP-FIX-022",
          "ABAP-FIX-023", "ABAP-FIX-024", "ABAP-FIX-025", "ABAP-FIX-026",
-         "ABAP-FIX-027", "ABAP-FIX-028", "ABAP-FIX-029", "ABAP-FIX-030", "ABAP-FIX-031"]
+         "ABAP-FIX-027", "ABAP-FIX-028", "ABAP-FIX-029", "ABAP-FIX-030", "ABAP-FIX-031",
+         "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034"]
 abap_release = "7.54"
 ```
 
@@ -55,14 +56,16 @@ abap_release = "7.54"
   in `rules` that does not run for this reason is reported once per
   configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
   `--strict`), not silently left out. Of the rules of this document,
-  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40) and ABAP-FIX-011 (7.52) have
-  one; the others have none. ABAP-FIX-020 and ABAP-FIX-021 write string
+  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40), ABAP-FIX-011 (7.52) and
+  ABAP-FIX-034 (7.02) have one; the others have none. ABAP-FIX-020 and ABAP-FIX-021 write string
   templates and the short form of `VALUE`, but only where the input
   already uses `&&` (which came with string templates) or `VALUE`.
   ABAP-FIX-018 and ABAP-FIX-019 are not specified (their sections).
   ABAP-FIX-022 to 026 have no minimum release; they need engine stage E2
   (section "Edits"). ABAP-FIX-027 to 031 have none either; 027, 028, 030
-  and 031 need engine stage E2b.
+  and 031 need engine stage E2b. ABAP-FIX-032 and 033 have none, and they
+  and ABAP-FIX-034 need engine stage E3. ABAP-FIX-035 to 037 are not
+  planned (their sections).
 * A rule may also depend on the release in what it writes (for example
   `ADD 1 TO x` as `x += 1` from 7.54 and as `x = x + 1` below). The rule
   and its check read the configured release; such a rule states the
@@ -389,6 +392,8 @@ chain forms of ABAP-FIX-004 and 005 need them; the other rules do not use
 them. Added statements and the re-closing of a block (the bullets "Added
 statements" and "Re-closing a block") are engine stage **E2b**;
 ABAP-FIX-027, 028, 030 and 031 need them.
+Comment and pragma edits ("Comment and pragma edits (E3)" below) are
+engine stage **E3**, specified here, not yet implemented.
 
 * The **range** is one or more consecutive tokens of one statement. It
   never holds a verbatim token, and it holds the period only when it is a
@@ -411,7 +416,8 @@ ABAP-FIX-027, 028, 030 and 031 need them.
   before or after it, and it does not open a literal or comment that runs
   on. A part of a string template (`|…|`, `|…{`, `}…{`, `}…|`) is one
   token and may be new; the rule on brackets below keeps the template
-  closed. A new token is no comma, colon or pragma, and no verbatim
+  closed. A new token is no comma, colon or pragma (except a created
+  pragma of E3), and no verbatim
   region; it is a period only in a split or an added statement (below). A
   comma or colon may be removed or kept, and a comma may be kept as a
   period (below).
@@ -513,6 +519,80 @@ new block written around kept statements of other groups (`IF … .` in
 front of one statement and `ENDIF.` behind another), and moving statements
 into a block. No rule of this document needs them.
 
+#### Comment and pragma edits (E3)
+
+Engine stage **E3** lets a rule change comments, and pragmas in two
+narrow ways. ABAP-FIX-032, 033, 034 and 037 need it; ADR 0001 counts such
+changes as rewrite rules, and INVARIANTS.md 1.3 stays a rule of `format`
+alone (`format` compares its output with the rewritten source, comments
+included). Today an edit changes no comment and creates or removes no
+pragma (F.4); E3 makes four exceptions, each named by the edit that makes
+it.
+
+A comment is identified by the token it is attached to (for comments in
+front of the end of the file: the end of the file), whether it leads or
+trails that token, and its index among those comments. A **comment edit**
+names one comment and says one of:
+
+* **Change** (a): the comment gets a new text, given whole, one line,
+  without line break. It keeps its token, its side, its index and its
+  placement (own line or end of line). An end-of-line comment starts with
+  `"` before and after. A comment line may change between `*` and `"`
+  (its first character): that is the change of syntax E3 allows. The new
+  text does not start with `"!`, `"#EC` or `"#AU`, and is no `*"` or `*&`
+  line, unless the old text starts the same way: no rule makes a comment
+  that tools read.
+* **Remove** (b): the comment is removed. An end-of-line comment leaves
+  its line; a comment line leaves the file with its line.
+* **Add** (c): a new comment line with a given text is inserted among the
+  comments that lead a token, at a given index; it starts with `"`, not
+  with `"!`, `"#` or `*`. No rule of this document adds a comment; the
+  kind is specified so that a later rule does not need a new stage.
+
+A **pragma edit** is a token edit (section "Edits" above) of one of two
+kinds:
+
+* **Created pragma** (d): a range of one `PERIOD` or `COMMA`, its
+  sequence a new token of kind `PRAGMA` (not glued) and the kept `PERIOD`
+  or `COMMA` (glued). It is allowed only together with a comment edit of
+  the same rule and step that removes or changes the end-of-line comment
+  trailing that `PERIOD` or `COMMA`, and that comment is a pseudo comment
+  (`"#EC …`). The two form one **edit unit**. Only ABAP-FIX-034 makes
+  them.
+* **Moved pragma** (e): a range from a `PRAGMA` to the `PERIOD` in front
+  of which it is moved, holding no `COMMA`, `COLON` or other `PERIOD`; its
+  sequence the other tokens of the range in their order, then the kept
+  `PRAGMA`, then the kept `PERIOD`. A pragma that carries a comment is not
+  moved, so no comment changes its place. Only ABAP-FIX-037 makes it.
+
+What the generic checker verifies, besides F.1 to F.6 for every token
+edit: all tokens of the output equal the input's outside the token edits,
+pragma edits included; every comment that no comment edit names is
+identical in text, syntax, token, side, index among the comments that stay
+and placement; a changed comment has exactly the new text, its token, its
+side and its placement, and a `*` or `"` as its first character as the
+change allows; a removed comment is absent and the comments around it keep
+their order; an added comment stands at its index with its text; a created
+pragma has its edit unit, and the pseudo comment of that unit is removed
+or changed; a moved pragma stays in its statement and between the same
+`COMMA`, `COLON` or `PERIOD` tokens as before. Whether a text is the right
+one (the pragma of a pseudo comment, a comment the opener repeats) is the
+rule's F.3 check.
+
+The **position** of a comment edit, for `--review`, is the comment's line;
+for a removed comment, the line of the token it was attached to. An edit
+unit of a created pragma gets one note, at the pragma.
+
+What `format` does afterwards, and why the results are stable (F.8): a
+`*` comment line stays in column 1 (GEN-COMMENT-001); a `"` comment line
+is indented like the statement it leads, and a `"` comment whose text
+starts with a letter or digit gets one blank after the `"`
+(ABAP-COMMENT-003), so the rules write `" ` followed by the text
+themselves; an end-of-line comment follows its token with one blank; a
+pragma directly in front of a period or comma stays glued to it
+(ABAP-SPACE-001). None of this makes a comment that a rule of this
+document would change again.
+
 A rule whose output depends on `abap_release` reads the configured release;
 so does its check.
 
@@ -581,7 +661,12 @@ ABAP-FIX-003, the first token of their range, lead the first token of the
 operand or the token after the colon; those that trailed it trail the token
 before it.
 
-**Pragmas** are tokens. An edit never creates a pragma (no new token is
+Comment edits (E3) change, remove or add exactly the comments they name;
+every other comment follows the rules above. A comment removed by a
+comment edit is gone, not moved, and a comment on a token that a pragma
+edit moves follows "Moved pragma" above.
+
+**Pragmas** are tokens. Outside pragma edits (E3), an edit never creates a pragma (no new token is
 one), never removes one (every pragma of a range is kept) and never changes
 one (a kept token is unchanged). A pragma in a range moves with the tokens
 it belongs to: in the output, the token directly before it in the input
@@ -609,7 +694,7 @@ against this document and the repeated pass; `fix_rules.rs`
 | F.1 | A rule reports each edit with its rule ID, its anchor token (the operator for ABAP-FIX-001, the `NOT` for ABAP-FIX-002, the colon for ABAP-FIX-003), which lies in the edit's range, and its range and sequence. | `fix.rs` |
 | F.2 | With the ranges of the edits left out of both, the input and output token sequences are identical: same number, kinds, texts byte for byte and `glued` flags, and the same comments attached to the same tokens in the same position. In the place of each range the output holds exactly the edit's sequence: each kept token, a token of the range kept at most once, with its kind and text and the `glued` flag of the sequence (a converted comma: kind `PERIOD` and text `.` in the place of the comma, E2), and each new token as one token with exactly the text and `glued` flag of the sequence; a removed statement (E2) holds nothing. The ranges of one step neither overlap nor touch. A statement without an edit is identical as a whole. | `fix.rs`, `fix_sequences.rs` |
 | F.3 | Each edit satisfies the preconditions of exactly one enabled rule at its anchor, and its range and sequence are exactly the rule's "after" for that anchor. The checker derives the "after" from this document, not from the rule's code. Its check sees the input, the output, the edit, where each input token went and where the sequence stands; F.2 already holds there, so the check reads the "after" from the edit and the output agrees with it. | `fix.rs`, `checks.rs` |
-| F.4 | No comment and no pragma is lost, duplicated, changed or moved out of the group of its statement; the one exception are the leading comments of a removed statement, which lead the next token that stays (E2). Within a group, the comments keep their order, text, syntax and placement, and each ends on the token that "Comments of removed and moved tokens" names; no token carries two end-of-line comments. No pragma is created or removed by an edit, and a moved pragma keeps a neighbour it had. | `fix.rs`, `fix_sequences.rs` |
+| F.4 | No comment and no pragma is lost, duplicated, changed, created or moved out of the group of its statement, except as a comment edit or pragma edit (E3) names it; the other exception are the leading comments of a removed statement, which lead the next token that stays (E2). Within a group, the comments no comment edit names keep their order, text, syntax and placement, and each ends on the token that "Comments of removed and moved tokens" names; a named comment is changed, removed or added exactly as its edit says; no token carries two end-of-line comments. A pragma is created only by a created pragma, in an edit unit with the pseudo comment it replaces, and none is removed; a moved pragma keeps a neighbour it had, or is a moved pragma of E3. | `fix.rs`, `fix_sequences.rs` |
 | F.5 | A verbatim region (an `OPAQUE` token: AMDP body, `EXEC SQL`, macro body) is never in a range, no new token is one, and it is unchanged byte for byte. | `fix.rs`, `fix_sequences.rs` |
 | F.6 | A range lies in one statement; it holds the period only as a removed statement, with an empty sequence, or with a sequence that keeps the period and adds statements behind it (E2b). No new token is a comma or colon. Each period of a sequence, new or a converted comma, ends a non-empty output statement. The statements of the rewritten file form, in the order of the input, one group per input statement: none for a removed statement, one plus the number of periods its edits add for any other (with no E2 edit, one to one). No statement that opens or closes a block is removed or split, except that an opener may get added statements and re-close its block in the same step as its closer is removed (E2b); every block that new tokens open is closed in the same group, or is such a re-closed block. No rule specified here joins statements. | `fix.rs`, `fix_sequences.rs`, `fix_statements.rs`, `fix_blocks.rs` |
 | F.7 | The rules run in the order of their IDs, each on the output of the one before. The checker checks each step against the input of that step. The pass over the rules is repeated until a pass makes no edit, at most four times, because a rule can make room for an earlier one (`CHECK a AND: NOT b IS INITIAL.`: ABAP-FIX-003 removes the colon, then ABAP-FIX-002 matches). | `fix.rs`, `passes.rs` |
@@ -624,7 +709,10 @@ chain included, with its group of output statements (E2): a statement that
 was removed comes back, one that was split is restored as one. An edit unit
 of E2b, a block's opener and the closer removed with it, is one unit: when
 an edit of either fails, the edits of both are discarded, and W005 is
-reported once, at the opener.
+reported once, at the opener. Comment edits (E3) belong to the statement of the token their comment
+is attached to; comments in front of the end of the file form a unit of
+their own. A created pragma and its pseudo comment are one unit, as are
+the opener and the closer above.
 
 1. If any edit in a statement fails F.2 to F.6, in any step, all edits of
    all rules in that statement are discarded. The statement goes to the
@@ -5808,6 +5896,451 @@ pass; their statements count in A and B.
 * `blank-line`, `macro-body`: as ABAP-FIX-030.
 * Same in both: 103 of the 151 blocks ABAP Cleaner changes (in 82 files).
 
+### Comment rules and the admission bar
+
+ABAP-FIX-032 to 037 change comments and pragmas, not statements. Topic
+`ABENCOMMENT`: a comment "is ignored when the program is generated by the
+ABAP Compiler", so no comment change alters what a program does. The
+admission bar of ADR 0001 therefore takes another form for them: a rule
+must leave every comment that a tool reads, since there a change of text
+is a change of behaviour of that tool. These are:
+
+* pseudo comments, `"#EC …` (`ABENPSEUDO_COMMENT_SLIN`,
+  `ABENPSEUDO_COMMENT_CI`) and `"#AU …` (`ABENPSEUDO_COMMENT_TEST_CLASS`),
+  which hide check messages or set test properties, and pragmas `##…`
+  (`ABENPRAGMA`), which are tokens;
+* ABAP Doc, `"!` (`ABENDOCCOMMENT`), read by ADT, by the syntax check
+  ("A violation of this rule produces a syntax check warning") and by the
+  synchronization of short texts;
+* lines that the ABAP Workbench generates and regenerates: the signature
+  comments `*"` of function modules and class pools, the frames `*&` of
+  the program editor's templates, and the lines ABAP Cleaner also treats
+  as generated (`* <SIGNATURE>`, `* | `, `* +-`, `CommentIdentifier.java`,
+  line 176);
+* commented-out code, which a developer, or the editor's "uncomment",
+  turns back into code;
+* every comment inside a verbatim region (macro bodies, `EXEC SQL`, AMDP):
+  there `*` and `"` may not mean the same, and origami never changes such
+  a region (F.5).
+
+Each section below says which comments it leaves for these reasons.
+
+### ABAP-FIX-032: `"` instead of `*` for comment lines of text
+
+ABAP Cleaner rule: `COMMENT_TYPE` ("Comment with ", not with * (for
+text)", class `CommentTypeRule`). Options (`CommentTypeRule.java`, lines
+86 and 87): `MeasureForLeadingAsterisks` ("remove", the default) and
+`MeasureForTrailingAsterisks` ("convert to ---", the default). ABAP Cleaner
+decides per section of `*` lines by a heuristic (`CommentIdentifier.java`,
+1,251 lines: dictionaries of English and German words, ABAP keywords and
+their case, punctuation), and converts a section when fewer of its lines
+look like code than like text and fewer than three look generated
+(`CommentTypeRule.java`, lines 114 to 156). origami does not reproduce the
+dictionary heuristic; it converts a run only when none of its lines looks
+like code by the test below, and writes the text as the two defaults do.
+Minimum release: none. The rule needs engine stage E3 (comment changes).
+
+**Pattern.** A **run** is a maximal sequence of `*` comment lines on
+consecutive lines of the file, with no other line between them, all
+leading the first token of the same statement (or the end of the file).
+For a line L, its **content** K is the text after its leading run of `*`,
+without blanks at both ends. L is **code-like** when one of these holds:
+
+1. K starts with `"`.
+2. K contains `=`, `?=`, `+=`, `-=` or `&&` with a blank or the end of K
+   on both sides, or `->` or `=>` with a letter, digit or `_` on both
+   sides.
+3. K contains a letter, digit or `_` directly followed by `(` and then a
+   blank or `)`.
+4. K contains a character literal (`'…'`), a string literal (`` `…` ``) or
+   a template (`|…|`), each on one line.
+5. K starts with `(`, or ends with `)` or `).`.
+6. The first word of K (up to the first blank, without a trailing `.`, `,`
+   or `:`) is, in all upper or all lower case, one of `DATA` `TYPES`
+   `CONSTANTS` `STATICS` `FIELD-SYMBOLS` `CLASS-DATA` `CLASS-EVENTS`
+   `CLASS-METHODS` `METHODS` `EVENTS` `INTERFACES` `ALIASES` `TYPE-POOLS`
+   `IF` `ELSE` `ELSEIF` `ENDIF` `LOOP` `ENDLOOP` `DO` `ENDDO` `WHILE`
+   `ENDWHILE` `CASE` `WHEN` `ENDCASE` `TRY` `CATCH` `CLEANUP` `ENDTRY`
+   `METHOD` `ENDMETHOD` `CLASS` `ENDCLASS` `INTERFACE` `ENDINTERFACE`
+   `FORM` `ENDFORM` `FUNCTION` `ENDFUNCTION` `MODULE` `ENDMODULE` `PERFORM`
+   `CALL` `SELECT` `ENDSELECT` `WITH` `ENDWITH` `PROVIDE` `ENDPROVIDE`
+   `APPEND` `INSERT` `MODIFY` `DELETE` `READ` `CLEAR` `FREE` `MOVE`
+   `CONCATENATE` `SPLIT` `CONDENSE` `REPLACE` `FIND` `TRANSLATE` `SHIFT`
+   `WRITE` `RETURN` `EXIT` `CONTINUE` `CHECK` `RAISE` `MESSAGE` `ASSIGN`
+   `UNASSIGN` `CREATE` `SORT` `COLLECT` `AUTHORITY-CHECK` `COMMIT`
+   `ROLLBACK` `SUBMIT` `LEAVE` `SET` `GET` `EXPORTING` `IMPORTING`
+   `CHANGING` `RECEIVING` `EXCEPTIONS` `TABLES` `INCLUDE` `REPORT`
+   `PARAMETERS` `SELECT-OPTIONS` `ADD` `SUBTRACT` `MULTIPLY` `DIVIDE`
+   `ASSERT` `OPEN` `CLOSE` `FETCH` `UPDATE` `AT` `ENDAT` `NEW` `DEFINE`
+   `END-OF-DEFINITION`, or starts with `DATA(`, `FINAL(` or
+   `FIELD-SYMBOL(`.
+7. K ends with `.`, `,` or `:`, and its first word consists of two or more
+   upper-case letters, digits, `_` and `-`, with at most a trailing `.`,
+   `,` or `:`.
+
+L is **generated** when its text starts with `*"`, `*&`, `* <SIGNATURE>`,
+`* | ` or `* +-`.
+
+A run is rewritten when none of its lines is code-like or generated and it
+lies in no verbatim region (the lexer reads none there).
+
+**After.** One comment edit (a change) per line of the run. With T the
+text of the line after its first `*`: a leading run of `*` in T is removed
+when a character other than `*` and blank follows it; a trailing run of
+`*` is replaced by as many `-`; then the smallest number of leading blanks
+that a non-empty line of the run has in T is removed from each line's T.
+The new text is `" ` followed by T, or `"` when T is empty. `format` then
+indents the line like the statement it leads.
+
+**Why the conditions.** Topic `ABENCOMMENT`: "The `*` character in the
+first position of a line in a program defines the entire line as a
+comment", and "The `"` character at any position defines that all of the
+remaining content in the line is a comment"; a comment line "can be
+defined either by the `*` character in the first position in the program
+line or by the `"` character at any position of an otherwise blank program
+line". Both are comment lines; changing one into the other changes nothing
+the compiler sees. What the change can affect are the readers of the
+second list of "Comment rules and the admission bar": generated lines (the
+generated test, and conditions 1 and 6 for `*"` lines with signatures) and
+commented-out code (conditions 1 to 7). The test is deliberately
+one-sided: a run with a single code-like line stays as a whole, so a line
+of code inside a block of text is not converted, and a line of text that
+looks like code only leaves its run unchanged. The runs are those of
+ABAP Cleaner (a blank line ends one, `CommentTypeRule.java`, line 148)
+without the comment lines inside a statement, which ABAP Cleaner does not
+treat either. The new text follows ABAP Cleaner's defaults for separators
+(`**** heading ****` becomes `" heading ----`); its relative indentation
+within the run stays.
+
+The run and the test read only the comment texts and line breaks of the
+input, and the output has no `*` line left in the run, so a second run
+finds nothing (F.8). A `"` line need not start in column 1, unlike a `*`
+line (GEN-COMMENT-001).
+
+**Excluded, and why:**
+
+* Runs with a code-like line: commented-out code, conditions 1 to 7.
+* Runs with a generated line: tool-read.
+* `*` lines inside a statement, and lines in verbatim regions: the pattern.
+* `"` comments, ABAP Doc, pseudo comments: not `*` lines.
+
+**Examples.**
+
+```abap
+before: * compute the total
+        lv_total = lv_net + lv_tax.
+after:  " compute the total
+        lv_total = lv_net + lv_tax.
+
+before: **** heading ****
+after:  " heading ----
+```
+
+Not rewritten:
+
+```abap
+*    lo_contract_exp->assert_equals( lo_contract_act ).   " condition 2
+*&---------------------------------------------------------------------*
+*&      Form  create_fieldcat                              " generated
+*"  IMPORTING
+*"     VALUE(IV_NAME) TYPE  STRING                         " generated
+```
+
+**Interaction.** None with the rules before it. ABAP-FIX-033 and 034 do not
+read comment lines.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `code-like`: ABAP Cleaner converts a run with code-like lines when its
+  dictionary finds more text than code. On the corpus 2,188 lines.
+* `generated`: ABAP Cleaner converts a run with a line origami takes as
+  generated (`* | `, `* +-` within a run of text). On the corpus 20 lines.
+* `in-statement`: ABAP Cleaner converts `*` lines that origami does not
+  read as comment lines in front of a statement (inside a statement, or
+  in a verbatim region). On the corpus 18 lines.
+* `text-heuristic`: origami converts lines whose section ABAP Cleaner
+  takes as code or as generated by its dictionary (lists of field names,
+  `* LOCAL FILE RECORD`). On the corpus 98 lines.
+* `indent`, `separator`: blanks inside the comment and the exact form of
+  separators; layout, which the comparison does not see.
+* Same in both: 5,487 of the 7,713 lines ABAP Cleaner converts (in 596
+  files); both keep 3,917.
+
+### ABAP-FIX-033: No end-of comments that repeat the opener
+
+ABAP Cleaner rule: `END_OF_COMMENT` ("Remove end-of comments", class
+`EndOfCommentRule`). Options (`EndOfCommentRule.java`, lines 96 to 98):
+`EndOfCommentActionInsideMethod` and `EndOfCommentActionOutsideMethod`
+("remove if redundant", the defaults) and `LineLimitInsideMethod` (50:
+"Keep comment in method if opening command is > 50 lines away"). origami
+removes only comments that its opener's tokens already say, and counts
+statements instead of lines. Minimum release: none. The rule needs engine
+stage E3 (comment removal).
+
+**Pattern.** A statement S is taken when all of these hold:
+
+1. S closes a block and opens none (section "Terms", "Blocks"): its lead
+   word starts with `END` (`ENDIF`, `ENDLOOP`, `ENDMETHOD`, `ENDCLASS`, …),
+   and the structural pass pairs it with an opener O.
+2. An end-of-line comment C trails the period of S, and C's text does not
+   start with `"!`, `"#` (pseudo comments, in any letter case) or `""`.
+3. C **repeats** O: with c the text of C without its `"`, without blanks at
+   both ends and without a trailing `.`, `..`, `...` or `....`, and with
+   all blanks removed, c is not empty and equals, ignoring letter case,
+   the texts of O's tokens W(i) to W(j), concatenated without blanks, for
+   i = 1 or i = 2 and some j ≥ i. W(1), W(2), … are O's tokens without
+   its period and its pragmas.
+4. If S's lead word is not `ENDMETHOD`, `ENDFUNCTION`, `ENDFORM`,
+   `ENDMODULE`, `ENDCLASS` or `ENDINTERFACE`, at most 20 statements stand
+   between O and S.
+
+**After.** A comment edit that removes C.
+
+**Why the conditions.** A comment changes nothing the compiler sees
+(`ABENCOMMENT`). The risk is to delete information: condition 3 takes a
+comment only when its whole text is already written in O's tokens, from
+O's first or second token on (with or without the lead word: `" IF
+<lft_tab> IS ASSIGNED.` and `" <lft_tab> IS ASSIGNED` for `IF <lft_tab> IS
+ASSIGNED.`), up to an abbreviation by dots. A comment that names another
+block (`" lcl_x DEFINITION` behind the `ENDCLASS` of `lcl_x
+IMPLEMENTATION`) or says anything else stays. Condition 2 keeps the
+comments tools read. Condition 4 replaces ABAP Cleaner's 50 lines inside a
+method, a layout measure that `format` changes, by statements; 20 comes
+closest on the corpus (with 40, origami also removes a comment ABAP
+Cleaner keeps; with 15, it keeps 5 that ABAP Cleaner removes). Topic
+`ABENCOMMENT` itself shows such end-of comments in its recommended
+example (`ENDMETHOD. "main`); the Clean ABAP style guide, which ABAP
+Cleaner follows, advises against them. The rule is opt-in like every
+other.
+
+**Excluded, and why:**
+
+* Comments that say more than O's tokens, or something else: condition 3.
+* Pseudo comments and ABAP Doc behind a closer: condition 2.
+* End-of comments of blocks of more than 20 statements inside procedures:
+  condition 4.
+* `ELSE`, `ELSEIF`, `WHEN`, `CATCH` (they close and open): condition 1.
+* Comment lines in front of a closer: condition 2.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: ENDIF. " IF <lft_tab> IS ASSIGNED.
+after:  ENDIF.
+
+before: ENDFORM.                    "set_requests
+after:  ENDFORM.
+
+before: ENDCLASS.       "lcl_Adf_Service_Reprocess_T
+after:  ENDCLASS.
+```
+
+Not rewritten:
+
+```abap
+ENDLOOP. " at items          (O is LOOP AT lt_items …: condition 3)
+ENDIF. "#EC NEEDED           (a pseudo comment: condition 2)
+ENDCLASS. " lcl_x DEFINITION (O is CLASS lcl_x IMPLEMENTATION)
+```
+
+**Interaction.** ABAP-FIX-034 runs after this rule; a pseudo comment
+behind a closer is left here and may become a pragma there.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `far`: ABAP Cleaner removes a comment that condition 4 keeps (between
+  20 statements and 50 lines). On the corpus 2.
+* `fuzzy`: ABAP Cleaner also matches a comment to parts of an identifier
+  (`" at items` for `LOOP AT lt_items`, `EndOfCommentRule.java`, lines 195
+  to 211) and skips keywords anywhere in O. Expected: 0 on the corpus.
+* Same in both: 316 of the 318 comments ABAP Cleaner removes (in 54
+  files); both keep 46.
+
+### ABAP-FIX-034: Pragma instead of pseudo comment
+
+ABAP Cleaner rule: `PSEUDO_COMMENT` ("Replace obsolete pseudo comments
+with pragmas", class `PseudoCommentRule`). No options. Its pairs of
+pseudo comment and pragma come from the resource `pseudo_comments.txt` in
+the plug-in, "derived from table SLIN_DESC (columns PSEUDO_COM and PRAGMA)
+by excluding NOCOMMENT entries and correcting pragma 'ENHOK' into
+'ENH_OK'" (its first line): 133 pseudo comments; one, `LIT_INCOMP`, has
+two pragmas and is dropped (`PseudoCommentRule.java`, lines 92 to 137).
+Two pseudo comments, `CURS_LOST` and `CURS_PERF`, map to the same pragma
+`CURSOR_LOST`. Minimum release: 7.02 (`ABENNEWS-71-PRAGMAS`: "From ABAP
+release 7.0, EhP2, pragmas can be used"; ABAP Cleaner requires the same,
+line 53). The rule needs engine stage E3 (a created pragma with the
+change of its pseudo comment).
+
+**Pattern.** An end-of-line comment C is taken when all of these hold:
+
+1. C trails a `PERIOD` or `COMMA` token P (not a colon, not another
+   token: the pseudo comment ends a statement or an element of a chain).
+2. C's text is `"#EC` (in any letter case), one blank, an ID of upper-case
+   letters, digits and `_`, and then nothing, or a blank and any text R.
+3. The ID is one of the 124 pseudo comments that have exactly one pragma
+   in ABAP Cleaner's table and whose pragma no other pseudo comment has;
+   so no `CI_` pseudo comment (Code Inspector), no `*`.
+4. The statement part that P ends (from the previous `PERIOD`, `COMMA` or
+   `COLON` to P) holds no pragma with the same code.
+
+**After.** One edit unit (E3): a created pragma `##` + the pragma of the
+ID, in upper case, directly in front of P, and a comment edit of C: C is
+removed when R is empty or `.`, and otherwise changed to `" ` + R.
+
+**Why the conditions.** Topic `ABENPSEUDO_COMMENT_SLIN`: "When pragmas
+were introduced, corresponding pragmas (`##...`) were introduced for all
+`"#EC...` pseudo comments. These pragmas should be used instead of the
+pseudo comments", and "The program `ABAP_SLIN_PRAGMAS` shows which pragmas
+are to be used instead of the obsolete pseudo comments"; its example
+replaces `"#EC NEEDED` behind `DATA: a TYPE string,` with `##needed`
+before the comma. Topic `ABENPRAGMA`: "A pragma applies to the current
+statement, that is to the statement that ends at the next `.` or `,`", and
+the allowed positions are "At the end of a line, only followed by `.`,
+`,`, or `:`". A pseudo comment behind P concerns the statement or element
+that P ends; the pragma directly in front of P applies to exactly that
+part (condition 1), and stays in an allowed position whatever `format`
+does with the lines, since `format` keeps a pragma glued to the period or
+comma behind it (ABAP-SPACE-001). A pseudo comment after a colon would
+need its pragma in front of the colon, which applies "to the entire
+chained statement" (as ABAP Cleaner notes, lines 193 to 199): left. Topic
+`ABENPSEUDO_COMMENT_CI`: Code Inspector pseudo comments "have not yet been
+replaced by pragmas" (condition 3). Condition 3 also keeps only pairs that
+are one to one: a pragma that two pseudo comments map to might hide
+messages that one of them did not. Topic `ABENPRAGMA` also says that
+"Unknown, formally incorrect, or incorrectly parameterized pragmas produce
+a syntax warning", so a pragma from a wrong pair would show itself.
+
+The text R after the ID is ignored by the extended program check (ABAP
+Cleaner, line 157) and stays as a comment. `"#EC` with a lower-case ID is
+not taken: ABAP Cleaner states that such a pseudo comment has no effect
+(line 153), and a pragma would give it one.
+
+**Excluded, and why:**
+
+* Pseudo comments as comment lines, or behind a token other than a period
+  or comma, or behind a colon: condition 1.
+* `"#EC CI_…`, `"#EC *`, IDs without a one-to-one pragma, lower-case IDs:
+  conditions 2 and 3.
+* `"#AU` pseudo comments of test classes: condition 2 (they have real
+  additions, `RISK LEVEL` and `DURATION`, not pragmas).
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: DATA: a TYPE string, "#EC NEEDED
+              b TYPE string.
+after:  DATA: a TYPE string ##NEEDED,
+              b TYPE string.
+
+before: lv_x = 'abc'. "#EC NOTEXT some text
+after:  lv_x = 'abc' ##NO_TEXT. " some text
+```
+
+Not rewritten:
+
+```abap
+DATA: "#EC NEEDED                         (behind a colon: condition 1)
+  c TYPE string.
+CALL METHOD lo_x->m "#EC CI_SUBRC         (Code Inspector: condition 3)
+  EXPORTING a = 1.
+lv_q = 'a'. "#EC CURS_PERF                (not one to one: condition 3)
+```
+
+**Interaction.** ABAP-FIX-033 runs before it and leaves pseudo comments.
+The pragma is a token; later rules treat it as any pragma.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `mid-statement`: ABAP Cleaner also replaces a pseudo comment behind
+  another token, at the end of a line inside a statement, by a pragma at
+  that place. On the corpus 5.
+* `comment-line`: ABAP Cleaner moves a pseudo comment on a line of its own
+  in an empty block to a pragma of the statement before it
+  (`PragmaPositionRule.pragmaBelongsToPrevCommand`). Expected: 0.
+* `not-one-to-one`: `CURS_LOST` and `CURS_PERF`, which ABAP Cleaner
+  replaces. Expected: 0.
+* Same in both: 679 of the 684 pseudo comments ABAP Cleaner replaces (in
+  61 files), most of them `NOTEXT` and `SUBRC_OK`. Both keep the 353
+  Code Inspector pseudo comments.
+
+### ABAP-FIX-035: No `lang` in synchronized ABAP Doc short texts (not planned)
+
+ABAP Cleaner rule: `ABAP_DOC_LANG` ("Remove lang="en" from ABAP Doc",
+class `AbapDocLangRule`). Option (`AbapDocLangRule.java`, line 71):
+`RemoveNonEnglishLang` (off). It removes `lang="en"` from `<p
+class="shorttext synchronized" lang="en">` (line 90), "since anyway, only
+the original language of the ABAP object is allowed, as defined in TADIR"
+(its description). On the corpus it changes 16 lines in 10 files.
+
+Not planned. Topic `ABENDOCCOMMENT`: the attribute `lang` "must be used to
+specify the original language of the repository object as a two-character
+ISO code, otherwise, a syntax check warning occurs. This attribute makes
+it clear in which language the short text should be specified in the
+source code. It is also intended for future enhancements regarding the
+translatability of short texts." ABAP Doc is read by tools (section
+"Comment rules and the admission bar"). When `lang="en"` is right, it is
+documented information that the removal loses; when it is wrong, the
+removal makes a syntax check warning disappear. Which of the two holds
+depends on the original language of the object, which the file does not
+show.
+
+### ABAP-FIX-036: Parameters of ABAP Doc in the order of the signature (not planned)
+
+ABAP Cleaner rule: `ABAP_DOC_PARAMETERS` ("Add missing parameters to ABAP
+Doc", class `AbapDocParametersRule`). Options
+(`AbapDocParametersRule.java`, lines 101 to 107): `AddParameters` and
+`AddExceptions` ("Only to non-synchronized ABAP Doc"),
+`OnlyAddToExistingDetails` (off), `Update order` (on), `DeleteParameters`
+and `DeleteExceptions` ("Only if description is empty"). It reads the
+method's signature from the `METHODS` statement the ABAP Doc stands in
+front of (lines 135 to 156) and adds empty `"! @parameter name |` and `"!
+@raising name |` lines, reorders sections and deletes sections of
+parameters that do not exist (lines 158 to 239). On the corpus it adds 157
+lines in 19 files and reorders and deletes none.
+
+Not planned. What is checkable: the signature stands in the same
+statement, so the names of a `METHODS` statement that is not a chain are
+tokens (after `IMPORTING`, `EXPORTING`, `CHANGING`, `RETURNING VALUE( )`,
+`RAISING`, `EXCEPTIONS`), and whether ABAP Doc is synchronized is in its
+text. What is not: topic `ABENDOCCOMMENT` requires each `@parameter` to be
+"followed by the corresponding documentation, separated by `|`"; an empty
+one adds no documentation, and whether ADT and the syntax check accept it
+without a message is not documented. Deleting a section of a parameter
+that does not exist removes a syntax check warning, a change for a tool.
+Reordering alone is documented as equivalent ("The arrangement of the
+parameter interface documentation of procedures does not depend on the
+order of the corresponding declarations"), but nothing on the corpus would
+change. A later version can specify the reordering, with comment changes
+of E3 (the lines of the block get each other's texts).
+
+### ABAP-FIX-037: Pragmas in front of the period (not planned)
+
+ABAP Cleaner rule: `PRAGMA_POSITION` ("Move pragmas to correct position",
+class `PragmaPositionRule`). Option (`PragmaPositionRule.java`, line 93):
+`MovePragmaFromLineStartToEnd` (off). By default it moves only pragmas
+that stand where topic `ABENPRAGMA` does not allow them: after a period,
+comma or colon, in the middle of a line, or on a line of their own in
+some blocks (lines 148 to 190). On the corpus it changes nothing: of the
+1,056 pragmas, 996 stand directly in front of a period, comma or colon, 2
+at the start of a line and 58 at the end of a line inside a statement, all
+allowed positions.
+
+Not planned. Topic `ABENPRAGMA`: "Incorrectly positioned pragmas for
+warnings in the syntax check have no effect." Moving a pragma from a
+wrong position to a right one gives it an effect it did not have, which is
+a change for the check tools, and the moves ABAP Cleaner makes by default
+are all of that kind. The moves between allowed positions (its option,
+off by default) keep the effect ("A pragma applies to the current
+statement, that is to the statement that ends at the next `.` or `,`")
+when they cross no period, comma or colon, but they are a choice of
+layout, and the allowed positions are defined by lines, which `format`
+owns: `format` keeps a pragma at the end of a line where it is (checked
+with `VALUE #( ##NO_TEXT` followed by a line break) and a pragma in front
+of a period glued to it. E3 specifies the moved pragma, so that a later
+rule could make such a move without a new engine stage.
+
 ## Verification
 
 The three layers of ADR 0001 ("How a rewrite is proven"), on 2026-11-30.
@@ -6366,3 +6899,84 @@ Not verified:
   a `CLEANUP` block.
 * ABAP-FIX-028 and 029 assume that no macro defined in another file and no
   include opens or closes a loop around the statement.
+
+### ABAP-FIX-032 to ABAP-FIX-037: ABAP Cleaner side
+
+ABAP-FIX-032, 033 and 034 are specified, not yet implemented; they need
+engine stage E3 (section "Edits"). ABAP-FIX-035 to 037 are not planned.
+What was run on 2026-12-01, for the specification:
+
+* ABAP Cleaner 1.29.2, each of the six rules alone with its default
+  options and no release restriction, on the 1,964 `.abap` files of the
+  corpus. Its changes were counted per line (a comment rule changes
+  lines, not statements).
+* The patterns of ABAP-FIX-032 to 034, reimplemented for this experiment
+  (outside the repository, with an approximation of origami's lexer,
+  comments, statements and blocks), over the 1,920 files of
+  `corpus/manifest.toml`, compared line by line with ABAP Cleaner's
+  output. For ABAP-FIX-032 every `*` line was compared, for ABAP-FIX-033
+  every end-of-line comment behind a closer, for ABAP-FIX-034 every
+  pseudo comment. ABAP-FIX-033 was also run with 15, 25, 30 and 40
+  statements, ABAP-FIX-032 also with ABAP Cleaner's majority instead of
+  "no code-like line" (6,823 lines the same, 826 only ABAP Cleaner, 158
+  only origami). The counts are simulation numbers; `fix-compare` will
+  count again.
+* The cases the sections attribute to ABAP Cleaner, as snippets through
+  ABAP Cleaner (each rule alone): pseudo comments behind a comma, a
+  period, a colon, a `CATCH`, on a line of their own in a `DO` loop, with
+  text behind them, with `"#ec` and with a lower-case ID, `CI_SUBRC`,
+  `CURS_PERF`; end-of comments that repeat the condition, the loop table,
+  a part of an identifier (`" at items`), `"#EC NEEDED` behind `ENDIF`,
+  `" x...`; a `*` line of text, one inside a statement, `**** heading
+  ****`. The examples went through abaplint 2.120.112, which reads the
+  statements before and after as the same types (`Data`, `Move`, `If`,
+  `EndIf`) and the pragmas as part of them.
+* origami 0.5.0 (`format`) on `VALUE #( ##NO_TEXT` followed by a line
+  break, which it keeps (section ABAP-FIX-037).
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/syntax/CommentTypeRule.java`, `EndOfCommentRule.java`,
+  `EndOfCommentAction.java`, `PseudoCommentRule.java`,
+  `PragmaPositionRule.java`, `rules/declarations/AbapDocLangRule.java`,
+  `AbapDocParametersRule.java`, `rulehelpers/CommentIdentifier.java`) and
+  the resource `pseudo_comments.txt` of the 1.29.2 plug-in, for the
+  options, their defaults, the heuristics and the pairs.
+* The statements the sections rest on, in the ABAP keyword documentation
+  of the latest release: `ABENCOMMENT`, `ABENPSEUDO_COMMENT`,
+  `ABENPSEUDO_COMMENT_SLIN`, `ABENPSEUDO_COMMENT_CI`,
+  `ABENPSEUDO_COMMENT_TEST_CLASS`, `ABENPRAGMA`, `ABENNEWS-71-PRAGMAS`,
+  `ABENDOCCOMMENT`, `ABENABAP_DOC_COMMENT_GLOSRY`.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Lines it changes (1,920) | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| ABAP-FIX-032 | `COMMENT_TYPE` | 605 / 596 | 7,713 | 5,487 | `code-like` 2,188, `generated` 20, `in-statement` 18, `text-heuristic` 98 (only origami) |
+| ABAP-FIX-033 | `END_OF_COMMENT` | 54 / 54 | 318 | 316 | `far` 2 |
+| ABAP-FIX-034 | `PSEUDO_COMMENT` | 62 / 61 | 684 | 679 | `mid-statement` 5 |
+| ABAP-FIX-035 | `ABAP_DOC_LANG` | 10 / 10 | 16 | not planned | |
+| ABAP-FIX-036 | `ABAP_DOC_PARAMETERS` | 19 / 19 | 157 added | not planned | |
+| ABAP-FIX-037 | `PRAGMA_POSITION` | 0 / 0 | 0 | not planned | |
+
+The keys not listed are expected at 0. Every difference is a line only
+ABAP Cleaner changes, except the 98 lines of `text-heuristic`.
+
+What `cargo xtask fix-oracle` can verify for these rules: ABAP-FIX-032 and
+033 change no token, so the tokens of input and output are identical and
+abaplint reads the same statement types, one to one; ABAP-FIX-034 adds one
+`PRAGMA` per pseudo comment, so the tokens are identical apart from the
+pragmas, abaplint's statement types stay the same, and the oracle checks
+that each new pragma stands directly in front of the period or comma that
+the removed pseudo comment followed, and that the number of `"#EC`
+comments fell by the number of new pragmas. The comparison with ABAP
+Cleaner (`fix-compare`) needs a comparison by comment lines for these
+rules, since the statements are unchanged.
+
+Not verified:
+
+* ABAP-FIX-034: the pairs of `pseudo_comments.txt` against the program
+  `ABAP_SLIN_PRAGMAS` that the documentation names; the keyword
+  documentation itself shows only `"#EC NEEDED` and `##needed`. Also
+  ABAP Cleaner's statements that a pseudo comment works only with exactly
+  one blank after `"#EC` and an upper-case ID, and that text behind the
+  ID is ignored.
+* ABAP-FIX-032: whether the ABAP Workbench or ADT regenerates or reads
+  other `*` lines than the generated ones the section names; the test for
+  code-like lines is a heuristic, one-sided towards leaving lines.
