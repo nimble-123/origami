@@ -79,6 +79,46 @@ pub fn elements(terms: &Terms, stmt: &Range<usize>, lead: usize) -> Vec<Range<us
     out
 }
 
+/// The elements of a chain whose colon directly follows the first token of
+/// `stmt` (docs/REWRITES.md, "Chains" of ABAP-FIX-004 and 005, and
+/// ABAP-FIX-025): the token ranges after the colon, separated by the
+/// `COMMA`s. `None` unless the statement has no other colon, every comma of
+/// it stands at depth 0, there are two or more elements and none is empty.
+pub fn chain_elements(terms: &Terms, stmt: &Range<usize>) -> Option<Vec<Range<usize>>> {
+    let colon = stmt.start + 1;
+    let period = stmt.end - 1;
+    if colon >= period || terms.kind(colon) != COLON {
+        return None;
+    }
+    let body = colon + 1..period;
+    if body.clone().any(|i| terms.kind(i) == COLON) {
+        return None;
+    }
+    let all = body.clone().filter(|&i| terms.kind(i) == COMMA).count();
+    let mut elements = Vec::new();
+    let mut start = body.start;
+    for j in terms.at_depth_0(body) {
+        if terms.kind(j) == COMMA {
+            elements.push(start..j);
+            start = j + 1;
+        }
+    }
+    if elements.len() != all {
+        return None;
+    }
+    elements.push(start..period);
+    (elements.len() >= 2 && elements.iter().all(|e| !e.is_empty())).then_some(elements)
+}
+
+/// Whether no comment is attached to a token of `stmt` except comments that
+/// lead its first token and comments that trail a comma or the period.
+pub fn only_chain_comments(terms: &Terms, stmt: &Range<usize>) -> bool {
+    stmt.clone().all(|i| {
+        (i == stmt.start || !terms.has_leading_comment(i))
+            && (matches!(terms.kind(i), COMMA | PERIOD) || !terms.has_trailing_comment(i))
+    })
+}
+
 /// The variable name of a word ("Terms"): its text up to the first `-`.
 pub fn variable_name(text: &str) -> &str {
     text.split('-').next().unwrap_or(text)

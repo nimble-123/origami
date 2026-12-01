@@ -106,7 +106,7 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-001 | comparison operators as symbols: `EQ` becomes `=`, `NE` becomes `<>`, `GE` becomes `>=` |
 | ABAP-FIX-002 | `NOT a IS INITIAL` becomes `a IS NOT INITIAL` |
 | ABAP-FIX-003 | `DATA: a TYPE i.` becomes `DATA a TYPE i.` (a chain of one element) |
-| ABAP-FIX-004 | `MOVE a TO b.` becomes `b = a.` |
+| ABAP-FIX-004 | `MOVE a TO b.` becomes `b = a.` (also a chain: `MOVE: a TO b, c TO d.` becomes `b = a.` and `d = c.`) |
 | ABAP-FIX-005 | `ADD 1 TO x.` becomes `x += 1.` with `abap_release` 7.54 or later, `x = x + 1.` below it (also `SUBTRACT`, `MULTIPLY`, `DIVIDE`) |
 | ABAP-FIX-006 | `a = a + b.` becomes `a += b.` with `abap_release` 7.54 or later (also `-`, `*`, `/`, where the result is the same) |
 | ABAP-FIX-007 | `IF ( a = b ).` becomes `IF a = b.` (brackets around the whole condition) |
@@ -122,6 +122,11 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-017 | `cl_abap_unit_assert=>assert_equals( act = a exp = b ).` becomes `… ( exp = b act = a ).` (the expectation first, where the order of evaluation cannot matter) |
 | ABAP-FIX-020 | `lv_x = 'Name: ' && lv_name.` becomes `lv_x = \|Name: { lv_name }\|.` (a string template instead of a concatenation) |
 | ABAP-FIX-021 | `VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) )` becomes `VALUE #( a = 1 ( b = 2 ) ( b = 3 ) )` (what every row has, in front of the rows) |
+| ABAP-FIX-022 | `lv_x = 1..` becomes `lv_x = 1.` (empty statements removed) |
+| ABAP-FIX-023 | an empty `PROTECTED SECTION.` or `PRIVATE SECTION.` in a class that has other statements is removed |
+| ABAP-FIX-024 | `DATA a TYPE i.` followed by `CLEAR a.` at the start of a procedure loses the `CLEAR` |
+| ABAP-FIX-025 | `DATA: a TYPE i, b TYPE i.` becomes `DATA a TYPE i.` and `DATA b TYPE i.` |
+| ABAP-FIX-026 | `a = b = c.` becomes `b = c.` and `a = b.` |
 
 ```toml
 # origami.toml
