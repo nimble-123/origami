@@ -5,9 +5,10 @@
 
 mod common;
 
-use common::{Plan, accepted, edit, find, ix, kept, new, rejected, run, run_at};
-use origami_abap::kinds::{COMMA, LPAREN, PERIOD, PRAGMA, RPAREN, WORD};
+use common::{Plan, accepted, edit, find, ix, kept, new, rejected, rejected_for, run, run_at};
+use origami_abap::kinds::{COMMA, LBRACKET, LPAREN, PERIOD, PRAGMA, RBRACKET, RPAREN, WORD};
 use origami_fix::{Edit, Item, Step};
+use std::ops::Range;
 
 fn text(step: &Step, i: usize) -> String {
     step.token_text(ix(i)).to_ascii_uppercase()
@@ -218,6 +219,200 @@ fn fix_004_rejects_wrong_reports_and_results() {
         }),
         R4,
     );
+}
+
+/// A chain element with the comma after it (`None` for the last).
+type Element = (Range<usize>, Option<usize>);
+
+/// The elements of the chain `K: e1, e2, …` of the first statement, after
+/// its colon: the token ranges between the commas outside brackets, each
+/// with the comma after it.
+fn chain_elements(step: &Step) -> (usize, Vec<Element>) {
+    let r = step.statements[0].clone();
+    let k = r.start;
+    let period = r.end - 1;
+    let mut from = k + 2;
+    let mut depth = 0;
+    let mut out = Vec::new();
+    for c in k + 2..period {
+        match step.tokens()[c].kind {
+            LPAREN | LBRACKET => depth += 1,
+            RPAREN | RBRACKET => depth -= 1,
+            COMMA if depth == 0 => {
+                out.push((from..c, Some(c)));
+                from = c + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push((from..period, None));
+    (k, out)
+}
+
+/// `MOVE: S1 TO D1, S2 TO D2, …` (the first statement) as `D1 = S1. D2 =
+/// S2. …` (section "Chains"), each T the first `TO` or `?TO` of its
+/// element.
+fn move_chain(step: &Step) -> Vec<Edit> {
+    let (m, elements) = chain_elements(step);
+    let mut with = Vec::new();
+    let mut end = m;
+    for (n, (e, comma)) in elements.into_iter().enumerate() {
+        let to = e
+            .clone()
+            .find(|&k| matches!(text(step, k).as_str(), "TO" | "?TO"))
+            .expect("TO");
+        with.extend((to + 1..e.end).map(|k| {
+            kept(
+                k,
+                if k == to + 1 {
+                    n == 0 && glued(step, m)
+                } else {
+                    glued(step, k)
+                },
+            )
+        }));
+        with.push(new(if text(step, to) == "?TO" { "?=" } else { "=" }, false));
+        with.extend((e.start..to).map(|k| kept(k, k != e.start && glued(step, k))));
+        if let Some(c) = comma {
+            with.push(Item::converted(step, c));
+        }
+        end = e.end;
+    }
+    vec![edit(R4, m, m..end, with)]
+}
+
+#[test]
+fn fix_004_chains_pass() {
+    let cases = [
+        ("MOVE: a TO b, c TO d.\n", "b = a. d = c.\n"),
+        (
+            "MOVE: view_action TO maint_mode, \" mode\n      corr_number TO corr_nbr.\n",
+            "maint_mode = view_action. \" mode\n      corr_nbr = corr_number.\n",
+        ),
+        // Three elements, `?TO`, calls, offsets, components; a comment line
+        // in front of `MOVE` and one behind the period; lower case; no
+        // blanks around the colon and the commas.
+        (
+            "MOVE: a ?TO b, get( x ) TO c-d, 'x' TO e+1(2).\n",
+            "b ?= a. c-d = get( x ). e+1(2) = 'x'.\n",
+        ),
+        (
+            "\" copy\nMOVE: a TO b, c TO d. \" end\n",
+            "\" copy\nb = a. d = c. \" end\n",
+        ),
+        ("move: a to b, c to d.\n", "b = a. d = c.\n"),
+        ("MOVE:a TO b,c TO d.\n", "b = a. d = c.\n"),
+    ];
+    for (src, expected) in cases {
+        accepted(&run(R4, src, move_chain), expected);
+    }
+}
+
+#[test]
+fn fix_004_rejects_chains_the_specification_does_not_rewrite() {
+    for src in [
+        // A chain of one is ABAP-FIX-003's; the colon after `EXACT`;
+        // another colon.
+        "MOVE: a TO b.\n",
+        "MOVE EXACT: a TO b, c TO d.\n",
+        "MOVE: a TO b, c TO d: e.\n",
+        // An element that fails conditions 3 to 5.
+        "MOVE: EXACT a TO b, c TO d.\n",
+        "MOVE: a TO b, c TO lt_tab[ 1 ]-x.\n",
+        "MOVE: a TO b, c TO d PERCENTAGE 5.\n",
+        "MOVE: to TO b, c TO d.\n",
+        "MOVE: a TO b, TO d.\n",
+        "MOVE: a TO DATA(b), c TO d.\n",
+        // A pragma; a comment line in front of an element; a comment inside
+        // an element.
+        "MOVE: a TO b ##NEEDED, c TO d.\n",
+        "MOVE: a TO b,\n  \" c\n  c TO d.\n",
+        "MOVE: a TO b, c \" c\n  TO d .\n",
+        // A comma inside a bracket.
+        "MOVE: m( a = 1, b = 2 ) TO b, c TO d.\n",
+    ] {
+        rejected_for(&run(R4, src, move_chain), R4, "Chains");
+    }
+    // The colon after `TO`: `MOVE a TO: b, c.` as `b = a. c = a.`.
+    rejected(
+        &run(R4, "MOVE a TO: b, c.\n", |s| {
+            let (m, to) = (find(s, "MOVE", 0), find(s, "TO", 0));
+            let with = vec![
+                kept(to + 2, false),
+                new("=", false),
+                kept(m + 1, false),
+                Item::converted(s, to + 3),
+                kept(to + 4, false),
+                new("=", false),
+                new("a", false),
+            ];
+            vec![edit(R4, m, m..to + 5, with)]
+        }),
+        R4,
+    );
+}
+
+#[test]
+fn fix_004_rejects_wrong_chain_reports() {
+    let src = "MOVE: a TO b, c TO d, e TO f.\n";
+    let at = |s: &Step, t: &str, nth: usize| find(s, t, nth);
+    let cases: [Plan; 6] = [
+        // Partial: the last element left as written behind its comma.
+        Box::new(move |s| {
+            let mut e = move_chain(s).remove(0);
+            let c = at(s, ",", 1);
+            let p = e.with.iter().position(|x| x.kept() == Some(c)).unwrap();
+            e.with.truncate(p);
+            e.range.end = c;
+            vec![e]
+        }),
+        // A comma kept as a comma.
+        Box::new(move |s| {
+            let mut e = move_chain(s).remove(0);
+            let c = at(s, ",", 0);
+            let p = e.with.iter().position(|x| x.kept() == Some(c)).unwrap();
+            e.with[p] = Item::keep(s, c);
+            vec![e]
+        }),
+        // A new period in the place of a comma.
+        Box::new(move |s| {
+            let mut e = move_chain(s).remove(0);
+            let c = at(s, ",", 0);
+            let p = e.with.iter().position(|x| x.kept() == Some(c)).unwrap();
+            e.with[p] = new(".", true);
+            vec![e]
+        }),
+        // The first item of a later element glued.
+        Box::new(move |s| {
+            let mut e = move_chain(s).remove(0);
+            let d = at(s, "d", 0);
+            let p = e.with.iter().position(|x| x.kept() == Some(d)).unwrap();
+            e.with[p] = kept(d, true);
+            vec![e]
+        }),
+        // One edit per element: the commas stay (`b = a, d = c, f = e.`).
+        Box::new(move |s| {
+            let (m, c1, c2) = (at(s, "MOVE", 0), at(s, ",", 0), at(s, ",", 1));
+            let element = |from: usize, to: usize, end: usize, anchor: usize| {
+                let with = vec![kept(to + 1, false), new("=", false), kept(from, false)];
+                edit(R4, anchor, anchor..end, with)
+            };
+            vec![
+                element(m + 2, m + 3, c1, m),
+                element(c1 + 1, c1 + 2, c2, c1 + 1),
+                element(c2 + 1, c2 + 2, c2 + 4, c2 + 1),
+            ]
+        }),
+        // Anchored at the colon.
+        Box::new(move |s| {
+            let mut e = move_chain(s).remove(0);
+            e.anchor = ix(1);
+            vec![e]
+        }),
+    ];
+    for plan in cases {
+        rejected(&run(R4, src, plan), R4);
+    }
 }
 
 // ---- ABAP-FIX-005 -------------------------------------------------------------
@@ -515,6 +710,196 @@ fn fix_005_rejects_wrong_reports_and_results() {
     ];
     for (release, plan) in cases {
         rejected(&run_at(R5, src, release, plan), R5);
+    }
+}
+
+/// `K: A1 J B1, A2 J B2, …` (the first statement) as each element's
+/// "After" in the form `long` or not, each comma kept as a period (section
+/// "Chains"); J the first `TO`, `FROM` or `BY` of each element.
+fn calc_chain(long: bool) -> impl Fn(&Step) -> Vec<Edit> {
+    move |step| {
+        let (k, elements) = chain_elements(step);
+        let word = text(step, k);
+        let (assign, op) = match word.as_str() {
+            "ADD" => ("+=", "+"),
+            "SUBTRACT" => ("-=", "-"),
+            "MULTIPLY" => ("*=", "*"),
+            _ => ("/=", "/"),
+        };
+        let mut with = Vec::new();
+        let mut end = k;
+        for (n, (e, comma)) in elements.into_iter().enumerate() {
+            let j = e
+                .clone()
+                .find(|&i| matches!(text(step, i).as_str(), "TO" | "FROM" | "BY"))
+                .expect("J");
+            let (a, b) = (e.start..j, j + 1..e.end);
+            let (d, s) = if matches!(word.as_str(), "ADD" | "SUBTRACT") {
+                (b, a)
+            } else {
+                (a, b)
+            };
+            with.extend(d.clone().map(|i| {
+                kept(
+                    i,
+                    if i == d.start {
+                        n == 0 && glued(step, k)
+                    } else {
+                        glued(step, i)
+                    },
+                )
+            }));
+            if long {
+                with.push(new("=", false));
+                with.extend(
+                    d.clone()
+                        .map(|i| new(step.token_text(ix(i)), i != d.start && glued(step, i))),
+                );
+                with.push(new(op, false));
+            } else {
+                with.push(new(assign, false));
+            }
+            with.extend(s.clone().map(|i| kept(i, i != s.start && glued(step, i))));
+            if let Some(c) = comma {
+                with.push(Item::converted(step, c));
+            }
+            end = e.end;
+        }
+        vec![edit(R5, k, k..end, with)]
+    }
+}
+
+#[test]
+fn fix_005_chains_pass() {
+    let cases = [
+        (
+            "ADD: retcode TO rc, 1 TO count.\n",
+            "rc += retcode. count += 1.\n",
+            "rc = rc + retcode. count = count + 1.\n",
+        ),
+        (
+            "SUBTRACT: a FROM b, 1 FROM c-d.\n",
+            "b -= a. c-d -= 1.\n",
+            "b = b - a. c-d = c-d - 1.\n",
+        ),
+        (
+            "MULTIPLY: a BY 2, lv_x+1(2) BY b, c BY d.\n",
+            "a *= 2. lv_x+1(2) *= b. c *= d.\n",
+            "a = a * 2. lv_x+1(2) = lv_x+1(2) * b. c = c * d.\n",
+        ),
+        (
+            "DIVIDE: a BY zcl=>c, lo->b BY 2. \" end\n",
+            "a /= zcl=>c. lo->b /= 2. \" end\n",
+            "a = a / zcl=>c. lo->b = lo->b / 2. \" end\n",
+        ),
+        (
+            "\" more\nADD: 1 TO a, \" one\n  2 TO b.\n",
+            "\" more\na += 1. \" one\n  b += 2.\n",
+            "\" more\na = a + 1. \" one\n  b = b + 2.\n",
+        ),
+    ];
+    for (src, short, long) in cases {
+        for release in ["7.54", "7.58"] {
+            accepted(&run_at(R5, src, Some(release), calc_chain(false)), short);
+        }
+        for release in [None, Some("7.53")] {
+            accepted(&run_at(R5, src, release, calc_chain(true)), long);
+        }
+        // The form of the other release.
+        rejected(&run_at(R5, src, Some("7.54"), calc_chain(true)), R5);
+        rejected(&run_at(R5, src, None, calc_chain(false)), R5);
+    }
+}
+
+#[test]
+fn fix_005_rejects_chains_the_specification_does_not_rewrite() {
+    for src in [
+        // A chain of one; another colon.
+        "ADD: 1 TO a.\n",
+        "ADD: 1 TO a, 2 TO b: c.\n",
+        // An element that fails conditions 3 and 4.
+        "ADD: a + b TO c, 1 TO d.\n",
+        "ADD: 1 TO a, get( ) TO d.\n",
+        "ADD: 1 TO a, 2 TO lt_tab[ 1 ]-x.\n",
+        "ADD: 1 TO a, 2 TO 3.\n",
+        "SUBTRACT: 1 TO a, 2 FROM b.\n",
+        "ADD: 1 TO a, 2 TO b PERCENTAGE 5.\n",
+        "ADD: 1 TO a, TO b.\n",
+        // A pragma; comments inside.
+        "ADD: 1 TO a ##NEEDED, 2 TO b.\n",
+        "ADD: 1 TO a,\n  \" c\n  2 TO b.\n",
+        "ADD: 1 \" c\n  TO a , 2 TO b.\n",
+        // A comma inside a bracket.
+        "ADD: x(a, b) TO c, 1 TO d.\n",
+    ] {
+        rejected_for(
+            &run_at(R5, src, Some("7.58"), calc_chain(false)),
+            R5,
+            "Chains",
+        );
+    }
+    // The colon after `TO`: `ADD 10 TO: a, b.` as `a += 10. b += 10.`.
+    rejected(
+        &run_at(R5, "ADD 10 TO: a, b.\n", Some("7.58"), |s| {
+            let (k, to) = (find(s, "ADD", 0), find(s, "TO", 0));
+            let with = vec![
+                kept(to + 2, false),
+                new("+=", false),
+                kept(k + 1, false),
+                Item::converted(s, to + 3),
+                kept(to + 4, false),
+                new("+=", false),
+                new("10", false),
+            ];
+            vec![edit(R5, k, k..to + 5, with)]
+        }),
+        R5,
+    );
+}
+
+#[test]
+fn fix_005_rejects_wrong_chain_reports() {
+    let src = "ADD: 1 TO a, 2 TO b, 3 TO c.\n";
+    let cases: [Plan; 4] = [
+        // Partial: the last element left behind its comma.
+        Box::new(|s| {
+            let mut e = calc_chain(false)(s).remove(0);
+            let c = find(s, ",", 1);
+            let p = e.with.iter().position(|x| x.kept() == Some(c)).unwrap();
+            e.with.truncate(p);
+            e.range.end = c;
+            vec![e]
+        }),
+        // A comma kept as a comma.
+        Box::new(|s| {
+            let mut e = calc_chain(false)(s).remove(0);
+            let c = find(s, ",", 0);
+            let p = e.with.iter().position(|x| x.kept() == Some(c)).unwrap();
+            e.with[p] = Item::keep(s, c);
+            vec![e]
+        }),
+        // The operator of another keyword in one element.
+        Box::new(|s| {
+            let mut e = calc_chain(false)(s).remove(0);
+            let p = e
+                .with
+                .iter()
+                .rposition(|x| matches!(x, Item::New { .. }))
+                .unwrap();
+            e.with[p] = new("-=", false);
+            vec![e]
+        }),
+        // The first item of a later element glued.
+        Box::new(|s| {
+            let mut e = calc_chain(false)(s).remove(0);
+            let b = find(s, "b", 0);
+            let p = e.with.iter().position(|x| x.kept() == Some(b)).unwrap();
+            e.with[p] = kept(b, true);
+            vec![e]
+        }),
+    ];
+    for plan in cases {
+        rejected(&run_at(R5, src, Some("7.58"), plan), R5);
     }
 }
 
