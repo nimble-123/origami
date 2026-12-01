@@ -345,13 +345,13 @@ const RECLOSING: &[&str] = &["ABAP-FIX-030", "ABAP-FIX-031"];
 /// The rules that change only comments (E3): in their run, the output has
 /// the tokens of the input, comments left out (and so the statement types,
 /// compared one by one).
-const COMMENTS_ONLY: &[&str] = &[];
+const COMMENTS_ONLY: &[&str] = &["ABAP-FIX-032", "ABAP-FIX-033"];
 
 /// The rules that create pragmas for pseudo comments (E3): in their run, the
 /// output has the tokens of the input and new pragmas, each directly in
 /// front of the `.` or `,` that a `"#EC` comment followed, and as many
 /// `"#EC` comments fewer.
-const CREATED_PRAGMAS: &[&str] = &[];
+const CREATED_PRAGMAS: &[&str] = &["ABAP-FIX-034"];
 
 fn of_run(run: &str, rule: &str) -> bool {
     run == rule || run == "all"

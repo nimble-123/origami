@@ -132,6 +132,9 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-029 | `EXIT.` outside loops in a procedure becomes `RETURN.` |
 | ABAP-FIX-030 | a long `IF` block at the end of a loop becomes `IF a <> 1. CONTINUE. ENDIF.` in front of its statements |
 | ABAP-FIX-031 | a long `IF` block at the end of a procedure becomes `IF a <> 1. RETURN. ENDIF.` in front of its statements |
+| ABAP-FIX-032 | `* compute the total` becomes `" compute the total` (runs of comment lines of text only, never code or generated lines) |
+| ABAP-FIX-033 | `ENDIF. " IF a IS ASSIGNED.` becomes `ENDIF.` (an end-of comment that only repeats its opener) |
+| ABAP-FIX-034 | `x = 'abc'. "#EC NOTEXT` becomes `x = 'abc' ##NO_TEXT.` with `abap_release` 7.02 or later |
 
 ```toml
 # origami.toml
