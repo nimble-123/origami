@@ -233,7 +233,9 @@ setting makes it do so. The rules are specified in
 Run on its own output, `origami fix` changes nothing. A file of the CDS
 family is rewritten by the CDS rules in the list that are specified for its
 kind (`CDS-FIX-001`: DDLS and DDLX); DCL, SRVD and BDEF files are only
-formatted, and so is every CDS file for which no CDS rule is listed.
+formatted, and so is every CDS file for which no CDS rule is listed. A DDLX file is
+recognized by `.asddlxs`, the extension abapGit repositories use, not
+`.asddlx`.
 
 ### Configuration
 
