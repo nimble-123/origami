@@ -394,19 +394,21 @@ fn comments_in_front_of_and_behind_the_run_stay() {
 }
 
 #[test]
-fn a_comment_splits_a_scope_into_runs_rewritten_apart() {
-    // Each run on its own: the engine refuses two edits whose ranges have
-    // only a comment between them (F.2, "touch").
-    let src = format!("@A.b.c: 1\n@A.b.d: 2\n// split\n@X.y.z: 3\n@X.y.w: 4\n{VIEW}");
+fn example_a_comment_between_two_runs() {
+    // The specification reports both edits in one step; the engine on main
+    // still refuses two ranges that touch (F.2), so the check judges each
+    // edit in a step of its own here.
+    let c = "// a comment between two runs: two edits, which meet at the comment";
+    let src = format!("@A.b.c: 1\n@A.b.d: 2\n{c}\n@E.f.g: 'x'\n@E.f.h: 'y'\n{VIEW}");
     let r = ddls(&src, "@A.b.c: 1\n@A.b.d: 2", "@A.b: { c: 1, d: 2 }");
     accepted(
         &r,
-        &format!("@A.b: {{ c: 1, d: 2 }}\n// split\n@X.y.z: 3\n@X.y.w: 4\n{VIEW}"),
+        &format!("@A.b: {{ c: 1, d: 2 }}\n{c}\n@E.f.g: 'x'\n@E.f.h: 'y'\n{VIEW}"),
     );
-    let r = ddls(&src, "@X.y.z: 3\n@X.y.w: 4", "@X.y: { z: 3, w: 4 }");
+    let r = ddls(&src, "@E.f.g: 'x'\n@E.f.h: 'y'", "@E.f: { g: 'x', h: 'y' }");
     accepted(
         &r,
-        &format!("@A.b.c: 1\n@A.b.d: 2\n// split\n@X.y: {{ z: 3, w: 4 }}\n{VIEW}"),
+        &format!("@A.b.c: 1\n@A.b.d: 2\n{c}\n@E.f: {{ g: 'x', h: 'y' }}\n{VIEW}"),
     );
 }
 
@@ -792,4 +794,121 @@ fn the_documentation_example_of_both_writings() {
         ),
         "Pattern 3",
     );
+}
+
+#[test]
+fn not_rewritten_the_examples_of_the_readings() {
+    // `[ ]` is unreadable, one scope with the run behind it.
+    let r = ddls(&format!("@X: [ ] {TWO}\n{VIEW}"), TWO, NESTED);
+    rejected_for(&r, "Pattern 1");
+    // `1E5` is unreadable and reaches over `E5`: one scope with `@A.b.d`.
+    let src = format!("@A.b.c: 1E5 @A.b.d: 2 @A.b.e: 3\n{VIEW}");
+    let r = ddls(&src, "@A.b.d: 2 @A.b.e: 3", "@A.b: { d: 2, e: 3 }");
+    rejected_for(&r, "Pattern 1");
+    // A comment inside an annotation of the other run.
+    let src = format!(
+        "{TWO}\n// a comment between the runs\n@E.f.g: 'x' @E.f.h: /* inside */ 'y'\n{VIEW}"
+    );
+    rejected_for(&ddls(&src, TWO, NESTED), "Pattern 1");
+    // `a.b.c` twice in lower case.
+    let src = format!("@A.b.c: 1 @A.b.d: 2 @a.B.C: 3\n{VIEW}");
+    let r = ddls(
+        &src,
+        "@A.b.c: 1 @A.b.d: 2 @a.B.C: 3",
+        "@A.b: { c: 1, d: 2 } @a.B.C: 3",
+    );
+    rejected_for(&r, "Pattern 2");
+}
+
+#[test]
+fn an_unreadable_annotation_reaches_over_its_glued_tokens() {
+    // Without a colon: `-y` is glued to `@X`, so `@X-y` reaches up to the
+    // run, which stays in its scope.
+    let r = ddls(&format!("@X-y {TWO}\n{VIEW}"), TWO, NESTED);
+    rejected_for(&r, "Pattern 1");
+    // A blank ends it: `@X: foo` and the run are one scope, `@X: foo bar`
+    // and the run are not.
+    let r = ddls(&format!("@X: foo {TWO}\n{VIEW}"), TWO, NESTED);
+    rejected_for(&r, "Pattern 1");
+    let r = ddls(&format!("@X: foo bar {TWO}\n{VIEW}"), TWO, NESTED);
+    accepted(&r, &format!("@X: foo bar {NESTED}\n{VIEW}"));
+}
+
+#[test]
+fn a_run_that_differs_from_its_writing_in_glue_only_is_left() {
+    // Condition 3 compares kind and text: `@A.b:{c:1,d:2}` is canonical.
+    let src = format!("@A.b:{{c:1,d:2}}\n{VIEW}");
+    rejected_for(&ddls(&src, "@A.b:{c:1,d:2}", NESTED), "Pattern 3");
+}
+
+/// The canonical edit of `TWO` with the `glued` flag of item `k` flipped.
+fn flipped(k: usize) -> Rewritten {
+    run(Language::Ddls, &format!("{TWO}\n{VIEW}"), move |step| {
+        let mut e = edit_for(step, TWO, NESTED);
+        match &mut e.with[k] {
+            Item::Kept { glued, .. } | Item::New { glued, .. } => *glued = !*glued,
+            _ => unreachable!(),
+        }
+        vec![e]
+    })
+}
+
+#[test]
+fn the_glue_of_the_output_is_exactly_the_stated_one() {
+    // `@A.b: { c: 1, d: 2 }`: @ A . b : { c : 1 , d : 2 }, items 0 to 13,
+    // with the stated flags (the first as the run's first token).
+    let src = format!("{TWO}\n{VIEW}");
+    accepted(&ddls(&src, TWO, NESTED), &format!("{NESTED}\n{VIEW}"));
+    // The opposite flag: the identifier after the introducer (1), the `:`
+    // after a name (4, 7), `{` (5), the first identifier of an item (6,
+    // 10), the first value token (8), `,` (9), `}` (13).
+    for k in [1, 4, 5, 6, 7, 8, 9, 10, 13] {
+        rejected_for(&flipped(k), "After");
+    }
+    // A `.` of the path or the identifier behind it apart, or the first
+    // item's flag other than the run's: the generic checks refuse it first.
+    for k in [0, 2, 3] {
+        rejected(&flipped(k));
+    }
+}
+
+#[test]
+fn the_first_introducer_has_the_flag_of_the_run_and_later_ones_none() {
+    // A run glued to the comma in front of it.
+    let src = "define view entity Z as select from t {\n  key k,@A.b.c: 1 @A.b.d: 2\n  f\n}\n";
+    let r = ddls(src, "@A.b.c: 1 @A.b.d: 2", NESTED);
+    accepted(
+        &r,
+        "define view entity Z as select from t {\n  key k,@A.b: { c: 1, d: 2 }\n  f\n}\n",
+    );
+    // A later introducer glued to the value in front of it.
+    let src = format!("@EndUserText.label: 'T'\n{TWO}\n{VIEW}");
+    let part = "@EndUserText.label: 'T'\n@A.b.c: 1\n@A.b.d: 2";
+    let with = "@EndUserText.label: 'T' @A.b: { c: 1, d: 2 }";
+    accepted(&ddls(&src, part, with), &format!("{with}\n{VIEW}"));
+    let r = ddls(&src, part, "@EndUserText.label: 'T'@A.b: { c: 1, d: 2 }");
+    rejected_for(&r, "After");
+}
+
+#[test]
+fn inner_items_and_values_take_the_stated_glue() {
+    let src = format!("@A.b.c.x: 1\n@A.b.c.y: [ 1,2 ]\n@A.b.d: -1\n{VIEW}");
+    let part = "@A.b.c.x: 1\n@A.b.c.y: [ 1,2 ]\n@A.b.d: -1";
+    let with = "@A.b: { c: { x: 1, y: [ 1,2 ] }, d: -1 }";
+    accepted(&ddls(&src, part, with), &format!("{with}\n{VIEW}"));
+    for wrong in [
+        "@A.b: {c: { x: 1, y: [ 1,2 ] }, d: -1 }",
+        "@A.b: { c:{ x: 1, y: [ 1,2 ] }, d: -1 }",
+        "@A.b: { c : { x: 1, y: [ 1,2 ] }, d: -1 }",
+        "@A.b: { c: {x: 1, y: [ 1,2 ] }, d: -1 }",
+        "@A.b: { c: { x: 1, y: [ 1,2 ]}, d: -1 }",
+        "@A.b: { c: { x: 1 , y: [ 1,2 ] }, d: -1 }",
+        "@A.b: { c: { x: 1, y:[ 1,2 ] }, d: -1 }",
+        "@A.b: { c: { x: 1, y: [ 1, 2 ] }, d: -1 }",
+        "@A.b: { c: { x: 1, y: [ 1,2 ] },d: -1 }",
+        "@A.b: { c: { x: 1, y: [ 1,2 ] }, d:-1 }",
+    ] {
+        let wrong: &'static str = Box::leak(wrong.to_string().into_boxed_str());
+        rejected_for(&ddls(&src, part, wrong), "After");
+    }
 }

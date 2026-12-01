@@ -7,14 +7,13 @@
 //! the range is exactly the maximal run, the run is not yet written
 //! canonically, and the output is exactly the canonical writing W(R).
 //!
-//! Readings where the specification leaves room, each the stricter one:
-//! an unreadable annotation is skipped by its brackets and keeps the
-//! annotation directly behind it in its scope; a value or annotation that a
-//! glued token other than a delimiter follows (`1E5`, `1E+5`) is unreadable;
-//! the exponent of a number is exactly a glued `E`, `-` and `NUMBER`; the
-//! paths of condition 2 are compared across `@` and `@<`; the anchor is the
-//! run's first token; the value tokens after a value's first keep their
-//! glue, and the dots of a path and the identifiers behind them are glued.
+//! As the specification states: an unreadable annotation reaches over its
+//! name, one value and the glued tokens behind it, and keeps the annotation
+//! directly behind it in its scope; the exponent of a number is exactly a
+//! glued `E`, `-` and `NUMBER`; the paths of condition 2 are compared
+//! across `@` and `@<`; condition 3 compares kind and text only; the anchor
+//! is the run's first token; and every `glued` flag of the output is the
+//! one "After" states.
 
 use crate::cds::{CdsStep, CdsTransition};
 use crate::{Edit, Violation};
@@ -78,7 +77,10 @@ pub fn check(t: &CdsTransition, edit: &Edit) -> Result<(), Violation> {
     }
     // Condition 3: the canonical writing differs from the run.
     let leaves: Vec<&Leaf> = r.iter().flat_map(|a| a.leaves.iter().flatten()).collect();
-    let w = canonical(step, r[0].introducer, &leaves);
+    let first = step.tokens()[tokens.start].glued;
+    let w = canonical(step, r[0].introducer, first, &leaves);
+    // Kind and text only: a run that differs from W(R) in glue alone is
+    // left as written.
     let same = w.len() == tokens.len()
         && w.iter()
             .zip(tokens.clone())
@@ -96,7 +98,7 @@ pub fn check(t: &CdsTransition, edit: &Edit) -> Result<(), Violation> {
             let b = &after.tokens()[o];
             b.kind == x.kind
                 && after.token_text(TokenIndex(o as u32)) == x.text
-                && x.glued.is_none_or(|g| g == b.glued)
+                && x.glued == b.glued
         });
     if !exact {
         return fail("After: the output is not the canonical writing of the run");
@@ -206,26 +208,38 @@ fn run_of(step: &CdsStep, a: &[Annotation], scope: Range<usize>, k: usize) -> Ra
     from..to
 }
 
-/// The end of an unreadable annotation at `i`: its name and, after a `:`,
-/// one value as far as its brackets and glued tokens reach.
+/// The end of an unreadable annotation at `i` ("CDS sources (E4)"): its
+/// introducer, its name, a `:` and one value if a `:` follows (a bracket up
+/// to the one that closes it), then each glued token other than `,`, `;`,
+/// `}`, `]`, `)`, `@` and `@<`, brackets again matched.
 fn skip(step: &CdsStep, i: usize) -> usize {
     let tokens = step.tokens();
     let kind = |j: usize| tokens.get(j).map(|t| t.kind);
+    let glued = |j: usize| tokens.get(j).is_some_and(|t| t.glued);
+    let delimiter = |j: usize| {
+        matches!(
+            kind(j),
+            Some(AT | AT_LT | COMMA | SEMICOLON | RBRACE | RBRACKET | RPAREN)
+        )
+    };
     let mut j = i + 1;
-    if kind(j) != Some(IDENT) {
-        return j;
+    if kind(j) == Some(IDENT) {
+        j += 1;
+        while kind(j) == Some(DOT) && glued(j) && kind(j + 1) == Some(IDENT) && glued(j + 1) {
+            j += 2;
+        }
     }
-    j += 1;
-    while kind(j) == Some(DOT) && kind(j + 1) == Some(IDENT) {
-        j += 2;
-    }
-    if kind(j) != Some(COLON) {
-        return j;
-    }
-    j += 1;
+    // The value after a `:`, then each glued token, one by one.
+    let mut take = kind(j) == Some(COLON);
+    j += usize::from(take);
     loop {
+        if !take && !(glued(j) && !delimiter(j)) {
+            return j;
+        }
+        take = false;
         match kind(j) {
-            None | Some(AT | AT_LT) => return j,
+            None => return j,
+            Some(_) if delimiter(j) => return j,
             Some(LBRACE | LBRACKET | LPAREN) => {
                 let mut depth = 0usize;
                 while let Some(k) = kind(j) {
@@ -243,16 +257,6 @@ fn skip(step: &CdsStep, i: usize) -> usize {
                 }
             }
             Some(_) => j += 1,
-        }
-        let goes_on = tokens.get(j).is_some_and(|t| {
-            t.glued
-                && !matches!(
-                    t.kind,
-                    AT | AT_LT | COMMA | SEMICOLON | RBRACE | RBRACKET | RPAREN
-                )
-        });
-        if !goes_on {
-            return j;
         }
     }
 }
@@ -456,14 +460,14 @@ impl Reader<'_> {
 
 // ---- the canonical writing ----------------------------------------------------------
 
-/// One token of W(R): kind, text, and the glue it must have, if any.
+/// One token of W(R): kind, text, and the `glued` flag "After" states.
 struct Tok {
     kind: u16,
     text: String,
-    glued: Option<bool>,
+    glued: bool,
 }
 
-fn tok(kind: u16, text: &str, glued: Option<bool>) -> Tok {
+fn tok(kind: u16, text: &str, glued: bool) -> Tok {
     Tok {
         kind,
         text: text.to_string(),
@@ -471,8 +475,9 @@ fn tok(kind: u16, text: &str, glued: Option<bool>) -> Tok {
     }
 }
 
-/// W(R) for the leaves of a run with this introducer.
-fn canonical(step: &CdsStep, introducer: u16, leaves: &[&Leaf]) -> Vec<Tok> {
+/// W(R) for the leaves of a run with this introducer whose first token has
+/// the flag `first`.
+fn canonical(step: &CdsStep, introducer: u16, first: bool, leaves: &[&Leaf]) -> Vec<Tok> {
     let id = |l: &Leaf, d: usize| text(step, l.path[d]);
     let at = if introducer == AT { "@" } else { "@<" };
     let mut out = Vec::new();
@@ -488,17 +493,18 @@ fn canonical(step: &CdsStep, introducer: u16, leaves: &[&Leaf]) -> Vec<Tok> {
                 j += 1;
             }
         }
-        out.push(tok(introducer, at, None));
+        // The first introducer has the run's flag, every later one none.
+        out.push(tok(introducer, at, i == 0 && first));
         let group = &leaves[i..j];
         if group.len() == 1 {
-            leaf(step, group[0], 0, &mut out);
+            leaf(step, group[0], 0, true, &mut out);
         } else {
             let p = common(step, group, 0);
-            path(step, &group[0].path[..p], &mut out);
-            out.push(tok(COLON, ":", None));
-            out.push(tok(LBRACE, "{", None));
+            path(step, &group[0].path[..p], true, &mut out);
+            out.push(tok(COLON, ":", true));
+            out.push(tok(LBRACE, "{", false));
             items(step, group, p, &mut out);
-            out.push(tok(RBRACE, "}", None));
+            out.push(tok(RBRACE, "}", false));
         }
         i = j;
     }
@@ -515,18 +521,19 @@ fn items(step: &CdsStep, leaves: &[&Leaf], depth: usize, out: &mut Vec<Tok>) {
             j += 1;
         }
         if i > 0 {
-            out.push(tok(COMMA, ",", None));
+            out.push(tok(COMMA, ",", true));
         }
+        // The first identifier of an item is not glued.
         let seq = &leaves[i..j];
         if seq.len() == 1 {
-            leaf(step, seq[0], depth, out);
+            leaf(step, seq[0], depth, false, out);
         } else {
             let q = common(step, seq, depth);
-            path(step, &seq[0].path[depth..q], out);
-            out.push(tok(COLON, ":", None));
-            out.push(tok(LBRACE, "{", None));
+            path(step, &seq[0].path[depth..q], false, out);
+            out.push(tok(COLON, ":", true));
+            out.push(tok(LBRACE, "{", false));
             items(step, seq, q, out);
-            out.push(tok(RBRACE, "}", None));
+            out.push(tok(RBRACE, "}", false));
         }
         i = j;
     }
@@ -547,24 +554,27 @@ fn common(step: &CdsStep, leaves: &[&Leaf], depth: usize) -> usize {
 }
 
 /// A leaf written from identifier `depth` on: its path joined by `.` and,
-/// if it has a value, `:` and the value.
-fn leaf(step: &CdsStep, l: &Leaf, depth: usize, out: &mut Vec<Tok>) {
-    path(step, &l.path[depth..], out);
+/// if it has a value, a glued `:` and the value, whose first token is not
+/// glued and whose other tokens keep their flags.
+fn leaf(step: &CdsStep, l: &Leaf, depth: usize, glued: bool, out: &mut Vec<Tok>) {
+    path(step, &l.path[depth..], glued, out);
     if let Some(v) = &l.value {
-        out.push(tok(COLON, ":", None));
+        out.push(tok(COLON, ":", true));
         for i in v.clone() {
-            let glued = (i > v.start).then_some(step.tokens()[i].glued);
+            let glued = i > v.start && step.tokens()[i].glued;
             out.push(tok(step.tokens()[i].kind, text(step, i), glued));
         }
     }
 }
 
-/// Identifiers joined by glued `.`s.
-fn path(step: &CdsStep, ids: &[usize], out: &mut Vec<Tok>) {
+/// Identifiers joined by `.`s, the first with the flag `glued` (glued to
+/// an introducer, not glued in an item), each `.` and the identifier
+/// behind it glued.
+fn path(step: &CdsStep, ids: &[usize], glued: bool, out: &mut Vec<Tok>) {
     for (k, &i) in ids.iter().enumerate() {
         if k > 0 {
-            out.push(tok(DOT, ".", Some(true)));
+            out.push(tok(DOT, ".", true));
         }
-        out.push(tok(IDENT, text(step, i), (k > 0).then_some(true)));
+        out.push(tok(IDENT, text(step, i), k > 0 || glued));
     }
 }
