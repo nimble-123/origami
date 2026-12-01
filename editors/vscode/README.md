@@ -1,14 +1,27 @@
 # origami – ABAP & CDS formatter
 
+**Format ABAP. Change nothing you didn't ask for.**
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/nimble-123/origami/main/editors/vscode/media/review-demo.gif" alt="Terminal recording of origami --review on an ABAP class at line width 80: the method signature, a method call and a SELECT are broken onto several lines, and each change carries a note such as ABAP-CALL-001: one parameter per line, because the call would end at column 93 (limit 80)." width="860">
+</p>
+
+*The command line: `origami --review` explains every line break it would add. The
+extension has no `--review` view; "Preview Changes" shows the same changes as a
+diff, without the notes.*
+
 Formatter for ABAP and the CDS family: classes, interfaces,
 programs, CDS views (DDLS), metadata extensions (DDLX), access controls (DCL),
-behavior definitions (BDEF) and service definitions (SRVD).
+behavior definitions (BDEF) and service definitions (SRVD). It works on abapGit
+files on disk and on the documents of SAP's ADT for VS Code.
 
-It works on abapGit files on disk and on the documents of SAP's ADT for VS Code.
-The extension only formats, and formatting changes layout only. After every run
-it checks that only whitespace, line breaks and letter case changed, and it
-never touches a document with a structural error. Code is rewritten only by
-the separate command "origami: Preview Fix" (below), which you run on purpose.
+Formatting changes layout only. After every run the extension checks that only
+whitespace, line breaks and letter case changed, and it never touches a
+document with a structural error.
+
+The extension can also preview and apply `origami fix` (experimental), the
+opt-in command that rewrites code with rules you list in `origami.toml`. Rewrites
+are shown as a diff first and never run on save; see "Preview Fix" below.
 
 ## Setup
 
@@ -49,6 +62,14 @@ is on the left, the rewritten and formatted text on the right. Nothing is
 changed until you press "origami: Apply Preview". Apply writes exactly the
 text you saw; if you edited the document after the preview opened, it applies
 nothing and asks you to run Preview Fix again.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/nimble-123/origami/main/editors/vscode/media/preview-fix.png" alt="VS Code diff editor titled 'origami fix preview': an ABAP report on the left and its fixed text on the right. DATA: with one element becomes DATA, MOVE a TO b becomes b = a, ADD 10 TO x becomes x += 10, NOT … IS INITIAL becomes IS NOT INITIAL, GE and EQ become >= and =, CALL METHOD becomes a method call, and the doubled period is removed." width="860">
+</p>
+
+*Preview Fix on a report with the rules `ABAP-FIX-001` to `005`, `008`, `012`, `014`
+and `022` enabled and `abap_release = "7.58"`. The extension brings no ABAP
+syntax highlighting; the colours here are the diff's.*
 
 `origami fix` rewrites code with rules (for example `IF a EQ b.` becomes
 `IF a = b.`), and every rule is off until it is listed in `origami.toml`:
