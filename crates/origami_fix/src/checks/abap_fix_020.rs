@@ -2,7 +2,7 @@
 
 use super::terms::{
     Statement, commute, data_object, fail, free, glued, has_leading_comment, has_trailing_comment,
-    kind, output_kind, text, whole_data_object, word_in,
+    kind, output_kind, reserved, text, whole_data_object, word_in,
 };
 use crate::{Edit, Item, Step, Transition, Violation};
 use origami_abap::kinds::{
@@ -14,6 +14,22 @@ use std::ops::Range;
 
 /// The longest template the rule writes (Pattern 8).
 const MAX: usize = 120;
+
+/// The constructor operators no data-object operand starts with
+/// ("Terms of this rule", "chain").
+const CONSTRUCTORS: &[&str] = &[
+    "NEW",
+    "VALUE",
+    "CONV",
+    "CORRESPONDING",
+    "CAST",
+    "REF",
+    "EXACT",
+    "REDUCE",
+    "FILTER",
+    "COND",
+    "SWITCH",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -165,7 +181,7 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     let embedding: Vec<&[Operand]> = runs
         .iter()
         .copied()
-        .filter(|r| r.iter().any(|o| o.embeds(step)))
+        .filter(|r| r.len() >= 2 && r.iter().any(|o| o.embeds(step)))
         .collect();
     if embedding.is_empty() {
         return Err(fail("Pattern 3: no run embeds an operand"));
@@ -281,6 +297,9 @@ fn operand(st: &Statement, k: usize) -> Option<Operand> {
             });
         }
         _ => {}
+    }
+    if reserved(step, k) || word_in(step, k, CONSTRUCTORS) {
+        return None;
     }
     let e = data_object(step, k)?;
     let complete = e <= st.period() && (!t[e].glued || matches!(t[e].kind, PERIOD | COMMA));
