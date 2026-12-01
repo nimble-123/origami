@@ -327,6 +327,22 @@ const RULES: &[(&str, &str, &[&str])] = &[
             "macro-body",
         ],
     ),
+    (
+        "ABAP-FIX-032",
+        "COMMENT_TYPE",
+        &["code-like", "generated", "in-statement", "text-heuristic"],
+    ),
+    ("ABAP-FIX-033", "END_OF_COMMENT", &["far", "fuzzy"]),
+    (
+        "ABAP-FIX-034",
+        "PSEUDO_COMMENT",
+        &[
+            "mid-statement",
+            "comment-line",
+            "cleaner-only-id",
+            "system-only-id",
+        ],
+    ),
 ];
 
 /// The comparison operators among the reserved words.
@@ -971,6 +987,10 @@ struct FileResult {
     origami_changed: bool,
     identical: bool,
     diffs: Vec<Diff>,
+    /// For the comment rules (ABAP-FIX-032 to 034), which compare comments
+    /// and count them: the comments ABAP Cleaner changes, those origami
+    /// changes, and those both change.
+    units: (usize, usize, usize),
 }
 
 fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult {
@@ -1004,10 +1024,6 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
     } else {
         theirs
     };
-    if norm(&ours) == norm(&theirs) {
-        r.identical = true;
-        return r;
-    }
     let diff = |key, line, i: &str, o: &str, c: &str| Diff {
         rule: id,
         key,
@@ -1017,6 +1033,22 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         origami: o.to_string(),
         cleaner: c.to_string(),
     };
+    // the rules that change comments are compared by comment
+    if matches!(id, "ABAP-FIX-032" | "ABAP-FIX-033" | "ABAP-FIX-034") {
+        let out = crate::fix_compare_comments::compare(id, &input_text, &ours, &theirs);
+        r.units = (out.cleaner, out.origami, out.same);
+        r.identical = norm(&ours) == norm(&theirs);
+        r.diffs = out
+            .diffs
+            .iter()
+            .map(|(key, line, i, o, c)| diff(key, *line, i, o, c))
+            .collect();
+        return r;
+    }
+    if norm(&ours) == norm(&theirs) {
+        r.identical = true;
+        return r;
+    }
     let (Some(si), Some(so), Some(sc)) = (
         statements(&input_text),
         statements(&ours),
@@ -1274,7 +1306,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
 
     let version = cleaner_version(&plugins);
     let mut summary = format!(
-        "# ABAP Cleaner {version} and origami fix, each rule alone with default options, on the {} ABAP files of the corpus (cargo xtask fix-compare)\nrule\tabap_cleaner\tcleaner_files\torigami_files\tidentical_files\tcleaner_failed\torigami_failed\tdiffering_statements\tunexplained\tdifferences\n",
+        "# ABAP Cleaner {version} and origami fix, each rule alone with default options, on the {} ABAP files of the corpus (cargo xtask fix-compare)\nrule\tabap_cleaner\tcleaner_files\torigami_files\tidentical_files\tcleaner_failed\torigami_failed\tdiffering_statements\tunexplained\tdifferences\tcleaner_comments\torigami_comments\tsame_comments\n",
         todo.len()
     );
     let mut listing = String::from("rule\tkey\tfile\tline\tinput\torigami\tabap_cleaner\n");
@@ -1292,9 +1324,20 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         let lost = of(UNEXPLAINED);
         unexplained += lost;
         let per_key: Vec<String> = keys.iter().map(|k| format!("{k} {}", of(k))).collect();
+        let units = if matches!(*id, "ABAP-FIX-032" | "ABAP-FIX-033" | "ABAP-FIX-034") {
+            let sum = |f: fn(&FileResult) -> usize| mine.iter().map(|x| f(x)).sum::<usize>();
+            format!(
+                "{}\t{}\t{}",
+                sum(|x| x.units.0),
+                sum(|x| x.units.1),
+                sum(|x| x.units.2)
+            )
+        } else {
+            "\t\t".to_string()
+        };
         writeln!(
             summary,
-            "{id}\t{cleaner}\t{}\t{}\t{}\t{}\t{}\t{}\t{lost}\t{}",
+            "{id}\t{cleaner}\t{}\t{}\t{}\t{}\t{}\t{}\t{lost}\t{}\t{units}",
             count(|x| x.cleaner_changed),
             count(|x| x.origami_changed),
             count(|x| x.identical),
