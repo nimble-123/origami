@@ -251,6 +251,8 @@ FIX = {
         "A long IF block at the end of a LOOP, DO or WHILE becomes IF NOT ... CONTINUE in front of its statements; the size counts statements, not lines."),
     "IF_BLOCK_AT_METHOD_END": ("fixed", ["ABAP-FIX-031"],
         "A long IF block at the end of a method, form or function becomes IF NOT ... RETURN in front of its statements; the size counts statements, not lines."),
+    "DDL_ANNO_NESTING": ("fixed", ["CDS-FIX-001"],
+        "Annotations from the third level on become one structured annotation, in DDLS and DDLX files; the order of the annotations is kept."),
     "READ_TABLE": ("unplanned", [],
         "sy-subrc against an exception: the behaviour changes."),
     "UNUSED_VARIABLES": ("unplanned", [],

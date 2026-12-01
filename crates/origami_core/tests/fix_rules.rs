@@ -13,7 +13,7 @@
 
 use origami_core::{
     AbapRelease, Code, FixRule, Fixed, Language, LanguageHint, Options, Status, explain, fix,
-    fix_explained, format,
+    fix_explained, fix_with, format,
 };
 use std::path::{Path, PathBuf};
 
@@ -102,16 +102,83 @@ fn assert_clean(dir: &str, label: &str, f: &Fixed) {
     );
 }
 
-/// The fixture directories, sorted.
+/// The fixture directories of the ABAP rules, sorted.
 fn fixture_dirs() -> Vec<String> {
     let mut dirs: Vec<String> = std::fs::read_dir(base())
         .unwrap()
         .flatten()
         .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|d| !d.starts_with("CDS-FIX-"))
         .collect();
     dirs.sort();
     dirs
+}
+
+/// The CDS rules, by ID: `CDS-FIX-NNN`.
+const CDS_IDS: [&str; 1] = ["CDS-FIX-001"];
+
+/// The fixture directories of the CDS rules (`CDS-FIX-NNN`): an
+/// `input.<ext>` of the CDS family (`input.ddls.asddls`, `input.ddlx.asddlx`)
+/// and the `expected.<ext>` that `fix_with` makes of it with the rule, which
+/// then rewrites something, with no warning, and nothing more on a second run.
+#[test]
+fn fix_rules_of_the_cds_family() {
+    let bless = std::env::var_os("ORIGAMI_BLESS").is_some();
+    for id in CDS_IDS {
+        let path = base().join(id);
+        let input_path = std::fs::read_dir(&path)
+            .unwrap_or_else(|_| panic!("no fixture directory {id}"))
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("input."))
+            })
+            .unwrap_or_else(|| panic!("{id}: no input file"));
+        let ext = input_path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .strip_prefix("input.")
+            .unwrap()
+            .to_string();
+        let expected_path = path.join(format!("expected.{ext}"));
+        let hint = LanguageHint::Path(input_path.to_string_lossy().into_owned());
+        let rules = [origami_fix::cds::rule(id).unwrap_or_else(|| panic!("{id} is no rule"))];
+        assert!(rules[0].check.is_some(), "{id} has no check");
+        let input = std::fs::read(&input_path).unwrap();
+        let run = |src: &[u8]| fix_with(src, &hint, &Options::default(), &[], &rules, None);
+
+        let fixed = run(&input);
+        assert_clean(id, "input", &fixed);
+        if bless {
+            std::fs::write(&expected_path, output(&fixed)).unwrap();
+        }
+        let expected = std::fs::read_to_string(&expected_path).unwrap();
+        assert_eq!(
+            output(&fixed),
+            expected,
+            "{id}: input does not fix to expected"
+        );
+        assert!(
+            fixed.rewrites.iter().any(|w| w.rule == id),
+            "{id} makes no rewrite"
+        );
+        assert_eq!(fixed.result.status, Status::Formatted, "{id}");
+
+        // F.8: nothing is left to rewrite, and the output is formatted
+        let again = run(expected.as_bytes());
+        assert_clean(id, "expected", &again);
+        assert_eq!(output(&again), expected, "{id}: not idempotent");
+        assert!(again.rewrites.is_empty(), "{id}: {:?}", again.rewrites);
+        let formatted = format(expected.as_bytes(), &hint, &Options::default());
+        assert_eq!(
+            formatted.output.as_deref(),
+            Some(expected.as_bytes()),
+            "{id}"
+        );
+    }
 }
 
 #[test]

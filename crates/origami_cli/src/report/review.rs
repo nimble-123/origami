@@ -110,6 +110,10 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "long IF block at the end of a loop replaced by IF ... CONTINUE",
     ),
     (
+        "CDS-FIX-001",
+        "annotations from the third level on written as one structured annotation",
+    ),
+    (
         "ABAP-FIX-031",
         "long IF block at the end of a procedure replaced by IF ... RETURN",
     ),

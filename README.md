@@ -132,6 +132,7 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-029 | `EXIT.` outside loops in a procedure becomes `RETURN.` |
 | ABAP-FIX-030 | a long `IF` block at the end of a loop becomes `IF a <> 1. CONTINUE. ENDIF.` in front of its statements |
 | ABAP-FIX-031 | a long `IF` block at the end of a procedure becomes `IF a <> 1. RETURN. ENDIF.` in front of its statements |
+| CDS-FIX-001 | `@A.b.c: 1 @A.b.d: 2` becomes `@A.b: { c: 1, d: 2 }` in DDLS and DDLX files (structured annotations from the third level on; the order is kept) |
 
 ```toml
 # origami.toml
