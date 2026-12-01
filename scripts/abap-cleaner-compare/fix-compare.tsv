@@ -1,5 +1,5 @@
-# ABAP Cleaner 1.29.2 and origami fix, each rule alone with default options, on the 1920 ABAP files of the corpus (cargo xtask fix-compare)
-rule	abap_cleaner	cleaner_files	origami_files	identical_files	cleaner_failed	origami_failed	differing_statements	unexplained	differences	cleaner_comments	origami_comments	same_comments
+# ABAP Cleaner 1.29.2 and origami fix, each rule alone with default options, on the 1920 ABAP files and the 190 DDLS, DDLX, DCL and SRVD files of the corpus; CDS-FIX-001 counts scopes, not statements, and its second row is ABAP Cleaner with SortOrder "keep as is" (cargo xtask fix-compare)
+rule	abap_cleaner	cleaner_files	origami_files	identical_files	cleaner_failed	origami_failed	differing_statements	unexplained	differences	cleaner_units	origami_units	same_units
 ABAP-FIX-001	COMPARISON_OPERATOR	92	92	1887	29	0	5	0	bool-eq 3, reserved-name 0, glued-or-sign 0, read-key 0, macro-body 2, obsolete-in-class 0			
 ABAP-FIX-002	NOT_IS	84	84	1889	29	0	2	0	not-case 0, realign 0, reserved-name 1, macro-body 1			
 ABAP-FIX-003	CHAIN_OF_ONE	672	672	1881	29	0	13	0	colon-comment 12, pragma-colon 0, glued-bracket 0, structure-statement 0, macro-body 1			
@@ -32,3 +32,5 @@ ABAP-FIX-031	IF_BLOCK_AT_METHOD_END	82	80	1842	29	0	70	0	line-count 47, abap-boo
 ABAP-FIX-032	COMMENT_TYPE	596	561	1667	29	0	2278	0	code-like 2210, generated 0, in-statement 0, text-heuristic 68	7695	5553	5485
 ABAP-FIX-033	END_OF_COMMENT	54	53	1890	29	0	2	0	far 2, fuzzy 0	340	338	338
 ABAP-FIX-034	PSEUDO_COMMENT	61	58	1886	29	0	8	0	mid-statement 3, several-blanks 5, comment-line 0, cleaner-only-id 0, system-only-id 0	684	676	676
+CDS-FIX-001	DDL_ANNO_NESTING	94	30	96	1	0	260	0	sort 257, array-element 1, file-kind 2, comment 0	304	178	44
+CDS-FIX-001-keep	DDL_ANNO_NESTING (SortOrder keep as is)	31	30	187	1	0	2	0	sort 0, array-element 1, file-kind 1, comment 0	179	178	177

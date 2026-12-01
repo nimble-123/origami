@@ -2912,7 +2912,7 @@ fn fix_with_an_unknown_rule_lists_the_known_ones() {
         assert_eq!(
             d0["message"],
             format!(
-                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006, ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011, ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034"
+                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006, ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011, ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, CDS-FIX-001"
             )
         );
     }
@@ -2964,6 +2964,49 @@ fn fix_only_formats_what_is_not_abap() {
     let (code, out, _) = fix_in(d.path(), &["--stdin-filepath", "z.ddls.asddls"], Some(cds));
     assert_eq!(code, Some(0));
     assert_eq!(out, "define view entity Z\n  as select from t { a }\n");
+}
+
+#[test]
+fn fix_rewrites_ddls_and_ddlx_with_a_cds_rule() {
+    let d = fix_project("[fix]\nrules = [\"CDS-FIX-001\"]\n", "");
+    let ddls = "@A.b.c: 1\n@A.b.d: 2\ndefine view entity Z as select from t { a }\n";
+    let ddlx = "@Metadata.layer: #CORE\n@UI.headerInfo.typeName: 'x'\n@UI.headerInfo.typeNamePlural: 'xs'\nannotate view Z with { a }\n";
+    let srvd = "@A.b.c: 1\n@A.b.d: 2\ndefine service S { expose Z; }\n";
+    write(d.path(), "z.ddls.asddls", ddls);
+    write(d.path(), "z.ddlx.asddlxs", ddlx);
+    write(d.path(), "z.srvd.srvdsrv", srvd);
+    let files = ["z.ddls.asddls", "z.ddlx.asddlxs", "z.srvd.srvdsrv"];
+    let mut review = vec!["--check", "--review"];
+    review.extend(files);
+    let (code, out, err) = fix_in(d.path(), &review, None);
+    assert_eq!(code, Some(1));
+    let shown = format!("{out}{err}");
+    assert!(
+        shown.contains(
+            "CDS-FIX-001: annotations of the third level on written as one structured annotation"
+        ),
+        "{shown}"
+    );
+    assert!(shown.contains("2 would change"), "{shown}");
+    fix_in(d.path(), &files, None);
+    let read = |f: &str| fs::read_to_string(d.path().join(f)).unwrap();
+    assert_eq!(
+        read("z.ddls.asddls"),
+        "@A.b: { c: 1, d: 2 }\n\ndefine view entity Z\n  as select from t { a }\n"
+    );
+    assert_eq!(
+        read("z.ddlx.asddlxs"),
+        "@Metadata.layer: #CORE\n@UI.headerInfo: { typeName: 'x', typeNamePlural: 'xs' }\nannotate view Z with { a }\n"
+    );
+    // A SRVD file is not a kind of the rule.
+    assert_eq!(read("z.srvd.srvdsrv"), srvd);
+    // The second run has nothing to do, and stdin mode rewrites too.
+    let mut check = vec!["--check"];
+    check.extend(files);
+    assert_eq!(fix_in(d.path(), &check, None).0, Some(0));
+    let (code, out, _) = fix_in(d.path(), &["--stdin-filepath", "z.ddls.asddls"], Some(ddls));
+    assert_eq!(code, Some(0));
+    assert_eq!(out, read("z.ddls.asddls"));
 }
 
 #[test]
@@ -3229,6 +3272,34 @@ fn mcp_fix_has_a_structural_error_and_other_languages_as_format_has() {
     }
     assert_eq!(fix["rewrites"], serde_json::json!([]));
     assert_eq!(fix["summary"], "No rewrites");
+}
+
+#[test]
+fn mcp_fix_rewrites_a_cds_source_with_a_cds_rule() {
+    let d = dir();
+    let src = "@A.b.c: 1\n@A.b.d: 2\ndefine view entity Z as select from t { a }\n";
+    let args = |rules: serde_json::Value, language: &str| serde_json::json!({"source": src, "language": language, "rules": rules});
+    let replies = mcp_session(
+        d.path(),
+        &[],
+        &[
+            tool_call(1, "fix", args(serde_json::json!(["CDS-FIX-001"]), "ddls")),
+            // An ABAP rule does not take a CDS file, and a CDS rule not a DCL one.
+            tool_call(2, "fix", args(serde_json::json!(["ABAP-FIX-001"]), "ddls")),
+            tool_call(3, "fix", args(serde_json::json!(["CDS-FIX-001"]), "dcl")),
+        ],
+    );
+    let s = structured(&replies[0]);
+    assert_eq!(
+        s["source"],
+        "@A.b: { c: 1, d: 2 }\n\ndefine view entity Z\n  as select from t { a }\n"
+    );
+    assert_eq!(s["rules"], serde_json::json!(["CDS-FIX-001"]));
+    assert_eq!(rewrites_of(s), [("CDS-FIX-001".to_string(), 1)]);
+    assert_eq!(s["summary"], "1 rewrite: CDS-FIX-001 ×1");
+    for r in &replies[1..] {
+        assert_eq!(structured(r)["rewrites"], serde_json::json!([]));
+    }
 }
 
 /// A project with two directories that have their own `[fix]` section, and

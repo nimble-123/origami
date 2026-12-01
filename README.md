@@ -135,6 +135,7 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-032 | `* compute the total` becomes `" compute the total` (runs of comment lines of text only, never code or generated lines) |
 | ABAP-FIX-033 | `ENDIF. " IF a IS ASSIGNED.` becomes `ENDIF.` (an end-of comment that only repeats its opener) |
 | ABAP-FIX-034 | `x = 'abc'. "#EC NOTEXT` becomes `x = 'abc' ##NO_TEXT.` with `abap_release` 7.02 or later |
+| CDS-FIX-001 | `@A.b.c: 1 @A.b.d: 2` becomes `@A.b: { c: 1, d: 2 }` in DDLS and DDLX files (structured annotations from the third level on; the order is kept) |
 
 ```toml
 # origami.toml

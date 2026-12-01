@@ -20,7 +20,10 @@ and lists every ABAP Cleaner rule next to origami's rules.
   files of the corpus, written by `cargo xtask fix-compare` (see
   [REWRITES.md](../../docs/REWRITES.md#verification)): the counts per rule,
   and every statement in which the outputs differ, with the documented
-  difference it belongs to or "unexplained".
+  difference it belongs to or "unexplained". For CDS-FIX-001 the unit is a
+  scope of the DDLS, DDLX, DCL and SRVD files, and ABAP Cleaner runs twice:
+  with its defaults and with `SortOrder` "keep as is" (the rows
+  `CDS-FIX-001` and `CDS-FIX-001-keep`).
 
 ## Status of each rule
 
@@ -30,13 +33,13 @@ code. For each ABAP Cleaner rule the page shows one status:
 | Status | Rules | Meaning |
 | --- | --- | --- |
 | Same, Own layout, No | the layout rules (`MAP`) | origami formats it the same way, with its own layout, or not at all |
-| Implemented | 32 | the rule exists in `origami fix`, the separate opt-in command; the ID links to [REWRITES.md](../../docs/REWRITES.md) |
-| Planned | 1 | planned for `origami fix` |
+| Implemented | 33 | the rule exists in `origami fix`, the separate opt-in command; the ID links to [REWRITES.md](../../docs/REWRITES.md) |
+| Planned | 0 | planned for `origami fix` |
 | Not planned | 20 | not planned for `origami fix`, with the one-line reason of the ADR |
 
 The last three follow the classification in
 [ADR 0001](../../docs/adr/0001-rewrite-mode.md) exactly (`FIX` and `PLANNED`
-in `build.py`): its 33 planned rules include the 32 implemented ones, and its
+in `build.py`): its 33 planned rules include the 33 implemented ones, and its
 two lists of rules that are not planned make 20. The script stops if an ABAP
 Cleaner rule is in neither `MAP` nor `FIX`. The counts on the page come from
 these tables, so the numbers above change only when the tables do.
