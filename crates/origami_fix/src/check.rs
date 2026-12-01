@@ -11,11 +11,13 @@
 //! of the output come from its structural pass: each statement keeps its
 //! role in a block, and a group of several statements closes every block it
 //! opens, a re-closed opener with the closer added behind it (E2b).
+//! Comment edits (E3) change, remove or add exactly the comments they
+//! name; every other comment is compared as before.
 
-use crate::{Edit, Item, Step, Violation};
+use crate::{CommentChange, Edit, Item, Step, Violation};
 use origami_abap::block_pairs::Role;
 use origami_abap::kinds::{COLON, COMMA, OPAQUE, PERIOD, PRAGMA};
-use origami_syntax::{TokenIndex, Trivia, TriviaPosition};
+use origami_syntax::{Placement, TokenIndex, Trivia, TriviaKind, TriviaPosition};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -39,6 +41,244 @@ pub(crate) struct Mapping {
     /// The edit units of re-closing (E2b): for the opener its removed
     /// closer, for the closer its opener, as input statements.
     pub units: BTreeMap<usize, usize>,
+    /// For each comment a comment edit changes or adds (E3): its output
+    /// token, whether it leads it, and its index there.
+    pub comments: BTreeMap<Key, (TokenIndex, bool, usize)>,
+    /// For each created pragma (E3), by the input index of its `PERIOD` or
+    /// `COMMA`, the output index of the pragma.
+    pub pragmas: BTreeMap<usize, usize>,
+}
+
+/// A comment a comment edit names (E3): its token, whether it leads that
+/// token, its index, and whether the edit adds it.
+pub(crate) type Key = (u32, bool, usize, bool);
+
+/// The comment edits of a step by the comment they name.
+pub(crate) type Named<'a> = BTreeMap<Key, &'a CommentChange>;
+
+/// The comment edits of `edits` by the comment they name; one per comment
+/// ([`report_comments`] rejects two).
+pub(crate) fn named(edits: &[Edit]) -> Named<'_> {
+    edits
+        .iter()
+        .filter_map(Edit::comment_edit)
+        .map(|c| {
+            let lead = c.position == TriviaPosition::Leading;
+            let added = matches!(c.change, CommentChange::Add(_));
+            ((c.token.0, lead, c.index, added), &c.change)
+        })
+        .collect()
+}
+
+/// A comment the output must have: an input comment, with its new text when
+/// a comment edit changes it, or a comment line a comment edit adds; `key`
+/// for the comments a comment edit names.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Want<'a> {
+    pub trivia: Option<&'a Trivia>,
+    pub text: Option<&'a str>,
+    pub key: Option<Key>,
+}
+
+/// The comments on `side` of token `t` of `step` after the comment edits:
+/// removed ones left out, changed ones with their text, added ones at their
+/// index.
+pub(crate) fn wanted<'a>(
+    step: &'a Step,
+    t: TokenIndex,
+    side: TriviaPosition,
+    named: &Named<'a>,
+) -> Vec<Want<'a>> {
+    let input = step.comments(t, side).map(|c| Want {
+        trivia: Some(c),
+        text: None,
+        key: None,
+    });
+    if named.is_empty() {
+        return input.collect();
+    }
+    let lead = side == TriviaPosition::Leading;
+    let mut out = Vec::new();
+    let mut n = 0;
+    let add = |out: &mut Vec<Want<'a>>, i: usize| {
+        if let Some(CommentChange::Add(text)) = named.get(&(t.0, lead, i, true)) {
+            out.push(Want {
+                trivia: None,
+                text: Some(text.as_str()),
+                key: Some((t.0, lead, i, true)),
+            });
+        }
+    };
+    for (i, mut w) in input.enumerate() {
+        add(&mut out, i);
+        n = i + 1;
+        let key = (t.0, lead, i, false);
+        match named.get(&key) {
+            Some(CommentChange::Remove) => continue,
+            Some(CommentChange::Text(text)) => {
+                (w.text, w.key) = (Some(text.as_str()), Some(key));
+            }
+            _ => {}
+        }
+        out.push(w);
+    }
+    add(&mut out, n);
+    out
+}
+
+/// The prefix of a comment that tools read (section "Comment rules and the
+/// admission bar"), in upper case; `None` for any other comment.
+fn tool_read(text: &str) -> Option<&'static str> {
+    let up = text.get(..4).unwrap_or(text).to_ascii_uppercase();
+    ["\"!", "\"#EC", "\"#AU", "*\"", "*&"]
+        .into_iter()
+        .find(|p| up.starts_with(p))
+}
+
+/// Whether `text` is a pseudo comment, `"#EC …` in any letter case.
+fn pseudo(text: &str) -> bool {
+    tool_read(text) == Some("\"#EC")
+}
+
+/// The statement a comment edit belongs to (the statement of its token), or
+/// for the comments in front of the end of the file `step.statements.len()`,
+/// a unit of their own (E3).
+pub(crate) fn comment_unit(step: &Step, e: &Edit) -> Option<usize> {
+    let c = e.comment_edit()?;
+    if c.token == step.stream.eof_anchor() {
+        Some(step.statements.len())
+    } else {
+        step.statement_of(c.token)
+    }
+}
+
+/// Checks the comment edits before anything is applied (F.1, F.3, F.4):
+/// each names a comment that exists (an added one an index up to the
+/// number of comments that lead its token), no comment is named twice, a
+/// new text is one line, keeps the placement (an end-of-line comment starts
+/// with `"`, a comment line with `"` or `*`) and makes no comment that tools
+/// read unless the old text was of that kind, and an added comment is a
+/// `"` line that is no ABAP Doc or pseudo comment.
+pub(crate) fn report_comments(
+    step: &Step,
+    rule: &str,
+    has_check: bool,
+    edits: &[Edit],
+) -> Failures {
+    let mut failures = Failures::new();
+    let mut seen = BTreeSet::new();
+    for e in edits {
+        let Some(c) = e.comment_edit() else { continue };
+        let unit = comment_unit(step, e);
+        let lead = c.position == TriviaPosition::Leading;
+        let added = matches!(c.change, CommentChange::Add(_));
+        let fail = |m: String| Err(Violation::new("F.4", m));
+        let result = if e.rule != rule {
+            Err(Violation::new(
+                "F.1",
+                format!("{rule} reported an edit of {}", e.rule),
+            ))
+        } else if !has_check {
+            Err(Violation::new(
+                "F.3",
+                format!("no check is registered for {rule}"),
+            ))
+        } else if unit.is_none() || (!lead && c.token == step.stream.eof_anchor()) {
+            Err(Violation::new(
+                "F.1",
+                "a comment edit names no token of the source",
+            ))
+        } else if !seen.insert((c.token.0, lead, c.index, added)) {
+            Err(Violation::new("F.2", "two comment edits name one comment"))
+        } else {
+            let old = step.comments(c.token, c.position).nth(c.index);
+            let count = step.comments(c.token, c.position).count();
+            match (&c.change, old) {
+                (CommentChange::Add(text), _) => {
+                    if !lead || c.index > count {
+                        fail("an added comment has no place among the leading comments".into())
+                    } else if !text.starts_with('"')
+                        || text.starts_with("\"!")
+                        || text.starts_with("\"#")
+                    {
+                        fail(format!(
+                            "the added comment `{text}` is no `\"` comment of text"
+                        ))
+                    } else if text.contains(['\n', '\r']) {
+                        fail("an added comment holds a line break".into())
+                    } else {
+                        Ok(())
+                    }
+                }
+                (_, None) => fail("a comment edit names a comment that does not exist".into()),
+                (CommentChange::Remove, Some(_)) => Ok(()),
+                (CommentChange::Text(text), Some(old)) => {
+                    let old_text = old.text(&step.text);
+                    let own_line = matches!(
+                        old.kind,
+                        TriviaKind::Comment {
+                            placement: Placement::OwnLine,
+                            ..
+                        }
+                    );
+                    let made = tool_read(text);
+                    if text.contains(['\n', '\r']) {
+                        fail("a changed comment holds a line break".into())
+                    } else if !(text.starts_with('"') || own_line && text.starts_with('*')) {
+                        fail(format!(
+                            "the changed comment `{text}` changes its kind or placement"
+                        ))
+                    } else if made.is_some() && made != tool_read(old_text) {
+                        fail(format!(
+                            "the changed comment `{text}` is of a kind tools read"
+                        ))
+                    } else {
+                        Ok(())
+                    }
+                }
+            }
+        };
+        if let Err(v) = result {
+            failures.entry(unit).or_insert(v);
+        }
+    }
+    failures
+}
+
+/// The `PERIOD` or `COMMA` in front of which `e` creates a pragma (E3): a
+/// range of that token alone, a new token `##…` not glued, and the token
+/// kept, glued.
+pub(crate) fn created_pragma(step: &Step, e: &Edit) -> Option<usize> {
+    let p = e.range.start;
+    let one = e.range.len() == 1 && matches!(step.tokens()[p].kind, PERIOD | COMMA);
+    let shape = matches!(e.with.as_slice(),
+        [Item::New { text, glued: false }, Item::Kept { token, glued: true }]
+            if text.starts_with("##") && token.0 as usize == p);
+    (one && shape).then_some(p)
+}
+
+/// Whether `e` moves a pragma in front of a period (E3): a range from a
+/// `PRAGMA` to a `PERIOD` with at least one token, no `COMMA`, `COLON`,
+/// `PERIOD` or other `PRAGMA` in between, and the sequence of those tokens,
+/// the pragma and the period, all kept.
+fn moved_pragma(step: &Step, e: &Edit) -> bool {
+    let (r, t) = (&e.range, step.tokens());
+    if r.len() < 3 || t[r.start].kind != PRAGMA || t[r.end - 1].kind != PERIOD {
+        return false;
+    }
+    let inner = r.start + 1..r.end - 1;
+    if inner
+        .clone()
+        .any(|i| matches!(t[i].kind, COMMA | COLON | PERIOD | PRAGMA))
+    {
+        return false;
+    }
+    let order: Vec<usize> = inner.chain([r.start, r.end - 1]).collect();
+    e.with.len() == order.len()
+        && e.with
+            .iter()
+            .zip(&order)
+            .all(|(x, &k)| matches!(x, Item::Kept { token, .. } if token.0 as usize == k))
 }
 
 /// One step as a rule's check (F.3) sees it, after the generic checks of
@@ -89,6 +329,48 @@ impl<'a> Transition<'a> {
     pub fn reclosed(&self, edit: &Edit) -> Option<usize> {
         let s = self.before.statement_of(edit.anchor)?;
         self.mapping.units.get(&s).copied()
+    }
+
+    /// For a comment edit (E3): the comment in the input (`None` for an
+    /// added one) and in the output (`None` for a removed one).
+    pub fn comment(&self, edit: &Edit) -> Option<(Option<&'a Trivia>, Option<&'a Trivia>)> {
+        let c = edit.comment_edit()?;
+        let lead = c.position == TriviaPosition::Leading;
+        let added = matches!(c.change, CommentChange::Add(_));
+        let input = if added {
+            None
+        } else {
+            self.before.comments(c.token, c.position).nth(c.index)
+        };
+        let side = |l: bool| {
+            if l {
+                TriviaPosition::Leading
+            } else {
+                TriviaPosition::Trailing
+            }
+        };
+        let output = self
+            .mapping
+            .comments
+            .get(&(c.token.0, lead, c.index, added))
+            .and_then(|&(t, l, k)| self.after.comments(t, side(l)).nth(k));
+        Some((input, output))
+    }
+
+    /// For a created pragma or the comment edit of its unit (E3): the output
+    /// index of the pragma, and the pseudo comment in the input that trails
+    /// the `PERIOD` or `COMMA` in front of which it stands.
+    pub fn created_pragma(&self, edit: &Edit) -> Option<(TokenIndex, &'a Trivia)> {
+        let p = match edit.comment_edit() {
+            Some(c) => c.token.0 as usize,
+            None => edit.range.start,
+        };
+        let at = *self.mapping.pragmas.get(&p)?;
+        let pseudo = self
+            .before
+            .comments(TokenIndex(p as u32), TriviaPosition::Trailing)
+            .next()?;
+        Some((TokenIndex(at as u32), pseudo))
     }
 }
 
@@ -196,9 +478,18 @@ pub(crate) fn group_sizes(step: &Step, edits: &[Edit]) -> Vec<usize> {
 /// unit that re-closes an `IF` block (F.6, E2b), a removed statement has no
 /// comment but those that lead it, and a token stays after it when it has
 /// those (F.4), and the ranges of two edits neither overlap nor touch
-/// unless they lie in different statements (F.2).
-pub(crate) fn report(step: &Step, rule: &str, has_check: bool, edits: &[Edit]) -> Failures {
-    let mut failures = Failures::new();
+/// unless they lie in different statements (F.2). A created pragma has the
+/// removal or change of its pseudo comment among `comments`, and a moved
+/// pragma its fixed shape (E3).
+pub(crate) fn report(
+    step: &Step,
+    rule: &str,
+    has_check: bool,
+    edits: &[Edit],
+    comments: &[Edit],
+) -> Failures {
+    let named = named(comments);
+    let mut failures = report_comments(step, rule, has_check, comments);
     // The ranges of the edits that pass on their own, with their statement.
     let mut ranges: Vec<(&Range<usize>, usize)> = Vec::new();
     // The removed statements among them, and whether comments lead them.
@@ -210,13 +501,13 @@ pub(crate) fn report(step: &Step, rule: &str, has_check: bool, edits: &[Edit]) -
                     .entry(None)
                     .or_insert_with(|| Violation::new("F.1", "anchor outside the source"));
             }
-            Some(s) => match report_one(step, rule, has_check, e, s) {
+            Some(s) => match report_one(step, rule, has_check, e, s, &named) {
                 Ok(()) => {
                     ranges.push((&e.range, s));
                     if removes(step, s, e) {
                         let first = TokenIndex(e.range.start as u32);
-                        let led = step.comments(first, TriviaPosition::Leading).next();
-                        removed.insert(s, led.is_some());
+                        let led = wanted(step, first, TriviaPosition::Leading, &named);
+                        removed.insert(s, !led.is_empty());
                     }
                 }
                 Err(v) => {
@@ -322,6 +613,7 @@ fn report_one(
     has_check: bool,
     e: &Edit,
     s: usize,
+    named: &Named,
 ) -> Result<(), Violation> {
     if e.rule != rule {
         return Err(Violation::new(
@@ -347,9 +639,41 @@ fn report_one(
     }
     let whole = removes(step, s, e);
     let extended = extends(step, s, e);
+    // Pragma edits (E3): a pragma created in front of a period or comma,
+    // with the removal or change of the pseudo comment that trails it, or a
+    // pragma moved in front of the period, carrying no comment.
+    let created = created_pragma(step, e);
+    let moved = moved_pragma(step, e);
+    if let Some(p) = created {
+        let token = TokenIndex(p as u32);
+        let comment = step.comments(token, TriviaPosition::Trailing).next();
+        let unit = match named.get(&(token.0, false, 0, false)) {
+            Some(CommentChange::Remove) => true,
+            Some(CommentChange::Text(text)) => !pseudo(text),
+            _ => false,
+        };
+        if !unit || !comment.is_some_and(|c| pseudo(c.text(&step.text))) {
+            return Err(Violation::new(
+                "F.4",
+                "a pragma is created without the removal or change of the pseudo comment behind its token",
+            ));
+        }
+    }
+    if moved {
+        let t = TokenIndex(r.start as u32);
+        let lead = step.comments(t, TriviaPosition::Leading).next();
+        let trail = step.comments(t, TriviaPosition::Trailing).next();
+        if lead.is_some() || trail.is_some() {
+            return Err(Violation::new(
+                "F.4",
+                "a pragma that carries a comment is moved",
+            ));
+        }
+    }
+    let pragma_edit = created.is_some() || moved;
     for i in r.clone() {
         match step.tokens()[i].kind {
-            PERIOD if !whole && extended.is_none() => {
+            PERIOD if !whole && extended.is_none() && !pragma_edit => {
                 return Err(Violation::new("F.6", "an edit names a period"));
             }
             OPAQUE => return Err(Violation::new("F.5", "an edit names a verbatim region")),
@@ -418,7 +742,10 @@ fn report_one(
     // A pragma stays, next to a token it stood next to: the token before it
     // still stands before it, or the token after it still after it.
     let kept_at = |j: usize| e.with.get(j).and_then(Item::kept);
-    for p in r.clone().filter(|&i| step.tokens()[i].kind == PRAGMA) {
+    let pragmas = r
+        .clone()
+        .filter(|&i| !moved && step.tokens()[i].kind == PRAGMA);
+    for p in pragmas {
         let Some(j) = e.with.iter().position(|x| x.kept() == Some(p)) else {
             return Err(Violation::new("F.4", "an edit removes a pragma"));
         };
@@ -444,9 +771,9 @@ fn report_one(
     if whole {
         for i in r.clone() {
             let t = TokenIndex(i as u32);
-            let lead = step.comments(t, TriviaPosition::Leading).next();
-            let trail = step.comments(t, TriviaPosition::Trailing).next();
-            if trail.is_some() || (i > r.start && lead.is_some()) {
+            let lead = !wanted(step, t, TriviaPosition::Leading, named).is_empty();
+            let trail = !wanted(step, t, TriviaPosition::Trailing, named).is_empty();
+            if trail || (i > r.start && lead) {
                 return Err(Violation::new(
                     "F.4",
                     "a comment of a removed statement cannot keep its place",
@@ -460,12 +787,30 @@ fn report_one(
 /// Compares the output with the input statement by statement, each with
 /// its group of output statements (F.2, F.4, F.6, and F.5 for verbatim
 /// regions no edit names). The edits passed [`report`].
-pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures, Mapping) {
+pub(crate) fn compare(
+    before: &Step,
+    after: &Step,
+    edits: &[Edit],
+    comments: &[Edit],
+) -> (Failures, Mapping) {
+    let named = named(comments);
+    let created: BTreeSet<usize> = edits
+        .iter()
+        .filter_map(|e| created_pragma(before, e))
+        .collect();
+    let cx = Cx {
+        before,
+        after,
+        named: &named,
+        created: &created,
+    };
     let mut mapping = Mapping {
         tokens: vec![None; before.tokens().len()],
         edits: BTreeMap::new(),
         groups: Vec::with_capacity(before.statements.len()),
         units: BTreeMap::new(),
+        comments: BTreeMap::new(),
+        pragmas: BTreeMap::new(),
     };
     for (o, c) in units(before, edits) {
         mapping.units.insert(o, c);
@@ -488,7 +833,7 @@ pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures,
     }
     // The comments that lead removed statements, waiting for the next token
     // that stays, and those statements.
-    let mut carried: Vec<&Trivia> = Vec::new();
+    let mut carried: Vec<Want> = Vec::new();
     let mut carriers: Vec<usize> = Vec::new();
     let mut g = 0;
     for (s, &size) in sizes.iter().enumerate() {
@@ -506,7 +851,7 @@ pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures,
             }
             let first = TokenIndex(before.statements[s].start as u32);
             let n = carried.len();
-            carried.extend(before.comments(first, TriviaPosition::Leading));
+            carried.extend(wanted(before, first, TriviaPosition::Leading, &named));
             if carried.len() > n {
                 carriers.push(s);
             }
@@ -514,7 +859,7 @@ pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures,
         }
         let lead = std::mem::take(&mut carried);
         carriers.clear();
-        if let Err(v) = statement(before, after, s, edits, group, &lead, &mut mapping) {
+        if let Err(v) = statement(&cx, s, edits, group, &lead, &mut mapping) {
             failures.insert(Some(s), v);
         }
     }
@@ -527,30 +872,53 @@ pub(crate) fn compare(before: &Step, after: &Step, edits: &[Edit]) -> (Failures,
             ),
         );
     }
-    // Comments after the last token belong to no statement.
+    // Comments after the last token belong to no statement; comment edits
+    // make them a unit of their own (E3).
     let lead = TriviaPosition::Leading;
-    let eof: Vec<&Trivia> = before.comments(before.stream.eof_anchor(), lead).collect();
-    if !same(
-        before,
-        &eof,
-        after,
-        after.comments(after.stream.eof_anchor(), lead),
-    ) {
+    let (eof, out_eof) = (before.stream.eof_anchor(), after.stream.eof_anchor());
+    let want = wanted(before, eof, lead, &named);
+    let edited = named.keys().any(|k| k.0 == eof.0);
+    if same(before, &want, after, after.comments(out_eof, lead)) {
+        record(&mut mapping, out_eof, true, &want);
+    } else {
         failures.insert(
-            None,
+            edited.then_some(before.statements.len()),
             Violation::new("F.4", "the comments at the end of the file changed"),
         );
+    }
+    for p in created {
+        if let Some(&j) = mapping.edits.get(&p) {
+            mapping.pragmas.insert(p, j);
+        }
     }
     (failures, mapping)
 }
 
+/// Records where the named comments of `want` stand: on output token `t`.
+fn record(mapping: &mut Mapping, t: TokenIndex, lead: bool, want: &[Want]) {
+    for (k, w) in want.iter().enumerate() {
+        if let Some(key) = w.key {
+            mapping.comments.insert(key, (t, lead, k));
+        }
+    }
+}
+
+/// What the comparison of one statement reads besides it: the step's input
+/// and output, the comment edits, and the created pragmas by their token.
+struct Cx<'a> {
+    before: &'a Step,
+    after: &'a Step,
+    named: &'a Named<'a>,
+    created: &'a BTreeSet<usize>,
+}
+
 /// One token the output must have, with its `glued` flag: an input token,
 /// outside every range or kept by an edit (`true`), a converted comma, or a
-/// new token.
+/// new token (`true` for a created pragma, E3).
 enum Expected<'a> {
     Input(usize, bool, bool),
     Converted(usize, bool),
-    New(&'a str, bool),
+    New(&'a str, bool, bool),
 }
 
 impl Expected<'_> {
@@ -567,14 +935,14 @@ impl Expected<'_> {
 /// edits went. `carried` are the comments that led the removed statements
 /// directly in front of it; they lead its first output token.
 fn statement(
-    before: &Step,
-    after: &Step,
+    cx: &Cx,
     s: usize,
     edits: &[&Edit],
     group: Range<usize>,
-    carried: &[&Trivia],
+    carried: &[Want],
     mapping: &mut Mapping,
 ) -> Result<(), Violation> {
+    let (before, after) = (cx.before, cx.after);
     let range = before.statements[s].clone();
     let out = after.statements[group.start].start..after.statements[group.end - 1].end;
     let tokens = before.tokens();
@@ -590,6 +958,7 @@ fn statement(
     while i < range.end {
         if let Some(e) = by_start.get(&i) {
             starts.insert(i, expected.len());
+            let pragma = cx.created.contains(&e.range.start);
             for x in &e.with {
                 let kept_period =
                     matches!(x, Item::Kept { token, .. } if token.0 as usize == period);
@@ -601,7 +970,9 @@ fn statement(
                     Item::Converted { token, glued } => {
                         Expected::Converted(token.0 as usize, *glued)
                     }
-                    Item::New { text, glued } => Expected::New(text, *glued),
+                    Item::New { text, glued } => Expected::New(text, *glued, pragma),
+                    // Comment edits are compared with the comments.
+                    Item::Comment(_) => continue,
                 });
             }
             i = e.range.end;
@@ -646,7 +1017,7 @@ fn statement(
         starts: &starts,
         ends: &ends,
     };
-    let (leading, trailing) = expected_comments(before, &range, edits, &at, carried)?;
+    let (leading, trailing) = expected_comments(cx, &range, edits, &at, carried)?;
     for (j, x) in expected.iter().enumerate() {
         let o = TokenIndex((out.start + j) as u32);
         let b = after.token(o);
@@ -672,7 +1043,7 @@ fn statement(
                     ));
                 }
             }
-            Expected::New(text, glued) => {
+            Expected::New(text, glued, pragma) => {
                 if text != found || glued != b.glued {
                     return Err(Violation::new(
                         "F.2",
@@ -681,10 +1052,16 @@ fn statement(
                         ),
                     ));
                 }
+                if pragma && b.kind != PRAGMA {
+                    return Err(Violation::new(
+                        "F.2",
+                        format!("the created pragma `{text}` is no pragma in the output"),
+                    ));
+                }
                 let (invariant, what) = match b.kind {
                     COMMA => ("F.6", "a comma"),
                     COLON => ("F.6", "a colon"),
-                    PRAGMA => ("F.4", "a pragma"),
+                    PRAGMA if !pragma => ("F.4", "a pragma"),
                     OPAQUE => ("F.5", "a verbatim region"),
                     _ => ("", ""),
                 };
@@ -733,6 +1110,11 @@ fn statement(
         }
     }
     blocks(before, after, s, &group)?;
+    for (j, (lead, trail)) in leading.iter().zip(&trailing).enumerate() {
+        let o = TokenIndex((out.start + j) as u32);
+        record(mapping, o, true, lead);
+        record(mapping, o, false, trail);
+    }
     for (i, j) in pos.iter().enumerate() {
         if let Some(j) = j {
             mapping.tokens[range.start + i] = Some(TokenIndex((out.start + j) as u32));
@@ -795,7 +1177,7 @@ fn blocks(before: &Step, after: &Step, s: usize, group: &Range<usize>) -> Result
     Ok(())
 }
 
-type ByToken<'a> = Vec<Vec<&'a Trivia>>;
+type ByToken<'a> = Vec<Vec<Want<'a>>>;
 
 /// The expected output of one statement: its tokens, where each input token
 /// stands in it, where each edit starts, and where each output statement
@@ -819,12 +1201,13 @@ struct Places<'p, 'a> {
 /// output statement after the first that begins with new tokens has the
 /// leading comments of its first kept token on its first token.
 fn expected_comments<'a>(
-    before: &'a Step,
+    cx: &Cx<'a>,
     range: &Range<usize>,
     edits: &[&Edit],
     places: &Places,
-    carried: &[&'a Trivia],
+    carried: &[Want<'a>],
 ) -> Result<(ByToken<'a>, ByToken<'a>), Violation> {
+    let before = cx.before;
     let Places {
         expected,
         pos,
@@ -861,10 +1244,25 @@ fn expected_comments<'a>(
             (None, None) => return Err(Violation::new("F.2", "a token no edit names is missing")),
         };
         let token = TokenIndex(i as u32);
-        for c in before.comments(token, TriviaPosition::Leading) {
+        if cx.named.is_empty() {
+            // Without comment edits, the comments of the input as they are.
+            let input = |c| Want {
+                trivia: Some(c),
+                text: None,
+                key: None,
+            };
+            for c in before.comments(token, TriviaPosition::Leading) {
+                leading[lead_to.ok_or_else(lost)?].push(input(c));
+            }
+            for c in before.comments(token, TriviaPosition::Trailing) {
+                trailing[trail_to.ok_or_else(lost)?].push(input(c));
+            }
+            continue;
+        }
+        for c in wanted(before, token, TriviaPosition::Leading, cx.named) {
             leading[lead_to.ok_or_else(lost)?].push(c);
         }
-        for c in before.comments(token, TriviaPosition::Trailing) {
+        for c in wanted(before, token, TriviaPosition::Trailing, cx.named) {
             trailing[trail_to.ok_or_else(lost)?].push(c);
         }
     }
@@ -892,17 +1290,27 @@ fn expected_comments<'a>(
 }
 
 /// Same comments: same number, and each with the same text, syntax and
-/// placement.
+/// placement; a changed comment with its new text and its placement, an
+/// added one with its text, on a line of its own.
 fn same<'b>(
     before: &Step,
-    expected: &[&Trivia],
+    expected: &[Want],
     after: &'b Step,
     found: impl Iterator<Item = &'b Trivia>,
 ) -> bool {
     let found: Vec<&Trivia> = found.collect();
+    let placement = |t: &Trivia| match t.kind {
+        TriviaKind::Comment { placement, .. } => Some(placement),
+        _ => None,
+    };
     expected.len() == found.len()
-        && expected
-            .iter()
-            .zip(&found)
-            .all(|(a, b)| a.kind == b.kind && a.text(&before.text) == b.text(&after.text))
+        && expected.iter().zip(&found).all(|(w, b)| {
+            let text = b.text(&after.text);
+            match (w.trivia, w.text) {
+                (Some(a), None) => a.kind == b.kind && a.text(&before.text) == text,
+                (Some(a), Some(t)) => placement(a) == placement(b) && t == text,
+                (None, Some(t)) => placement(b) == Some(Placement::OwnLine) && t == text,
+                (None, None) => false,
+            }
+        })
 }

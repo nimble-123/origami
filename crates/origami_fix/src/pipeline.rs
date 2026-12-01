@@ -18,8 +18,8 @@
 //! all failures of its step at once.
 
 use crate::check::{self, Failures, Mapping, Transition};
-use crate::{Edit, Item, Release, Rule, Step, Violation, apply};
-use origami_syntax::{Code, Diagnostic, TokenIndex};
+use crate::{CommentChange, CommentEdit, Edit, Item, Release, Rule, Step, Violation, apply};
+use origami_syntax::{Code, Diagnostic, TokenIndex, TriviaPosition};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The result of [`rewrite`].
@@ -45,8 +45,13 @@ pub struct Applied {
     /// The edit's position in the rewritten source: its first new token or
     /// converted comma; without one, its first token; without any, the
     /// token after its range, for a removed statement the first token after
-    /// it, and the number of tokens when no token follows it.
+    /// it, and the number of tokens when no token follows it. For a comment
+    /// edit (E3), the token of the comment (that of a removed one).
     pub token: TokenIndex,
+    /// For a comment edit that changes or adds a comment (E3): whether the
+    /// comment leads `token`, and its index there; the position is the
+    /// comment's line.
+    pub comment: Option<(bool, usize)>,
 }
 
 /// Rewrites normalized ABAP source text with `rules` at `release`, the
@@ -74,10 +79,20 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
             Ok((step, applied, origin)) => {
                 let diagnostics = reported
                     .iter()
-                    .map(|(&s, (rule, v))| {
-                        let r = &input.statements[s];
-                        let range = input.tokens()[r.start].start..input.tokens()[r.end - 1].end;
-                        warning("statement", rule, v, range)
+                    .map(|(&s, (rule, v))| match input.statements.get(s) {
+                        Some(r) => {
+                            let range =
+                                input.tokens()[r.start].start..input.tokens()[r.end - 1].end;
+                            warning("statement", rule, v, range)
+                        }
+                        // The comments in front of the end of the file (E3).
+                        None => {
+                            let eof = input.stream.eof_anchor();
+                            let mut all = input.comments(eof, TriviaPosition::Leading);
+                            let first = all.next().map_or(0, |c| c.start);
+                            let last = all.last().map_or(first, |c| c.end);
+                            warning("comment", rule, v, first..last)
+                        }
                     })
                     .collect();
                 if applied.is_empty() {
@@ -155,12 +170,17 @@ fn run(input: &Step, rules: &[Rule], discarded: &BTreeSet<usize>) -> Result<Roun
     for _ in 0..MAX_PASSES {
         let mut edited = false;
         for rule in rules {
-            let mut edits = (rule.edits)(&step);
-            edits.retain(|e| {
-                step.statement_of(e.anchor)
-                    .is_none_or(|s| !discarded.contains(&origin[s]))
-            });
-            if edits.is_empty() {
+            // The statement of the input an edit belongs to; the comments
+            // in front of the end of the file are a unit of their own (E3).
+            let eof = input.statements.len();
+            let lift = |s: usize| origin.get(s).copied().unwrap_or(eof);
+            let all = (rule.edits)(&step);
+            let unit = |e: &Edit| check::comment_unit(&step, e).or(step.statement_of(e.anchor));
+            let (comments, edits): (Vec<Edit>, Vec<Edit>) = all
+                .into_iter()
+                .filter(|e| unit(e).is_none_or(|s| !discarded.contains(&lift(s))))
+                .partition(|e| e.comment_edit().is_some());
+            if edits.is_empty() && comments.is_empty() {
                 continue;
             }
             edited = true;
@@ -169,23 +189,24 @@ fn run(input: &Step, rules: &[Rule], discarded: &BTreeSet<usize>) -> Result<Roun
             let failed = |failures: Failures| {
                 let failures = failures
                     .into_iter()
-                    .map(|(s, v)| (s.map(|s| origin[s]), v))
+                    .map(|(s, v)| (s.map(lift), v))
                     .collect();
                 Err((rule.id, failures, units.clone()))
             };
-            let failures = check::report(&step, rule.id, rule.check.is_some(), &edits);
+            let has_check = rule.check.is_some();
+            let failures = check::report(&step, rule.id, has_check, &edits, &comments);
             if !failures.is_empty() {
                 return failed(failures);
             }
-            let after = match next(&step, &edits) {
+            let after = match next(&step, &edits, &comments) {
                 Ok(after) => after,
-                Err(v) => return failed(localize(&step, &edits, v)),
+                Err(v) => return failed(localize(&step, &edits, &comments, v)),
             };
-            let (mut failures, mapping) = check::compare(&step, &after, &edits);
+            let (mut failures, mapping) = check::compare(&step, &after, &edits, &comments);
             let t = Transition::new(&step, &after, &mapping);
             if let Some(check) = rule.check {
-                for e in &edits {
-                    let s = step.statement_of(e.anchor);
+                for e in edits.iter().chain(&comments) {
+                    let s = unit(e);
                     if !failures.contains_key(&s)
                         && let Err(v) = check(&t, e)
                     {
@@ -206,7 +227,8 @@ fn run(input: &Step, rules: &[Rule], discarded: &BTreeSet<usize>) -> Result<Roun
                     _ => follow(&mapping.tokens, a.token, end),
                 };
             }
-            // An edit unit gets one note, at its opener.
+            // An edit unit gets one note, at its opener, or at its created
+            // pragma.
             let closers: BTreeSet<usize> = step_units.iter().map(|&(_, c)| c).collect();
             applied.extend(
                 edits
@@ -218,7 +240,15 @@ fn run(input: &Step, rules: &[Rule], discarded: &BTreeSet<usize>) -> Result<Roun
                     .map(|e| Applied {
                         rule: rule.id,
                         token: position(&mapping, e),
+                        comment: None,
                     }),
+            );
+            applied.extend(
+                comments
+                    .iter()
+                    .filter_map(Edit::comment_edit)
+                    .filter(|c| !mapping.pragmas.contains_key(&(c.token.0 as usize)))
+                    .map(|c| comment_position(&mapping, c, rule.id, end)),
             );
             origin = mapping
                 .groups
@@ -238,9 +268,9 @@ fn run(input: &Step, rules: &[Rule], discarded: &BTreeSet<usize>) -> Result<Roun
 /// The output of `edits` applied to `step`: lexed, with the structural pass
 /// and the statements its groups must have (F.6), and with the step's
 /// release.
-fn next(step: &Step, edits: &[Edit]) -> Result<Step, Violation> {
+fn next(step: &Step, edits: &[Edit], comments: &[Edit]) -> Result<Step, Violation> {
     let statements: usize = check::group_sizes(step, edits).iter().sum();
-    match Step::new(apply::apply(step, edits)) {
+    match Step::new(apply::apply(step, edits, comments)) {
         Ok(mut after) if after.statements.len() == statements => {
             after.release = step.release;
             Ok(after)
@@ -261,21 +291,26 @@ fn next(step: &Step, edits: &[Edit]) -> Result<Step, Violation> {
 /// that opens a literal, a period that ends no statement). An edit unit of
 /// re-closing is applied as one, and blamed at its opener. If none fails,
 /// the whole file.
-fn localize(step: &Step, edits: &[Edit], v: Violation) -> Failures {
+fn localize(step: &Step, edits: &[Edit], comments: &[Edit], v: Violation) -> Failures {
     let opener_of: BTreeMap<usize, usize> = check::units(step, edits)
         .into_iter()
         .map(|(o, c)| (c, o))
         .collect();
-    let mut by_statement: BTreeMap<Option<usize>, Vec<Edit>> = BTreeMap::new();
+    type Unit = (Vec<Edit>, Vec<Edit>);
+    let mut by_statement: BTreeMap<Option<usize>, Unit> = BTreeMap::new();
     for e in edits {
         let s = step
             .statement_of(e.anchor)
             .map(|s| opener_of.get(&s).copied().unwrap_or(s));
-        by_statement.entry(s).or_default().push(e.clone());
+        by_statement.entry(s).or_default().0.push(e.clone());
+    }
+    for e in comments {
+        let s = check::comment_unit(step, e);
+        by_statement.entry(s).or_default().1.push(e.clone());
     }
     let failures: Failures = by_statement
         .into_iter()
-        .filter_map(|(s, edits)| next(step, &edits).err().map(|v| (s, v)))
+        .filter_map(|(s, (edits, comments))| next(step, &edits, &comments).err().map(|v| (s, v)))
         .collect();
     if failures.is_empty() {
         Failures::from([(None, v)])
@@ -294,6 +329,26 @@ fn position(mapping: &Mapping, e: &Edit) -> TokenIndex {
         .iter()
         .position(|x| matches!(x, Item::New { .. } | Item::Converted { .. }));
     TokenIndex((start + first.unwrap_or(0)) as u32)
+}
+
+/// Where a comment edit stands in its step's output (E3): the changed or
+/// added comment, or for a removed one the token it was attached to (the
+/// end, `end`, for the end of the file).
+fn comment_position(mapping: &Mapping, c: &CommentEdit, rule: &'static str, end: usize) -> Applied {
+    let lead = c.position == TriviaPosition::Leading;
+    let added = matches!(c.change, CommentChange::Add(_));
+    match mapping.comments.get(&(c.token.0, lead, c.index, added)) {
+        Some(&(token, l, k)) => Applied {
+            rule,
+            token,
+            comment: Some((l, k)),
+        },
+        None => Applied {
+            rule,
+            token: follow(&mapping.tokens, c.token, end),
+            comment: None,
+        },
+    }
 }
 
 /// Where input token `i` stands in a step's output; a removed token is

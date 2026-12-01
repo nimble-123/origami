@@ -12,10 +12,15 @@
 //! goes with it: the token after it keeps only the trivia in front of
 //! itself. A period of a split is written as a token of its own, a
 //! converted comma in the place of the comma.
+//!
+//! Comment edits (E3) leave out the comments they remove, write the new
+//! text of those they change (a `*` line in column 1) and write the lines
+//! they add in front of their token; a comment line that goes takes its
+//! line along.
 
-use crate::{Edit, Item, Step};
+use crate::{CommentChange, Edit, Item, Step};
 use origami_abap::kinds::PERIOD;
-use origami_syntax::{TokenIndex, Trivia, TriviaKind, TriviaPosition};
+use origami_syntax::{Placement, TokenIndex, Trivia, TriviaKind, TriviaPosition};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One token of the output.
@@ -33,10 +38,84 @@ struct Piece<'a> {
     split_start: Option<usize>,
 }
 
-pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
+/// A comment the output gets: an input comment (its place in the input)
+/// with its text, new or old, or an added comment line.
+#[derive(Clone, Copy)]
+struct Comment<'a> {
+    at: Option<&'a Trivia>,
+    text: &'a str,
+}
+
+pub(crate) fn apply<'a>(step: &'a Step, edits: &[Edit], comments: &'a [Edit]) -> String {
     let text = step.text.as_str();
     let tokens = step.tokens();
     let n = tokens.len();
+    // The comment edits by the comment they name: token, leading, index,
+    // added.
+    let named: BTreeMap<(usize, bool, usize, bool), &CommentChange> = comments
+        .iter()
+        .filter_map(Edit::comment_edit)
+        .map(|c| {
+            let lead = c.position == TriviaPosition::Leading;
+            let added = matches!(c.change, CommentChange::Add(_));
+            ((c.token.0 as usize, lead, c.index, added), &c.change)
+        })
+        .collect();
+    // The comments on one side of token `a` after the comment edits.
+    let effective = |a: usize, side: TriviaPosition| -> Vec<Comment<'a>> {
+        let lead = side == TriviaPosition::Leading;
+        let mut out = Vec::new();
+        let added = |out: &mut Vec<Comment<'a>>, i: usize| {
+            if let Some(CommentChange::Add(t)) = named.get(&(a, lead, i, true)) {
+                out.push(Comment { at: None, text: t });
+            }
+        };
+        let mut count = 0;
+        for (i, c) in step.comments(TokenIndex(a as u32), side).enumerate() {
+            added(&mut out, i);
+            count = i + 1;
+            match named.get(&(a, lead, i, false)) {
+                Some(CommentChange::Remove) => {}
+                Some(CommentChange::Text(t)) => out.push(Comment {
+                    at: Some(c),
+                    text: t,
+                }),
+                _ => out.push(Comment {
+                    at: Some(c),
+                    text: c.text(text),
+                }),
+            }
+        }
+        added(&mut out, count);
+        out
+    };
+    // The tokens whose comments on a side the edits name: the text around
+    // them is not copied as it stands.
+    let touched: BTreeSet<(usize, bool)> = named.keys().map(|&(a, l, ..)| (a, l)).collect();
+    // Where the removed comment lines start: their line goes with them.
+    let mut removed_lines: Vec<u32> = named
+        .iter()
+        .filter(|(_, c)| matches!(c, CommentChange::Remove))
+        .filter_map(|(&(a, l, i, _), _)| {
+            let side = if l {
+                TriviaPosition::Leading
+            } else {
+                TriviaPosition::Trailing
+            };
+            step.comments(TokenIndex(a as u32), side).nth(i)
+        })
+        .filter(|c| {
+            matches!(
+                c.kind,
+                TriviaKind::Comment {
+                    placement: Placement::OwnLine,
+                    ..
+                }
+            )
+        })
+        .map(|c| c.start)
+        .collect();
+    removed_lines.sort_unstable();
     let by_start: BTreeMap<usize, &Edit> = edits.iter().map(|e| (e.range.start, e)).collect();
     let mut pieces: Vec<Piece> = Vec::with_capacity(n);
     // The piece of each input token that is written, the first piece of
@@ -107,6 +186,7 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
                         split_start,
                     })
                 }
+                Item::Comment(_) => {}
             }
         }
         for k in e.range.clone() {
@@ -121,14 +201,37 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
     // backward; at the edges of a range, to the edit's first or last item.
     // Source order puts them in front of the target's own leading comments
     // and after its own trailing comment.
-    let mut leading: Vec<Vec<&Trivia>> = vec![Vec::new(); pieces.len()];
-    let mut trailing: Vec<Vec<&Trivia>> = vec![Vec::new(); pieces.len()];
-    for c in step.stream.trivia.iter().filter(|t| t.is_comment()) {
-        let a = c.anchor.0 as usize;
-        if a >= n {
-            continue; // end of file: copied with the text after the last token
+    let mut leading: Vec<Vec<Comment>> = vec![Vec::new(); pieces.len()];
+    let mut trailing: Vec<Vec<Comment>> = vec![Vec::new(); pieces.len()];
+    // The comments in source order, by token and side; those after the
+    // last token are written with the text after it.
+    let all: Vec<(usize, bool, Comment)> = if named.is_empty() {
+        step.stream
+            .trivia
+            .iter()
+            .filter(|t| t.is_comment() && (t.anchor.0 as usize) < n)
+            .map(|c| {
+                let lead = c.position == TriviaPosition::Leading;
+                let comment = Comment {
+                    at: Some(c),
+                    text: c.text(text),
+                };
+                (c.anchor.0 as usize, lead, comment)
+            })
+            .collect()
+    } else {
+        let mut all = Vec::new();
+        for a in 0..n {
+            for (side, lead) in [
+                (TriviaPosition::Leading, true),
+                (TriviaPosition::Trailing, false),
+            ] {
+                all.extend(effective(a, side).into_iter().map(|c| (a, lead, c)));
+            }
         }
-        let lead = c.position == TriviaPosition::Leading;
+        all
+    };
+    for (a, lead, c) in all {
         let target = match (piece_of[a], owner[a]) {
             (Some(p), _) => Some(p),
             (None, Some(e)) => {
@@ -192,12 +295,19 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
         }
     };
     let trivia = &step.stream.trivia;
+    // The line breaks between two offsets, less the lines of removed
+    // comment lines there.
     let newlines = |from: u32, to: u32| {
-        trivia[trivia.partition_point(|t| t.start < from)..]
+        let all = trivia[trivia.partition_point(|t| t.start < from)..]
             .iter()
             .take_while(|t| t.end <= to)
             .filter(|t| t.kind == TriviaKind::Newline)
-            .count()
+            .count();
+        let gone = removed_lines[removed_lines.partition_point(|&r| r < from)..]
+            .iter()
+            .take_while(|&&r| r < to)
+            .count();
+        all.saturating_sub(gone)
     };
     // Where the blanks and line breaks directly in front of `at` start, and
     // where those directly behind it end.
@@ -230,11 +340,19 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
     for (j, p) in pieces.iter().enumerate() {
         let prev = j.checked_sub(1);
         let gap = match (prev.and_then(|q| pieces[q].input), p.input) {
-            // Two input tokens that stay next to each other.
-            (Some(l), Some(r)) if l + 1 == r && p.glued == tokens[r].glued => {
+            // Two input tokens that stay next to each other, with no comment
+            // edit between them.
+            (Some(l), Some(r))
+                if l + 1 == r
+                    && p.glued == tokens[r].glued
+                    && !touched.contains(&(l, false))
+                    && !touched.contains(&(r, true)) =>
+            {
                 span(tokens[l].end, tokens[r].start).to_string()
             }
-            (None, Some(0)) if j == 0 => span(0, tokens[0].start).to_string(),
+            (None, Some(0)) if j == 0 && !touched.contains(&(0, true)) => {
+                span(0, tokens[0].start).to_string()
+            }
             _ => {
                 let trail = prev.map_or(&[][..], |q| trailing[q].as_slice());
                 let lead = leading[j].as_slice();
@@ -336,35 +454,56 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
                         newlines(from, own.next().map_or(tokens[k].start, |c| c.start))
                     });
                     let behind = |c: &Trivia| newlines(c.end, blank_to(c.end));
-                    let (mut last, mut lines) = (None::<&Trivia>, false);
-                    for &c in trail {
-                        let from = blank_from(c.start);
+                    let (mut last, mut lines, mut wrote) = (None::<&Trivia>, false, false);
+                    for c in trail {
+                        let Some(t) = c.at else { continue };
+                        let from = blank_from(t.start);
                         if at == Some(from) {
-                            s.push_str(span(from, c.start));
+                            s.push_str(span(from, t.start));
                         } else {
                             s.push(' ');
                         }
-                        s.push_str(c.text(text));
-                        (at, last) = (Some(c.end), Some(c));
+                        s.push_str(c.text);
+                        (at, last, wrote) = (Some(t.end), Some(t), true);
                     }
-                    let breaks = |last: Option<&Trivia>, lines: bool, own: usize| {
+                    let breaks = |last: Option<&Trivia>, lines: bool, wrote: bool, own: usize| {
                         let b = last.map_or(0, behind).max(if lines { own } else { front });
-                        if prev.is_none() && last.is_none() {
+                        if prev.is_none() && !wrote {
                             b
                         } else {
                             b.max(1)
                         }
                     };
-                    for &c in lead {
-                        let from = blank_from(c.start);
-                        if at == Some(from) {
-                            s.push_str(span(from, c.start));
-                        } else {
-                            s.push_str(&"\n".repeat(breaks(last, lines, newlines(from, c.start))));
-                            s.push_str(indent(text, c.start));
+                    for c in lead {
+                        match c.at {
+                            Some(t) => {
+                                let from = blank_from(t.start);
+                                if at == Some(from) {
+                                    s.push_str(span(from, t.start));
+                                } else {
+                                    let own = newlines(from, t.start);
+                                    s.push_str(&"\n".repeat(breaks(last, lines, wrote, own)));
+                                    s.push_str(indent(text, t.start));
+                                }
+                                (at, last) = (Some(t.end), Some(t));
+                            }
+                            // An added comment line, indented as the token.
+                            None => {
+                                s.push_str(&"\n".repeat(breaks(last, lines, wrote, 1).max(1)));
+                                let line = place.map_or(p.line_of, |k| tokens[k].start);
+                                s.push_str(indent(text, line));
+                                (at, last) = (None, None);
+                            }
                         }
-                        s.push_str(c.text(text));
-                        (at, last, lines) = (Some(c.end), Some(c), true);
+                        if c.text.starts_with('*') {
+                            // A `*` comment line starts in column 1.
+                            let keep = s.trim_end_matches([' ', '\t']).len();
+                            if s[..keep].ends_with('\n') || keep == 0 && out.ends_with('\n') {
+                                s.truncate(keep);
+                            }
+                        }
+                        s.push_str(c.text);
+                        (lines, wrote) = (true, true);
                     }
                     let from = place.map(|k| blank_from(tokens[k].start));
                     match (place, from) {
@@ -383,7 +522,7 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
                             let behind_removed =
                                 place.is_some_and(|k| removed_ends.binary_search(&k).is_ok());
                             let own = if behind_removed { front } else { 0 };
-                            s.push_str(&"\n".repeat(breaks(last, lines, own)));
+                            s.push_str(&"\n".repeat(breaks(last, lines, wrote, own)));
                             s.push_str(indent_for(line, p));
                         }
                     }
@@ -402,28 +541,99 @@ pub(crate) fn apply(step: &Step, edits: &[Edit]) -> String {
     // last statement is removed, or added statements follow it), the comments
     // that trail that piece come first, and those of the last token are
     // already written.
-    let end = tokens[n - 1].end as usize;
-    match pieces.last() {
-        Some(p) if p.input == Some(n - 1) => out.push_str(&text[end..]),
+    // A file of comments alone has no token.
+    let last_token = n.checked_sub(1);
+    let end = last_token.map_or(0, |k| tokens[k].end as usize);
+    let rest = match pieces.last() {
+        None if last_token.is_none() => 0,
+        Some(p) if p.input == last_token && !touched.contains(&(n.wrapping_sub(1), false)) => end,
         last => {
             if let Some(p) = last {
                 let mut at = p.input.map(|k| tokens[k].end);
-                for &c in &trailing[pieces.len() - 1] {
-                    let from = blank_from(c.start);
+                for c in &trailing[pieces.len() - 1] {
+                    let Some(t) = c.at else { continue };
+                    let from = blank_from(t.start);
                     if at == Some(from) {
-                        out.push_str(span(from, c.start));
+                        out.push_str(span(from, t.start));
                     } else {
                         out.push(' ');
                     }
-                    out.push_str(c.text(text));
-                    at = Some(c.end);
+                    out.push_str(c.text);
+                    at = Some(t.end);
                 }
             }
-            let own = step.comments(TokenIndex((n - 1) as u32), TriviaPosition::Trailing);
-            let from = own.last().map_or(end, |c| c.end as usize);
-            out.push_str(&text[from..]);
+            let own = step.comments(
+                TokenIndex(n.saturating_sub(1) as u32),
+                TriviaPosition::Trailing,
+            );
+            own.last().map_or(end, |c| c.end as usize)
+        }
+    };
+    // The comments after the last token, with their comment edits.
+    if !touched.contains(&(n, true)) {
+        out.push_str(&text[rest..]);
+        return out;
+    }
+    let mut at = rest;
+    let wanted = effective(n, TriviaPosition::Leading);
+    for c in &wanted {
+        match c.at {
+            Some(t) => {
+                // The removed lines in between go with their text.
+                let (start, end) = (t.start as usize, t.end as usize);
+                let line = text[..start].rfind('\n').map_or(0, |k| k + 1).max(at);
+                out.push_str(&cut(text, at, line, &step.stream.trivia, &removed_lines));
+                if c.text.starts_with('*') {
+                    out.push_str(c.text);
+                } else {
+                    out.push_str(&text[line..start]);
+                    out.push_str(c.text);
+                }
+                at = end;
+            }
+            None => {
+                if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                out.push_str(c.text);
+                out.push('\n');
+            }
         }
     }
+    out.push_str(&cut(
+        text,
+        at,
+        text.len(),
+        &step.stream.trivia,
+        &removed_lines,
+    ));
+    out
+}
+
+/// The text from `from` to `to` without the lines of the removed comment
+/// lines that start there.
+fn cut(text: &str, from: usize, to: usize, trivia: &[Trivia], removed: &[u32]) -> String {
+    let mut out = String::new();
+    let mut at = from;
+    for &r in &removed[removed.partition_point(|&r| (r as usize) < from)..] {
+        let r = r as usize;
+        if r >= to {
+            break;
+        }
+        let line = text[..r].rfind('\n').map_or(0, |k| k + 1).max(at);
+        let end = trivia
+            .iter()
+            .find(|t| t.start as usize == r)
+            .map_or(r, |t| t.end as usize);
+        let end = if text[end..].starts_with('\n') {
+            end + 1
+        } else {
+            end
+        };
+        out.push_str(&text[at..line]);
+        at = end.min(to);
+    }
+    out.push_str(&text[at..to]);
     out
 }
 

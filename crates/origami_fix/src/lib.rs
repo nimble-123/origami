@@ -28,7 +28,7 @@ pub use pipeline::{Applied, Rewritten, rewrite};
 pub use release::Release;
 pub use step::Step;
 
-use origami_syntax::TokenIndex;
+use origami_syntax::{TokenIndex, TriviaPosition};
 use std::ops::Range;
 
 /// A rewrite rule: finds the places to rewrite in one step's input.
@@ -97,13 +97,19 @@ pub fn rule_ids() -> impl Iterator<Item = &'static str> {
 /// added statement ended by a new period, adds statements. An `IF` whose
 /// added statements end with `ENDIF.` re-closes its block when an edit of
 /// the same step removes the `ENDIF` it pairs with ([`Step::block_pair`]).
+///
+/// Engine stage E3: an edit with an empty range and one [`Item::Comment`]
+/// is a comment edit ([`Edit::comment`]); a created or moved pragma is a
+/// token edit of a fixed shape (docs/REWRITES.md, "Comment and pragma
+/// edits").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
     /// The ID of the rule that reports the edit.
     pub rule: &'static str,
     /// The token the rule's pattern starts from; it lies in `range`.
     pub anchor: TokenIndex,
-    /// The input tokens the edit replaces, as token indices; not empty.
+    /// The input tokens the edit replaces, as token indices; not empty,
+    /// except for a comment edit, where it is empty at the comment's token.
     pub range: Range<usize>,
     /// What stands in their place in the output, in order.
     pub with: Vec<Item>,
@@ -123,6 +129,56 @@ pub enum Item {
     /// the statement. It counts as a kept token, so each token of the range
     /// is kept at most once, as `Kept` or as `Converted`.
     Converted { token: TokenIndex, glued: bool },
+    /// The only item of a comment edit (E3): no token.
+    Comment(CommentEdit),
+}
+
+/// A comment edit (E3): one comment, named by the token it is attached to
+/// (the end-of-file anchor, the number of tokens, for the comments after
+/// the last token), its side and its index among the comments on that side
+/// of that token, and what happens to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentEdit {
+    pub token: TokenIndex,
+    pub position: TriviaPosition,
+    /// For an added comment, the index it gets among the comments that lead
+    /// `token`, counted in the input.
+    pub index: usize,
+    pub change: CommentChange,
+}
+
+/// What a comment edit does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommentChange {
+    /// The comment gets this text, one line, its whole text (`" new`,
+    /// `* new`); it keeps its token, side, index and placement.
+    Text(String),
+    /// The comment is removed, a comment line with its line.
+    Remove,
+    /// A comment line with this text (starting with `"`) is inserted at
+    /// `index` among the comments that lead `token`.
+    Add(String),
+}
+
+impl Edit {
+    /// The comment edit `c` of rule `rule`.
+    pub fn comment(rule: &'static str, c: CommentEdit) -> Edit {
+        let t = c.token.0 as usize;
+        Edit {
+            rule,
+            anchor: c.token,
+            range: t..t,
+            with: vec![Item::Comment(c)],
+        }
+    }
+
+    /// The comment edit, for an edit made by [`Edit::comment`].
+    pub fn comment_edit(&self) -> Option<&CommentEdit> {
+        match self.with.as_slice() {
+            [Item::Comment(c)] if self.range.is_empty() => Some(c),
+            _ => None,
+        }
+    }
 }
 
 impl Item {
@@ -155,6 +211,7 @@ impl Item {
             Item::Kept { glued, .. } | Item::New { glued, .. } | Item::Converted { glued, .. } => {
                 *glued
             }
+            Item::Comment(_) => false,
         }
     }
 
@@ -162,7 +219,7 @@ impl Item {
     pub fn kept(&self) -> Option<usize> {
         match self {
             Item::Kept { token, .. } | Item::Converted { token, .. } => Some(token.0 as usize),
-            Item::New { .. } => None,
+            Item::New { .. } | Item::Comment(_) => None,
         }
     }
 
@@ -172,7 +229,7 @@ impl Item {
         match self {
             Item::New { text, .. } => text == ".",
             Item::Converted { .. } => true,
-            Item::Kept { .. } => false,
+            Item::Kept { .. } | Item::Comment(_) => false,
         }
     }
 }

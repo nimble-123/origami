@@ -214,6 +214,7 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
                     Item::New { text, .. } => text.chars().count(),
                     Item::Kept { token, .. } => step.token_text(*token).chars().count(),
                     Item::Converted { .. } => 1,
+                    Item::Comment(_) => 0,
                 };
                 s + usize::from(j > 0 && !x.glued())
             })
