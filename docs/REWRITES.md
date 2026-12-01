@@ -2884,12 +2884,12 @@ name position.
   origami leaves it. Expected: 0.
 * `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
   changes a verbatim region (F.5). On the corpus 1.
-* `comment-moved`: in a statement of key `comment`, ABAP Cleaner moves a
-  comment that trailed the token in front of `RECEIVING` behind the
-  statement, where it leads the next one; that next statement then
-  differs by this comment alone. origami moves no comment. On the corpus
-  1 (`ABAP-SDK-for-Azure`, `zcl_adf_service_reprocess.clas.abap`, the
-  `ENDMETHOD` after line 405).
+* `comment-moved`: in a call that ABAP Cleaner rewrites and origami
+  leaves (any of the keys above), ABAP Cleaner moves a comment that
+  trailed the token in front of `RECEIVING` behind the statement, where
+  it leads the next one; that next statement then differs by this comment
+  alone. origami moves no comment. On the corpus 1 (`ABAP-SDK-for-Azure`,
+  `zcl_adf_service_reprocess.clas.abap`, the `ENDMETHOD` after line 405).
 * Same in both: 18 statements; receivers that are local variables and
   inline declarations with `DATA` and `FINAL`, calls over `->`, `=>` and a
   namespace, `EXPORTING` and `IMPORTING` kept. Left by both: `EXCEPTIONS`,
