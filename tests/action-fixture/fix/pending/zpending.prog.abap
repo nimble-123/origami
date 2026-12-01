@@ -1,0 +1,4 @@
+REPORT zpending.
+IF a EQ 1 AND NOT b IS INITIAL.
+  WRITE / `x`.
+ENDIF.

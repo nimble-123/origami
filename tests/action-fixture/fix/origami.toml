@@ -1,0 +1,3 @@
+# Used by the "action" job of .github/workflows/ci.yml: `origami fix` through the action.
+[fix]
+rules = ["ABAP-FIX-001", "ABAP-FIX-002"]

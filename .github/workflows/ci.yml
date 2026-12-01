@@ -194,6 +194,39 @@ jobs:
           args: --check --no-config tests/action-fixture
       - name: The pinned binary is the one that runs
         run: origami --version | grep -q '^origami 0\.4\.2 '
+      # `origami fix` through the action, with the rules of
+      # tests/action-fixture/fix/origami.toml. It exists since v0.6.0, hence
+      # another pin; a second use for another version replaces the binary.
+      - name: fix --check passes on code that needs no rewrite
+        uses: ./
+        with:
+          version: v0.6.0
+          args: fix --check tests/action-fixture/fix/fixed
+      - name: fix --check fails on a pending rewrite
+        id: pending
+        continue-on-error: true
+        uses: ./
+        with:
+          version: v0.6.0
+          args: fix --check tests/action-fixture/fix/pending
+      - name: The failure is the exit code 1 of a pending rewrite
+        env:
+          OUTCOME: ${{ steps.pending.outcome }}
+        run: |
+          origami --version | grep -q '^origami 0\.6\.0 '
+          test "$OUTCOME" = failure
+          code=0
+          origami fix --check tests/action-fixture/fix/pending || code=$?
+          test "$code" -eq 1
+      - name: fix without --check rewrites the file
+        uses: ./
+        with:
+          version: v0.6.0
+          args: fix tests/action-fixture/fix/pending
+      - name: The file has the rewrites, and a second check passes
+        run: |
+          grep -qx 'IF a = 1 AND b IS NOT INITIAL\.' tests/action-fixture/fix/pending/zpending.prog.abap
+          origami fix --check tests/action-fixture/fix/pending
 
   extension-os:
     name: extension (${{ matrix.os }})
