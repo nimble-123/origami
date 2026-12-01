@@ -181,6 +181,19 @@ fn rejected_for(r: &Rewritten, what: &str) {
     assert!(m.contains(what), "not for {what}: {m}");
 }
 
+/// Rejected by the generic checker (F.6) for a scope it cannot read: an
+/// unreadable annotation or a comment inside one. The rule's check rejects
+/// the same scopes by Pattern 1; `cds_fix_001.rs` tests that apart.
+#[track_caller]
+fn unreadable(r: &Rewritten) {
+    let m = rejected(r);
+    assert!(m.contains("check F.6 "), "not F.6: {m}");
+    assert!(
+        m.contains("an annotation the checker cannot read or a comment inside an annotation"),
+        "not for the scope: {m}"
+    );
+}
+
 // ---- the examples ------------------------------------------------------------------------
 
 #[test]
@@ -395,20 +408,26 @@ fn comments_in_front_of_and_behind_the_run_stay() {
 
 #[test]
 fn example_a_comment_between_two_runs() {
-    // The specification reports both edits in one step; the engine on main
-    // still refuses two ranges that touch (F.2), so the check judges each
-    // edit in a step of its own here.
-    let c = "// a comment between two runs: two edits, which meet at the comment";
-    let src = format!("@A.b.c: 1\n@A.b.d: 2\n{c}\n@E.f.g: 'x'\n@E.f.h: 'y'\n{VIEW}");
-    let r = ddls(&src, "@A.b.c: 1\n@A.b.d: 2", "@A.b: { c: 1, d: 2 }");
-    accepted(
-        &r,
-        &format!("@A.b: {{ c: 1, d: 2 }}\n{c}\n@E.f.g: 'x'\n@E.f.h: 'y'\n{VIEW}"),
+    // Two edits in one step, which meet at the comment.
+    let src = "@A.b.c: 1\n@A.b.d: 2\n\
+               // a comment between two runs: two edits, which meet at the comment\n\
+               @E.f.g: 'x'\n@E.f.h: 'y'\n\
+               define view entity Z as select from t { key k }\n";
+    let r = edits(
+        Language::Ddls,
+        src,
+        &[
+            ("@A.b.c: 1\n@A.b.d: 2", "@A.b: { c: 1, d: 2 }"),
+            ("@E.f.g: 'x'\n@E.f.h: 'y'", "@E.f: { g: 'x', h: 'y' }"),
+        ],
     );
-    let r = ddls(&src, "@E.f.g: 'x'\n@E.f.h: 'y'", "@E.f: { g: 'x', h: 'y' }");
     accepted(
         &r,
-        &format!("@A.b.c: 1\n@A.b.d: 2\n{c}\n@E.f: {{ g: 'x', h: 'y' }}\n{VIEW}"),
+        &format!(
+            "@A.b: {{ c: 1, d: 2 }}\n\
+             // a comment between two runs: two edits, which meet at the comment\n\
+             @E.f: {{ g: 'x', h: 'y' }}\n{VIEW}"
+        ),
     );
 }
 
@@ -465,10 +484,10 @@ fn a_scope_with_an_unreadable_annotation_is_left() {
     ] {
         // Behind the run, in its scope.
         let r = ddls(&format!("{TWO}\n{rest}\n{VIEW}"), TWO, NESTED);
-        rejected_for(&r, "Pattern 1");
+        unreadable(&r);
         // In front of it: the annotation reaches as far as its brackets.
         let r = ddls(&format!("{rest}\n{TWO}\n{VIEW}"), TWO, NESTED);
-        rejected_for(&r, "Pattern 1");
+        unreadable(&r);
     }
 }
 
@@ -523,16 +542,16 @@ fn a_value_that_a_glued_token_continues_is_unreadable() {
                 with,
             }]
         });
-        rejected_for(&r, "Pattern 1");
+        unreadable(&r);
     }
 }
 
 #[test]
 fn a_scope_with_a_comment_inside_an_annotation_is_left() {
     let src = format!("{TWO}\n// split\n@X: {{ y: 1, // inside\n z: 2 }}\n{VIEW}");
-    rejected_for(&ddls(&src, TWO, NESTED), "Pattern 1");
+    unreadable(&ddls(&src, TWO, NESTED));
     let src = format!("{TWO}\n// split\n@X: {{ y: 1, /* inside */ z: 2 }}\n{VIEW}");
-    rejected_for(&ddls(&src, TWO, NESTED), "Pattern 1");
+    unreadable(&ddls(&src, TWO, NESTED));
 }
 
 #[test]
@@ -800,16 +819,16 @@ fn the_documentation_example_of_both_writings() {
 fn not_rewritten_the_examples_of_the_readings() {
     // `[ ]` is unreadable, one scope with the run behind it.
     let r = ddls(&format!("@X: [ ] {TWO}\n{VIEW}"), TWO, NESTED);
-    rejected_for(&r, "Pattern 1");
+    unreadable(&r);
     // `1E5` is unreadable and reaches over `E5`: one scope with `@A.b.d`.
     let src = format!("@A.b.c: 1E5 @A.b.d: 2 @A.b.e: 3\n{VIEW}");
     let r = ddls(&src, "@A.b.d: 2 @A.b.e: 3", "@A.b: { d: 2, e: 3 }");
-    rejected_for(&r, "Pattern 1");
+    unreadable(&r);
     // A comment inside an annotation of the other run.
     let src = format!(
         "{TWO}\n// a comment between the runs\n@E.f.g: 'x' @E.f.h: /* inside */ 'y'\n{VIEW}"
     );
-    rejected_for(&ddls(&src, TWO, NESTED), "Pattern 1");
+    unreadable(&ddls(&src, TWO, NESTED));
     // `a.b.c` twice in lower case.
     let src = format!("@A.b.c: 1 @A.b.d: 2 @a.B.C: 3\n{VIEW}");
     let r = ddls(
@@ -825,11 +844,11 @@ fn an_unreadable_annotation_reaches_over_its_glued_tokens() {
     // Without a colon: `-y` is glued to `@X`, so `@X-y` reaches up to the
     // run, which stays in its scope.
     let r = ddls(&format!("@X-y {TWO}\n{VIEW}"), TWO, NESTED);
-    rejected_for(&r, "Pattern 1");
+    unreadable(&r);
     // A blank ends it: `@X: foo` and the run are one scope, `@X: foo bar`
     // and the run are not.
     let r = ddls(&format!("@X: foo {TWO}\n{VIEW}"), TWO, NESTED);
-    rejected_for(&r, "Pattern 1");
+    unreadable(&r);
     let r = ddls(&format!("@X: foo bar {TWO}\n{VIEW}"), TWO, NESTED);
     accepted(&r, &format!("@X: foo bar {NESTED}\n{VIEW}"));
 }
