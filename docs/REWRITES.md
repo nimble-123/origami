@@ -302,9 +302,9 @@ gives N(c):
 | 2 | not one relational expression | `NOT ( c )`: the new tokens `NOT` and `(` in front, `)` behind, none glued |
 | 3 | starts with the operator word `NOT` | c without that `NOT` |
 | 4 | one operator word, a comparison operator, with tokens of c in front of it and after it | c with that operator replaced by its complement |
-| 5 | operator words `IS`, or `IS` `NOT` next to each other | c with a new `NOT` after `IS`, or without that `NOT` |
-| 6 | operator words `IN`, or `NOT` `IN` next to each other | c with a new `NOT` in front of `IN`, or without that `NOT` |
-| 7 | operator words `BETWEEN` `AND`, or `NOT` `BETWEEN` `AND` with `NOT` next to `BETWEEN` | c with a new `NOT` in front of `BETWEEN`, or without that `NOT` |
+| 5 | operator words `IS`, or `IS` `NOT` with `NOT` the token directly after `IS` | c with a new `NOT` after `IS`, or without that `NOT` |
+| 6 | operator words `IN`, or `NOT` `IN` with `NOT` the token directly in front of `IN` | c with a new `NOT` in front of `IN`, or without that `NOT` |
+| 7 | operator words `BETWEEN` `AND`, or `NOT` `BETWEEN` `AND` with `NOT` the token directly in front of `BETWEEN` | c with a new `NOT` in front of `BETWEEN`, or without that `NOT` |
 | 8 | any other | `NOT c`: the new token `NOT` in front, not glued |
 
 Complements (line 4), written as new tokens in upper case:
@@ -319,8 +319,16 @@ Complements (line 4), written as new tokens in upper case:
 | `<=` `LE` `=<` | `>` |
 | `CO` / `CN`, `CA` / `NA`, `CS` / `NS`, `CP` / `NP` | each other |
 
-Kept: every token of c that the line does not name, with its comments.
-Removed: the `NOT` of lines 3, 5, 6 and 7, the operator of line 4.
+In lines 5 to 7, the operator words of c are exactly the ones the line
+names, in that order, and "directly after" and "directly in front of" mean
+the adjacent token of c: `a IS NOT INITIAL` and `a NOT IN r` match, and so
+does `a NOT BETWEEN 1 AND 5`.
+
+Kept: every token of c that the line does not name, with its comments and
+its `glued` flag. Removed: the `NOT` of lines 3, 5, 6 and 7, the operator
+of line 4. New: the complement of line 4 takes the `glued` flag of the
+operator it replaces; every other new token (`NOT`,
+`(`, `)`) is not glued. Every new word is written in upper case.
 
 **Why these lines.** Topic `ABENLOGEXP_NOT`: "`NOT` negates a logical
 expression", and "The operator `NOT` binds stronger than `AND`, `OR`, and
@@ -5375,20 +5383,27 @@ conditions"). Minimum release: none. The rule needs engine stage E2b
 
 1. Its first token is the `WORD` `CHECK` in keyword position, the second
    token is not the word `SELECT-OPTIONS`, and S holds no `COLON`, `COMMA`
-   or `PRAGMA`. c is the tokens after `CHECK`, without the period.
+   or `PRAGMA`. c is the tokens after `CHECK`, without the period, at
+   least one: a `CHECK.` without a condition is not rewritten.
 2. S lies in a loop (section "Terms", "Blocks": `LOOP`, `DO`, `WHILE`,
    `SELECT`, `WITH`, `PROVIDE`).
 3. S does not lie in a `CLEANUP` block: for no `TRY` block that S lies in
-   does a `CLEANUP` statement of that block stand in front of S.
+   does a `CLEANUP` statement of that block stand in front of S. Only the
+   `TRY` blocks that enclose S count: the `CLEANUP` of a `TRY` block that
+   ended in front of S, one nested in a `TRY` block around S included,
+   does not.
 4. N(c) exists (not line 1 of "Negated conditions").
 5. No comment is attached to a token of S, except comments that lead
    `CHECK` and an end-of-line comment behind the period.
 
 **After.** One edit, its anchor `CHECK`, its range S with its period. The
-sequence: a new `IF` in the place of `CHECK`, N(c), the kept period, and
-the added statements `CONTINUE.` and `ENDIF.` (new tokens; the periods
-glued). The comments that led `CHECK` lead `IF`; an end-of-line comment
-behind the period stays behind `IF … .`.
+sequence: a new `IF` in the place of `CHECK`, with the `glued` flag of
+`CHECK`, N(c), the kept period, and the added statements `CONTINUE.` and
+`ENDIF.` (new tokens; `CONTINUE` and `ENDIF` not glued, their periods
+glued). Kept tokens, the kept period included, keep their `glued` flag;
+every new word is written in upper case (`check` becomes `IF`). The
+comments that led `CHECK` lead `IF`; an end-of-line comment behind the
+period stays behind `IF … .`.
 
 **Why the conditions.** Topic `ABAPCHECK_LOOP`: "Within a loop, `CHECK
 log_exp` has the same effect as: `IF NOT log_exp. CONTINUE. ENDIF.`"; and
@@ -5418,7 +5433,8 @@ evaluated").
 **Excluded, and why:**
 
 * `CHECK` outside loops: ABAP-FIX-028.
-* `CHECK SELECT-OPTIONS`, chains of two or more, pragmas: condition 1.
+* `CHECK SELECT-OPTIONS`, `CHECK.` without a condition, chains of two or
+  more, pragmas: condition 1.
 * `CHECK sel` with a selection table alone (the obsolete short form):
   condition 4.
 * `CHECK` in a `CLEANUP` block: condition 3.
@@ -5447,11 +5463,36 @@ before: CHECK ls_item-id NOT IN lt_range.
 after:  IF ls_item-id IN lt_range.
           CONTINUE.
         ENDIF.
+
+before: TRY.
+            TRY.
+                lv_x = 1.
+              CLEANUP.
+                CLEAR lv_x.
+            ENDTRY.
+            CHECK lv_x = 1.
+          CATCH cx_root.
+        ENDTRY.
+after:  TRY.
+            TRY.
+                lv_x = 1.
+              CLEANUP.
+                CLEAR lv_x.
+            ENDTRY.
+            IF lv_x <> 1.
+              CONTINUE.
+            ENDIF.
+          CATCH cx_root.
+        ENDTRY.
 ```
+
+In the last example the inner `TRY` block ended in front of the `CHECK`,
+so its `CLEANUP` does not count, and the outer one has none (condition 3).
 
 Not rewritten:
 
 ```abap
+CHECK.                                   " no condition: condition 1
 CHECK: lv_a IS BOUND, lv_b IS BOUND.     " a chain: condition 1
 CHECK sel.                               " a selection table: condition 4
 CHECK lv_x = 1 " the first
@@ -5504,7 +5545,10 @@ E2b (added statements).
    order of the file, whose lead word is not `CHECK`, `ASSERT`,
    `BREAK-POINT` or `LOG-POINT`. P is not the opener of S's procedure, and
    P's lead word is not `DATA`, `TYPES`, `CONSTANTS`, `STATICS`,
-   `FIELD-SYMBOLS` or `INCLUDE`.
+   `FIELD-SYMBOLS` or `INCLUDE`. Every other statement can be P, one
+   without a lead word (section ABAP-FIX-003) included: an empty
+   statement (section ABAP-FIX-022) or an inline declaration such as
+   `DATA(lv_x) = 1.` in front of S is P, and S is rewritten.
 5. The file holds no `DEFINE` statement.
 6. As conditions 4 and 5 of ABAP-FIX-027.
 
@@ -5564,6 +5608,13 @@ before: CLEAR et_messages.
         CHECK it_booking IS NOT INITIAL.
 after:  CLEAR et_messages.
         IF it_booking IS INITIAL.
+          RETURN.
+        ENDIF.
+
+before: DATA(lv_n) = lines( it_items ).
+        CHECK lv_n > 0.
+after:  DATA(lv_n) = lines( it_items ).
+        IF lv_n <= 0.
           RETURN.
         ENDIF.
 ```
@@ -5699,7 +5750,9 @@ closer D (section "Terms", "Blocks"), **qualifies** when:
    `PRAGMA`, `COLON` or `COMMA`, and no `ELSE` or `ELSEIF` statement
    belongs to I.
 2. B, the number of statements between F and D (nested ones included), is
-   at least 8 and at least A / 2.
+   at least 8 and at least A / 2, compared exactly as 2 · B ≥ A, without
+   rounding: with A = 17, a block of 8 statements does not qualify, one of
+   9 does.
 3. No statement whose innermost block is I has the lead word `RAISE`,
    `MESSAGE`, `RETURN` or `EXIT` (exceptional logic).
 4. N(c) exists for c, the tokens of F after `IF` without the period.
@@ -5710,12 +5763,19 @@ closer D (section "Terms", "Blocks"), **qualifies** when:
 The **end chain** of L: I1 is the `IF` block whose closer stands directly
 in front of E; I2 the one whose closer stands directly in front of I1's
 closer, and so on. The rule takes the blocks of the end chain from I1 on,
-as long as each qualifies.
+as long as each qualifies, and rewrites all blocks it takes in one step,
+from the outermost, I1, inwards. An edit that re-closes a block of the end
+chain while a block of the chain around it is not re-closed in the same
+step is not this rule's "After".
 
 **After.** For each block taken, one edit unit (E2b): F becomes `IF N(c).`
 with the added statements `CONTINUE.` and `ENDIF.` (a re-closing: the
-anchor `IF`, the range F with its period, the sequence `IF`, N(c), the
-kept period and the new tokens), and D is removed (a removed statement).
+anchor `IF`, the range F with its period, and as sequence the kept `IF`
+of F with its `glued` flag, N(c), the kept period and the new tokens
+`CONTINUE`, `.`, `ENDIF`, `.`), and D is removed (a removed statement, its
+anchor the `ENDIF` token, D's first token). The new words are written in
+upper case and not glued, the two new periods glued; kept tokens keep
+their `glued` flag, and N(c) is written as in "Negated conditions".
 The statements between F and D stay as they are, one level further out.
 Comment lines in front of D lead the token after D, which `format` keeps in
 front of the next statement.
@@ -5836,9 +5896,13 @@ does. Minimum release: none. The rule needs engine stage E2b.
 **Pattern.** As ABAP-FIX-030, with a procedure (`METHOD`, `FORM`,
 `FUNCTION`) in the place of L, its closer in the place of E, and the added
 statements `RETURN.` and `ENDIF.`. A is the number of statements between
-the procedure's opener and its closer.
+the procedure's opener and its closer; condition 2 compares exactly as
+there, 2 · B ≥ A.
 
-**After.** As ABAP-FIX-030, with `RETURN` in the place of `CONTINUE`.
+**After.** As ABAP-FIX-030, with `RETURN` in the place of `CONTINUE`: the
+kept `IF` with its `glued` flag, the removed `ENDIF` statement anchored at
+its `ENDIF` token, the whole end chain from I1 inwards in one step, and the
+same `glued` flags and letter case.
 
 **Why the conditions.** As ABAP-FIX-030, with `RETURN` for `CONTINUE`:
 topic `ABAPRETURN`, "This statement immediately terminates the current
