@@ -61,6 +61,38 @@ A rule ships only when all three hold, the third in the committed result. The do
 equivalence is shown against ABAP Cleaner and abaplint, not against the ABAP
 compiler.
 
+### Rules that rest on a released SAP class
+
+Added on 2026-12-02. Some rewrites replace the call of one method of a
+released SAP class by the call of another (`assert_equals` by
+`assert_true`). That the two calls behave alike cannot be read from the
+tokens; it rests on the class. The owner admits such rules, as an
+exception to "Which rules are admitted", under a second, marked **proof
+basis: "released SAP class"**:
+
+- The class is released (API state "released") and the rule names it.
+  `docs/REWRITES.md` lists every property of the class the rewrite relies
+  on and marks each as documented, with the documentation quoted, or as
+  undocumented, seen only in the class's signature or source. The pattern
+  is restricted so that the rewrite relies on nothing else.
+- Every undocumented property has a test, written into `docs/REWRITES.md`
+  with its expected result, that the owner runs on a system. The rule
+  ships only when the results are recorded there and agree; a result that
+  disagrees makes the rule "not planned" again.
+- The three proofs above still apply. They prove the rewrite against its
+  specification; the tests prove the properties of the class, for the
+  release they ran on.
+- Such a rule is marked wherever rules are listed: a first line "Proof
+  basis: released SAP class" in its section of `docs/REWRITES.md`, a tag
+  next to "planned" or "implemented" on the comparison page, the same mark
+  in the configuration reference. No preset switches it on.
+
+The basis is weaker than the tokens: a later release of the class could
+change a property, and a class of the same name in another include of the
+program is not visible. Rules with this basis: `ASSERT_EQUALS_BOOLEAN`
+(ABAP-FIX-018) and `ASSERT_EQUALS_SUBRC` (ABAP-FIX-019), both on
+`CL_ABAP_UNIT_ASSERT`.
+
 ### Pipeline and configuration
 
 - `fix` rewrites first and formats afterwards. The formatter's token
@@ -112,12 +144,15 @@ compiler.
 The 53 ABAP Cleaner rules of issues #131 to #137, classified on 2026-11-30
 and revised on 2026-12-01, when the specifications of `ASSERT_EQUALS_BOOLEAN`
 and `ASSERT_EQUALS_SUBRC`, and of `ABAP_DOC_LANG`, `ABAP_DOC_PARAMETERS` and
-`PRAGMA_POSITION`, showed that they are not provable from the tokens.
+`PRAGMA_POSITION`, showed that they are not provable from the tokens. On
+2026-12-02 `ASSERT_EQUALS_BOOLEAN` and `ASSERT_EQUALS_SUBRC` moved to
+"Planned" with the proof basis of "Rules that rest on a released SAP
+class" (marked † below).
 "Planned" often means a restricted form (for example `CREATE_OBJECT` without
 `EXCEPTIONS` and without a dynamic type); `docs/REWRITES.md` will state the
 limits per rule.
 
-### Planned (35)
+### Planned (37)
 
 | Issue | Rules |
 | --- | --- |
@@ -126,7 +161,7 @@ limits per rule.
 | #133 | `CHAIN_OF_ONE`, `DECLARATION_CHAIN`, `ESCAPE_CHAR_FOR_PARAMS`, `EMPTY_SECTIONS`, `IMPLICIT_TYPE`, `NEEDLESS_CLEAR`, `CLASS_DEFINITION` |
 | #134 | `EMPTY_COMMAND`, `NEEDLESS_PARENTHESES`, `EXPORTING_KEYWORD`, `RECEIVING_KEYWORD` |
 | #135 | `COMMENT_TYPE`, `END_OF_COMMENT`, `PSEUDO_COMMENT`, `TYPO` |
-| #136 | `ASSERT_PARAMETER_ORDER` |
+| #136 | `ASSERT_PARAMETER_ORDER`, `ASSERT_EQUALS_BOOLEAN` †, `ASSERT_EQUALS_SUBRC` † |
 | #137 | `DDL_ANNO_NESTING`, `CAMEL_CASE_NAME` |
 
 `CLASS_DEFINITION` as a rewrite rule is the fixed order of the additions
@@ -143,7 +178,7 @@ in a spelling that ABAP style could not have written, since a change of
 letter case of a name is neutral anywhere but the tokens do not show where
 a CDS name is meant.
 
-### Not planned: not provable from the tokens (14)
+### Not planned: not provable from the tokens (12)
 
 | Rule | Reason |
 | --- | --- |
@@ -154,7 +189,6 @@ a CDS name is meant.
 | `ASSERT_CLASS` | replaces `ASSERT` by a project's own class, with different behaviour |
 | `CONDENSE`, `TRANSLATE` | the statements accept flat structures, the functions do not; the type is not visible in the tokens |
 | `UNUSED_PARAMETERS` | a diagnostic without a change, declined above |
-| `ASSERT_EQUALS_BOOLEAN`, `ASSERT_EQUALS_SUBRC` | replace the call of one method of `CL_ABAP_UNIT_ASSERT` by another; that they behave alike rests on that class, not on the tokens (`docs/REWRITES.md`, ABAP-FIX-018 and 019) |
 | `ABAP_DOC_LANG` | whether `lang="en"` names the original language is not in the file; removing it loses documented information or hides a syntax check warning (`docs/REWRITES.md`, ABAP-FIX-035) |
 | `ABAP_DOC_PARAMETERS` | adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings (`docs/REWRITES.md`, ABAP-FIX-036) |
 | `PRAGMA_POSITION` | its default moves only wrongly placed pragmas, which have no effect, so the move gives them one (`docs/REWRITES.md`, ABAP-FIX-037) |
