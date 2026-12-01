@@ -383,12 +383,19 @@ for `EQ` as well). Three differences, keys of the rules that use N(c):
   OR b = 2`) when that removes inner negations; origami writes `NOT ( … )`
   (line 2). Both are correct; De Morgan's laws hold in two-valued logic,
   but origami's line 2 needs no rewriting of the parts and no reasoning
-  about precedence.
+  about precedence. `fix-compare` assigns the key when origami wrote `NOT (
+  … )` for the condition and ABAP Cleaner negated the parts, the `AND`s and
+  `OR`s inside being the other way round; when `abap-bool` holds as well,
+  `de-morgan` wins.
 * `abap-bool`: ABAP Cleaner negates `x = abap_true` as `x = abap_false` and
   the other way round, "assuming abap_undefined is never used" (the
   option's text). That holds only when x has no third value, which the
   tokens cannot show (x is often of type `abap_bool`, a `c LENGTH 1` that
   can hold any character). origami writes `x <> abap_true` (line 4).
+  `fix-compare` assigns the key when the two conditions are equal after each
+  comparison with `abap_false` is mapped to the comparison with `abap_true`
+  that means the same (`x = abap_false` as `x <> abap_true`); a condition
+  to which the `de-morgan` test applies gets that key first.
 * `byte`: ABAP Cleaner also swaps `BYTE-CO` with `BYTE-CN`, `BYTE-CA` with
   `BYTE-NA` and `BYTE-CS` with `BYTE-NS`; origami writes `NOT` in front
   (line 8), which needs no claim about these operators.
@@ -5884,7 +5891,8 @@ and 031 reach their result in one pass.
 * `blank-line`: ABAP Cleaner adds a blank line after the new `ENDIF`
   (`EnsureEmptyLineAfterEndIf`); layout, which the comparison does not see.
 * `macro-body`: as above. Expected: 0.
-* Same in both: 35 of the 58 blocks ABAP Cleaner changes (in 36 files).
+* Same in both: 35 of the 58 blocks ABAP Cleaner changes (in 36 files);
+  origami rewrites 49 blocks.
 
 ### ABAP-FIX-031: `IF … RETURN` instead of a long `IF` block at the end of a procedure
 
@@ -5965,7 +5973,8 @@ pass; their statements count in A and B.
   0 blocks.
 * `comment`: on the corpus 2.
 * `blank-line`, `macro-body`: as ABAP-FIX-030.
-* Same in both: 103 of the 151 blocks ABAP Cleaner changes (in 82 files).
+* Same in both: 103 of the 151 blocks ABAP Cleaner changes (in 82 files);
+  origami rewrites 146 blocks.
 
 ### Comment rules and the admission bar
 
@@ -6766,7 +6775,9 @@ all rules 69 and 80 `Check` (the chains of one that ABAP-FIX-003 frees first),
 `EndIf` blocks of its own that count for ABAP-FIX-031) and 189 removed
 `EndIf`. 75 of these groups lie in files for which abaplint builds no block
 structure; there the pairing of the `If` with its new `EndIf` is not
-verified. The stress test (20,000 inputs, seed 1) rewrote 7,214
+verified by abaplint, only the statement types are, and the pairing is
+verified at run time by origami's own structural pass over the output of the
+step (F.6, "What happens on a violation"). The stress test (20,000 inputs, seed 1) rewrote 7,214
 mutated inputs without a failure and with one W005: a mutation turned a
 comment line into `…….*`, so that ABAP-FIX-022 removed the periods in front
 of a `*` that would then start a line and so a comment; the file was kept as
