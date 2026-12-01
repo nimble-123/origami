@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>origami: format ABAP, change nothing else</title>
-  <meta name="description" content="origami formats ABAP and CDS: line breaks, indentation, spaces and keyword case, nothing else. It checks its own output token by token and says why it broke each line.">
+  <title>origami: format ABAP, change nothing you didn't ask for</title>
+  <meta name="description" content="A formatter for ABAP and CDS that changes nothing you didn't ask for: layout only by default, verified rewrites on request. It checks its own output token by token and tells you why it broke each line.">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0d0e14">
-  <meta property="og:title" content="origami: format ABAP, change nothing else">
-  <meta property="og:description" content="Layout only, checked token by token, with a reason for every line break. Try it in your browser.">
+  <meta property="og:title" content="origami: format ABAP, change nothing you didn't ask for">
+  <meta property="og:description" content="Layout only by default, verified rewrites on request. Checked token by token, with a reason for every line break. Try it in your browser.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://nimble-123.github.io/origami/">
   <meta property="og:image" content="https://nimble-123.github.io/origami/assets/social-preview.png">
@@ -55,8 +55,8 @@
       <div class="hero-light" aria-hidden="true"><div class="grid-bg"></div><div class="cone"></div><div class="pool"></div></div>
       <div class="hero-copy">
         <a class="badge" href="https://github.com/nimble-123/origami/blob/main/CHANGELOG.md"><span class="badge-tag" id="version" hidden></span><span>Checks its own output, token by token</span></a>
-        <h1 id="hero-title"><span class="l1">Format ABAP.</span> <span class="l2">Change nothing else.</span></h1>
-        <p class="sub">origami folds long ABAP and CDS lines into shape, then checks that every token of your code is still the same before it writes a file.</p>
+        <h1 id="hero-title"><span class="l1">Format ABAP.</span> <span class="l2">Change nothing you didn't ask for.</span></h1>
+        <p class="sub">The formatter folds long ABAP and CDS lines into shape, then checks that every token of your code is still the same before it writes a file.</p>
         <div class="cta">
           <a class="btn primary" href="#install">Install origami</a>
           <a class="btn glass" href="#playground">Try it in the browser</a>
@@ -110,11 +110,11 @@ line_width = <span class="num" id="toml-width">72</span></pre>
 
     <!-- ======================================================== layout only -->
     <section class="chapter" id="layout" aria-labelledby="layout-title">
-      <h2 class="two" id="layout-title" data-rise>Layout only. <span>Line breaks, indentation, spaces and keyword case. Nothing else, ever.</span></h2>
+      <h2 class="two" id="layout-title" data-rise>Layout only by default. <span>Line breaks, indentation, spaces and keyword case. Rewrites only on request.</span></h2>
       <div class="bento">
         <article class="tile span-7" data-rise>
-          <h3>What origami may change</h3>
-          <p>The same statements, before and after. Every mark below is something origami changed; every word is still the one you wrote.</p>
+          <h3>What formatting may change</h3>
+          <p>The same statements, before and after. Every mark below is something the formatter changed; every word is still the one you wrote.</p>
           <div class="window inner">
             <div class="win-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="win-title">report.prog.abap</span></div>
             <div class="layout-cmp">
@@ -130,8 +130,8 @@ line_width = <span class="num" id="toml-width">72</span></pre>
           </ul>
         </article>
         <article class="tile span-5" data-rise>
-          <h3>What it never touches</h3>
-          <p>Tokens, their order and every comment stay exactly as you wrote them.</p>
+          <h3>What formatting never touches</h3>
+          <p>Tokens, their order and every comment stay exactly as you wrote them. Rewriting code is a separate command, <a href="https://github.com/nimble-123/origami#origami-fix-experimental"><code>origami fix</code></a>: experimental, off unless you run it, and every rewrite is checked.</p>
           <ul class="never">
             <li><strong>Literals, comments and pragmas</strong> are copied character for character.</li>
             <li><strong>Embedded languages</strong> (AMDP, native SQL, macros) are copied byte for byte.</li>
@@ -144,7 +144,7 @@ line_width = <span class="num" id="toml-width">72</span></pre>
 
     <!-- ======================================================== checked -->
     <section class="chapter" id="check" aria-labelledby="check-title">
-      <h2 class="two" id="check-title" data-rise>Checked every time. <span>Before a file is written, origami reads its own output back and compares it with yours, token by token.</span></h2>
+      <h2 class="two" id="check-title" data-rise>Checked every time. <span>Before a formatted file is written, origami reads its own output back and compares it with yours, token by token.</span></h2>
       <div class="bento">
         <article class="tile span-8 tile-check" data-rise>
           <div class="window inner">
@@ -166,7 +166,7 @@ line_width = <span class="num" id="toml-width">72</span></pre>
         <article class="tile span-4 tile-count" data-rise>
           <p class="big"><span id="count-now"><!-- fill:check-count --><!-- /fill --></span> <span class="of">of</span> <span id="count-all"><!-- fill:check-count --><!-- /fill --></span></p>
           <p class="big-label" id="count-label">tokens identical</p>
-          <p>Only whitespace, line breaks and the case of keywords may differ. The check runs on every file, every time.</p>
+          <p>When formatting, only whitespace, line breaks and the case of keywords may differ. The check runs on every file, every time.</p>
         </article>
         <article class="tile span-12 tile-pipe" data-rise>
           <h3>When the check finds a difference</h3>
@@ -310,7 +310,7 @@ line_width = <span class="num" id="toml-width">72</span></pre>
           </tbody>
         </table>
         <div class="speed-foot">
-          <p>Apple M4. ABAP Cleaner also changes code; origami only changes layout (<a href="abap-cleaner.html">layout compared side by side</a>). <a data-repo-path="docs/benchmark.md" href="#">All measurements</a>, including the whole corpus and thread scaling.</p>
+          <p>Apple M4. ABAP Cleaner also changes code; the origami formatter only changes layout (<a href="abap-cleaner.html">layout compared side by side</a>). <a data-repo-path="docs/benchmark.md" href="#">All measurements</a>, including the whole corpus and thread scaling.</p>
           <div class="measure" id="measure" hidden>
             <button class="btn glass small" type="button" id="measure-button">Measure it in this browser</button>
             <p class="measure-out" id="measure-out" aria-live="polite">Formats the playground's code 200 times in WebAssembly, here, and adds the median to the table.</p>
@@ -381,7 +381,7 @@ repos:
     rev: v0.5.0<!-- x-release-please-version -->
     hooks:
       - id: origami        # check only
-      # - id: origami-fix  # rewrite files</pre>
+      # - id: origami-fix  # format files in place</pre>
               <button class="copy text" type="button" data-copy="#inst-ci-code" aria-label="Copy the pre-commit configuration">Copy</button>
             </div>
           </section>
@@ -433,7 +433,7 @@ origami --changed main</pre>
     <div class="foot-in">
       <div class="foot-brand">
         <a class="brand" href="./" aria-label="origami home"><img src="assets/logo-small-dark.svg" alt="" width="22" height="22"><span>origami</span></a>
-        <p>A layout-only formatter for ABAP and CDS. Free software under MIT or Apache-2.0.</p>
+        <p>A formatter for ABAP and CDS: layout only by default, verified rewrites on request. Free software under MIT or Apache-2.0.</p>
       </div>
       <nav class="foot-cols" aria-label="Footer">
         <div><h2>Product</h2><a href="#layout">How it works</a><a href="#playground">Playground</a><a href="#speed">Speed</a><a href="#install">Install</a></div>

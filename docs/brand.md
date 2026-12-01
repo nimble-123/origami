@@ -19,7 +19,7 @@ wrong or away (a token that differs, a removed line).
 * **Who:** ABAP developers and SAP teams; many work in ADT for Eclipse or
   VS Code, review in abapGit, and are wary of tools that touch their code.
 * **What the page has to do:** show in five seconds what origami does to real
-  ABAP, prove that it never changes the meaning of the code, and get it
+  ABAP, prove that it changes nothing you did not ask for, and get it
   installed (`brew install`, VS Code, CI).
 
 ## Color
@@ -107,7 +107,7 @@ layers are static.
 * **Bento:** a 12-column grid of tiles with 16px gaps (spans 4, 5, 7, 8, 12);
   one column below 56rem.
 * **Order:** nav; hero; "Works where you work" chips; three chapters (Layout
-  only, Checked every time, Explained); playground; speed; install; closing
+  only by default, Checked every time, Explained); playground; speed; install; closing
   spotlight; footer.
 
 ```
@@ -117,8 +117,9 @@ layers are static.
 +--------------------------------------+     +----------------------+
 |          ( 0.4.3  badge )            |     |   ( 0.4.3 badge )    |
 |        Format ABAP.                  |     |   Format ABAP.       |
-|        Change nothing else.          |     |   Change nothing     |
-|        sub-line                      |     |   else.              |
+|        Change nothing                |     |   Change nothing     |
+|        you didn't ask for.           |     |   you didn't ask for.|
+|        sub-line                      |     |   sub-line           |
 |   [Install origami] [Try it]         |     |   [Install] [Try]    |
 |  +--------------------------------+  |     | +------------------+ |
 |  | o o o  file.abap  origami.toml |  |     | | As written       | |
@@ -126,7 +127,7 @@ layers are static.
 |  |            |          |        |  |     | | Folded       |40 | |
 |  +-- tilted 14deg, fades out -----+  |     | +------------------+ |
 |  chips: VS Code  ADT  abapGit ...    |     | chips (wrap)         |
-| Layout only. ...                     |     | heading              |
+| Layout only by default. ...          |     | heading              |
 | [ before/after marks  ][ never   ]   |     | [tile]               |
 | Checked every time. ...              |     | [tile]               |
 | [ cursor + tamper     ][ 20 of 20]   |     | ...                  |

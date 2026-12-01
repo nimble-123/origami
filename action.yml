@@ -1,5 +1,5 @@
 name: origami
-description: Check or format ABAP and CDS sources with origami, a layout-only formatter.
+description: Check or format ABAP and CDS sources with origami, a formatter that changes nothing you didn't ask for.
 branding:
   icon: check-square
   color: blue

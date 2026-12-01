@@ -6,7 +6,7 @@ invariants of [REWRITES.md](REWRITES.md) (F.1 to F.10), and then the formatter
 under the invariants below, with the rewritten tokens in the place of the
 input.
 
-origami changes layout only. This document defines exactly what "layout only"
+The formatter changes layout only. This document defines exactly what "layout only"
 means and how it is enforced. Every rule names the test that covers it.
 
 ## 1. Equality checked on every run (self-check)
