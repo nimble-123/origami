@@ -756,7 +756,7 @@ fn mcp_instructions_say_that_only_the_fix_tools_change_code() {
     let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}"#;
     let replies = mcp_session(d.path(), &[], &[init.to_string()]);
     let text = replies[0]["result"]["instructions"].as_str().unwrap();
-    assert!(text.starts_with("Layout-only formatter for ABAP and the CDS family."));
+    assert!(text.starts_with("Formatter for ABAP and the CDS family: layout only by default"));
     assert!(
         text.contains(
             "The experimental tools `fix` and `fix_files` additionally apply opt-in rewrite rules \
@@ -2222,7 +2222,7 @@ fn fix_is_listed_in_the_help_as_a_command() {
         assert_eq!(out.status.code(), Some(0));
         let help = String::from_utf8_lossy(&out.stdout);
         // The first line stays the plain command's.
-        assert!(help.starts_with("Layout-only formatter for ABAP"), "{help}");
+        assert!(help.starts_with("Formatter for ABAP"), "{help}");
         assert!(
             help.contains("\nCommands:\n  origami fix [OPTIONS] [PATHS]..."),
             "{help}"
@@ -2238,7 +2238,10 @@ fn fix_help_says_that_it_is_the_fix_command() {
         let out = origami().args(["fix", flag]).output().unwrap();
         assert_eq!(out.status.code(), Some(0));
         let help = String::from_utf8_lossy(&out.stdout);
-        assert!(help.starts_with("origami fix: rewrite ABAP code"), "{help}");
+        assert!(
+            help.starts_with("origami fix: rewrite ABAP and CDS code"),
+            "{help}"
+        );
         assert!(
             help.contains("Usage: origami fix [OPTIONS] [PATHS]..."),
             "{help}"

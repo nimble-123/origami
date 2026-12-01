@@ -30,12 +30,12 @@ pub enum StyleArg {
 const PLAIN_AFTER_HELP: &str = "\
 Commands:
   origami fix [OPTIONS] [PATHS]...
-    Rewrite ABAP code with the rules enabled in [fix] of origami.toml, then
-    format it. Opt-in and experimental: see `origami fix --help` and
+    Rewrite ABAP and CDS code with the rules enabled in [fix] of origami.toml,
+    then format it. Opt-in and experimental: see `origami fix --help` and
     docs/REWRITES.md. Without `fix`, origami never rewrites, it only formats.";
 
 /// The help of `origami fix`.
-const FIX_ABOUT: &str = "origami fix: rewrite ABAP code with the rules enabled in [fix] of origami.toml, then format it (experimental)";
+const FIX_ABOUT: &str = "origami fix: rewrite ABAP and CDS code with the rules enabled in [fix] of origami.toml, then format it (experimental)";
 const FIX_AFTER_HELP: &str = "\
 Every rule is off until its ID is listed in origami.toml:
 
@@ -52,7 +52,7 @@ a directory named `fix`, write `origami ./fix`.";
 #[derive(Debug, Default, Parser)]
 #[command(
     name = "origami",
-    about = "Layout-only formatter for ABAP and the CDS family (DDLS, DDLX, DCL, BDEF, SRVD)",
+    about = "Formatter for ABAP and the CDS family (DDLS, DDLX, DCL, BDEF, SRVD): layout only by default, verified rewrites on request",
     after_help = PLAIN_AFTER_HELP,
     disable_version_flag = true
 )]

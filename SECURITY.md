@@ -32,7 +32,9 @@ private report:
 * an input that makes origami write outside the files it was given, or run
   something it should not;
 * an input that makes origami change the meaning of the code (the self-check
-  should prevent this; see [docs/INVARIANTS.md](docs/INVARIANTS.md));
+  of the formatter and the check of each rewrite of `origami fix` should
+  prevent this; see [docs/INVARIANTS.md](docs/INVARIANTS.md) and
+  [docs/REWRITES.md](docs/REWRITES.md));
 * a flaw in the release artifacts, the GitHub Action or the VS Code extension
   that lets a third party run code on a user's machine.
 

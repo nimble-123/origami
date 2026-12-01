@@ -1,6 +1,6 @@
 [package]
 name = "abap-origami"
-description = "origami: a layout-only formatter for ABAP and the CDS family (CDS, DDLX, DCL, BDEF, SRVD)"
+description = "origami: a formatter for ABAP and the CDS family (DDLS, DDLX, DCL, BDEF, SRVD): layout only by default, verified rewrites on request"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

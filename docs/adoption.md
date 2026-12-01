@@ -92,7 +92,7 @@ repos:
     rev: v0.5.0 # x-release-please-version
     hooks:
       - id: origami        # check only
-      # - id: origami-fix  # or rewrite the staged files
+      # - id: origami-fix  # or format the staged files in place (not `origami fix`)
 ```
 
 Without it, a plain git hook works:

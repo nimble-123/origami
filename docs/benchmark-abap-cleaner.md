@@ -12,7 +12,7 @@
 ## The two tools do different work
 
 ABAP Cleaner applies about 100 cleanup rules, several of which change code
-(for example `NEW` instead of `CREATE OBJECT`). origami only changes layout.
+(for example `NEW` instead of `CREATE OBJECT`). The origami formatter only changes layout.
 The numbers below compare the time to process the same files, not the same
 work.
 

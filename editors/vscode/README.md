@@ -1,13 +1,15 @@
 # origami – ABAP & CDS formatter
 
-Layout-only formatter for ABAP and the CDS family: classes, interfaces,
+Formatter for ABAP and the CDS family: classes, interfaces,
 programs, CDS views (DDLS), metadata extensions (DDLX), access controls (DCL),
 behavior definitions (BDEF) and service definitions (SRVD).
 
 It works on abapGit files on disk and on the documents of SAP's ADT for VS Code.
-origami changes layout only. After every run it checks that only whitespace,
-line breaks and letter case changed, and it never touches a document with a
-structural error.
+The extension only formats, and formatting changes layout only. After every run
+it checks that only whitespace, line breaks and letter case changed, and it
+never touches a document with a structural error. The opt-in command that
+rewrites code, `origami fix`, belongs to the command-line tool and is not part
+of this extension.
 
 ## Setup
 

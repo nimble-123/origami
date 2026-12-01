@@ -1,4 +1,4 @@
-//! `origami`: layout-only formatter for ABAP and the CDS family.
+//! `origami`: formatter for ABAP and the CDS family: layout only by default, verified rewrites on request.
 
 mod args;
 mod changed;

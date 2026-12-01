@@ -9,10 +9,12 @@ show the problem are enough.
 
 ## Ground rules
 
-* **Layout only.** origami changes whitespace, line breaks, indentation and
-  the case of ABAP keywords, nothing else. Every change must keep the token
-  stream identical; the self-check enforces it at run time and the corpus
-  tests in CI. See [docs/INVARIANTS.md](docs/INVARIANTS.md).
+* **Layout only.** The formatter changes whitespace, line breaks, indentation
+  and the case of ABAP keywords, nothing else. Rewriting code is the separate,
+  opt-in `origami fix`, specified in [docs/REWRITES.md](docs/REWRITES.md).
+  Every change to the formatter must keep the token stream identical; the
+  self-check enforces it at run time and the corpus tests in CI. See
+  [docs/INVARIANTS.md](docs/INVARIANTS.md).
 * **Every output decision is a rule.** A change to the formatted output needs
   a rule in [docs/STYLE.md](docs/STYLE.md) (or a change to one) with an
   example and a test directory in `crates/origami_core/tests/rules/<ID>/`.
