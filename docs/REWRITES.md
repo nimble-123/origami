@@ -6166,8 +6166,20 @@ the plug-in, "derived from table SLIN_DESC (columns PSEUDO_COM and PRAGMA)
 by excluding NOCOMMENT entries and correcting pragma 'ENHOK' into
 'ENH_OK'" (its first line): 133 pseudo comments; one, `LIT_INCOMP`, has
 two pragmas and is dropped (`PseudoCommentRule.java`, lines 92 to 137).
-Two pseudo comments, `CURS_LOST` and `CURS_PERF`, map to the same pragma
-`CURSOR_LOST`. Minimum release: 7.02 (`ABENNEWS-71-PRAGMAS`: "From ABAP
+origami's pairs come from the output of the program `ABAP_SLIN_PRAGMAS`,
+which the documentation names for them (below), on a current ABAP
+system, list supplied by the maintainer on 2026-12-01.
+**[Placeholder, to be filled in by the maintainer: the release of that
+system.]** It has one row per message of the extended program check; the
+pairs are committed as `crates/origami_fix/data/abap_slin_pragmas.tsv`
+(pseudo comment and pragma, without the message texts), which the rule
+and its check both read: 138 pairs of 137 pseudo comments. One,
+`LIT_INCOMP`, has two pragmas, `LIT_COMPATIBLE` and `LIT_INCOMP`, one per
+message. Five pragmas belong to several pseudo comments: `AUTH_OBJ_OK`
+(`AUTOBJ_DEP`, `AUTOBJ_OBS`, `AUTOBJ_WRO`), `CURSOR_LOST` (`CURS_LOST`,
+`CURS_PERF`), `FM_SUBRC_OK` (`FB_NORC`, `FB_RC`), `FM_UPDATE_OK`
+(`FB_NO_UPD`, `FB_UPD_ILL`) and `MG_MISSING` (`MG_MISSING`,
+`MG_PAR_CNT`). Minimum release: 7.02 (`ABENNEWS-71-PRAGMAS`: "From ABAP
 release 7.0, EhP2, pragmas can be used"; ABAP Cleaner requires the same,
 line 53). The rule needs engine stage E3 (a created pragma with the
 change of its pseudo comment).
@@ -6178,9 +6190,9 @@ change of its pseudo comment).
    token: the pseudo comment ends a statement or an element of a chain).
 2. C's text is `"#EC` (in any letter case), one blank, an ID of upper-case
    letters, digits and `_`, and then nothing, or a blank and any text R.
-3. The ID is one of the 124 pseudo comments that have exactly one pragma
-   in ABAP Cleaner's table and whose pragma no other pseudo comment has;
-   so no `CI_` pseudo comment (Code Inspector), no `*`.
+3. The ID is one of the 136 pseudo comments that have exactly one pragma
+   in `abap_slin_pragmas.tsv` (all but `LIT_INCOMP`); so no `CI_` pseudo
+   comment (Code Inspector), no `*`.
 4. The statement part that P ends (from the previous `PERIOD`, `COMMA` or
    `COLON` to P) holds no pragma with the same code.
 
@@ -6205,11 +6217,19 @@ comma behind it (ABAP-SPACE-001). A pseudo comment after a colon would
 need its pragma in front of the colon, which applies "to the entire
 chained statement" (as ABAP Cleaner notes, lines 193 to 199): left. Topic
 `ABENPSEUDO_COMMENT_CI`: Code Inspector pseudo comments "have not yet been
-replaced by pragmas" (condition 3). Condition 3 also keeps only pairs that
-are one to one: a pragma that two pseudo comments map to might hide
-messages that one of them did not. Topic `ABENPRAGMA` also says that
-"Unknown, formally incorrect, or incorrectly parameterized pragmas produce
-a syntax warning", so a pragma from a wrong pair would show itself.
+replaced by pragmas" (condition 3). Condition 3 also leaves an ID with two
+pragmas: which of them stands for the pseudo comment depends on the
+message, which the source does not show. A pragma that several pseudo
+comments share is no reason to leave them, in this direction (pseudo
+comment to pragma; the reverse would not be unique): the list assigns
+`CURSOR_LOST` to each of the two messages that `CURS_LOST` and
+`CURS_PERF` stand for, so either becomes the pragma the system names for
+its message (and hides both messages, as when written by hand); the same
+holds for the other four shared pragmas. Topic `ABENPRAGMA`: "The
+description of a message in the extended program check also indicates
+the pragma that can be used to hide it". It also says that "Unknown,
+formally incorrect, or incorrectly parameterized pragmas produce a syntax
+warning", so a pragma from a wrong pair would show itself.
 
 The text R after the ID is ignored by the extended program check (ABAP
 Cleaner, line 157) and stays as a comment. `"#EC` with a lower-case ID is
@@ -6220,8 +6240,8 @@ not taken: ABAP Cleaner states that such a pseudo comment has no effect
 
 * Pseudo comments as comment lines, or behind a token other than a period
   or comma, or behind a colon: condition 1.
-* `"#EC CI_…`, `"#EC *`, IDs without a one-to-one pragma, lower-case IDs:
-  conditions 2 and 3.
+* `"#EC CI_…`, `"#EC *`, IDs with no pragma or two pragmas in the list,
+  lower-case IDs: conditions 2 and 3.
 * `"#AU` pseudo comments of test classes: condition 2 (they have real
   additions, `RISK LEVEL` and `DURATION`, not pragmas).
 * Macro bodies: verbatim (F.5).
@@ -6245,7 +6265,7 @@ DATA: "#EC NEEDED                         (behind a colon: condition 1)
   c TYPE string.
 CALL METHOD lo_x->m "#EC CI_SUBRC         (Code Inspector: condition 3)
   EXPORTING a = 1.
-lv_q = 'a'. "#EC CURS_PERF                (not one to one: condition 3)
+zcl_x=>m( 'a' ). "#EC LIT_INCOMP          (two pragmas: condition 3)
 ```
 
 **Interaction.** ABAP-FIX-033 runs before it and leaves pseudo comments.
@@ -6259,11 +6279,22 @@ The pragma is a token; later rules treat it as any pragma.
 * `comment-line`: ABAP Cleaner moves a pseudo comment on a line of its own
   in an empty block to a pragma of the statement before it
   (`PragmaPositionRule.pragmaBelongsToPrevCommand`). Expected: 0.
-* `not-one-to-one`: `CURS_LOST` and `CURS_PERF`, which ABAP Cleaner
-  replaces. Expected: 0.
+* `cleaner-only-id`: `ENHOK`, which ABAP Cleaner's table maps to `ENH_OK`
+  (its correction of SLIN_DESC) and the system list does not have; ABAP
+  Cleaner replaces it, origami leaves it. Expected: 0 (no `"#EC ENHOK`
+  on the corpus).
+* `system-only-id`: `AUTOBJ_DEP`, `AUTOBJ_OBS`, `COMMON_OK`, `FM_EXC_OK`
+  and `NON_UTC`, which only the system list has; origami replaces them,
+  ABAP Cleaner does not. Expected: 0 (none on the corpus).
+* No ID has a different pragma in the two tables; ABAP Cleaner also
+  drops `LIT_INCOMP` and replaces the IDs of shared pragmas.
 * Same in both: 679 of the 684 pseudo comments ABAP Cleaner replaces (in
   61 files), most of them `NOTEXT` and `SUBRC_OK`. Both keep the 353
-  Code Inspector pseudo comments.
+  Code Inspector pseudo comments. The system list changed the set of IDs
+  replaced (136 instead of 124: the eight IDs of shared pragmas and the
+  five of `system-only-id` added, `ENHOK` dropped), not this count: none
+  of these 14 IDs occurs on the corpus (section "ABAP-FIX-032 to
+  ABAP-FIX-037: ABAP Cleaner side").
 
 ### ABAP-FIX-035: No `lang` in synchronized ABAP Doc short texts (not planned)
 
@@ -6940,6 +6971,13 @@ What was run on 2026-12-01, for the specification:
   `AbapDocParametersRule.java`, `rulehelpers/CommentIdentifier.java`) and
   the resource `pseudo_comments.txt` of the 1.29.2 plug-in, for the
   options, their defaults, the heuristics and the pairs.
+* The output of `ABAP_SLIN_PRAGMAS` (section ABAP-FIX-034) against
+  `pseudo_comments.txt` at tag `v1.29.2`, pair by pair, and a plain text
+  scan of the 1,920 files of `corpus/manifest.toml` for the 14 IDs whose
+  treatment the list changed (`"#EC` in any letter case, one blank, the
+  ID, then a blank or the end of the line; the first `"` of a line
+  outside `'…'`, `` `…` `` and `|…|`, not origami's lexer): 0 for each.
+  The same scan finds the 679 and the 5 of the table for the other IDs.
 * The statements the sections rest on, in the ABAP keyword documentation
   of the latest release: `ABENCOMMENT`, `ABENPSEUDO_COMMENT`,
   `ABENPSEUDO_COMMENT_SLIN`, `ABENPSEUDO_COMMENT_CI`,
@@ -6971,12 +7009,22 @@ rules, since the statements are unchanged.
 
 Not verified:
 
-* ABAP-FIX-034: the pairs of `pseudo_comments.txt` against the program
-  `ABAP_SLIN_PRAGMAS` that the documentation names; the keyword
-  documentation itself shows only `"#EC NEEDED` and `##needed`. Also
-  ABAP Cleaner's statements that a pseudo comment works only with exactly
-  one blank after `"#EC` and an upper-case ID, and that text behind the
-  ID is ignored.
+* ABAP-FIX-034: the pairs are verified, against the system's own list
+  (`ABAP_SLIN_PRAGMAS`); still an assumption is that a pragma hides the
+  same messages, in the same positions, as the pseudo comment it
+  replaces. The documentation states the replacement
+  (`ABENPSEUDO_COMMENT_SLIN`: "corresponding pragmas (`##...`) were
+  introduced for all `"#EC...` pseudo comments. These pragmas should be
+  used instead of the pseudo comments"; `ABENPRAGMA`: "Pragmas replace
+  the previously used pseudo comments to hide warnings from the extended
+  program check") and the scope of each (a pseudo comment stands "after a
+  statement or a part of a statement" and hides warnings "for a
+  particular statement"; a pragma "applies to the current statement, that
+  is to the statement that ends at the next `.` or `,`"), but not that the
+  two have the same effect at the same place; its only example is
+  `"#EC NEEDED` and `##needed`. Also ABAP Cleaner's statements that a
+  pseudo comment works only with exactly one blank after `"#EC` and an
+  upper-case ID, and that text behind the ID is ignored.
 * ABAP-FIX-032: whether the ABAP Workbench or ADT regenerates or reads
   other `*` lines than the generated ones the section names; the test for
   code-like lines is a heuristic, one-sided towards leaving lines.
