@@ -6552,23 +6552,37 @@ What is new, because CDS has no statements in the ABAP sense:
   optionally a `COLON` and a **value**. The name is an `IDENT` followed by
   any number of pairs of a glued `DOT` and a glued `IDENT`; its **path** is
   the list of these identifiers. A value is:
-  * an **object**: `{`, items separated by `COMMA`, `}`; an item is a name
-    (as above, without `@`), optionally a `COLON` and a value;
-  * an **array**: `[`, values separated by `COMMA`, `]`;
+  * an **object**: `{`, one or more items separated by `COMMA`, `}`; an
+    item is a name (as above, without `@`), optionally a `COLON` and a
+    value;
+  * an **array**: `[`, one or more values separated by `COMMA`, `]`;
   * a **scalar**: a `STRING`; an `ENUM_VALUE`; an `IDENT` `true`, `false` or
     `null` (any letter case); a `NUMBER`, optionally with a glued `-` in
-    front and followed by the glued tokens of an exponent (`E`, `-`,
-    `NUMBER`); or a `#` with a glued `(` and the tokens up to the `)` that
-    closes it (an unchecked expression).
+    front and optionally followed by an exponent, which is exactly a glued
+    `IDENT` `E`, a glued `-` and a glued `NUMBER` (`1E-5`); or a `#` with a
+    glued `(` and the tokens up to the `)` that closes it (an unchecked
+    expression).
 
-  Anything else, an empty object `{ }` among it, makes the annotation
-  unreadable for the rules, and its scope is left. An annotation is one
-  unit of CDS-UNIT-001.
+  An annotation reaches, readable or not, from its introducer over its
+  name and, if a `COLON` follows, the colon and one value (a bracket with
+  everything up to the bracket that closes it), and on over each glued
+  token that follows, other than `,`, `;`, `}`, `]`, `)`, `@` and `@<`
+  (brackets again matched). Anything other than the forms above makes the
+  annotation unreadable for the rules, and its scope is left: among it an
+  empty object or array, one with a comma before its closing bracket, and
+  an item with a colon but no value (`[ ]`, `{ }`, `{ y: }`, `[ 1, ]`);
+  an exponent of another form (`1E+5`, `1e-5`, `1E5`); and a value
+  continued by a glued token other than these seven (`#X.Y`, `1E5`). An
+  annotation is one unit of CDS-UNIT-001.
 * **Scope.** A maximal sequence of annotations with no token between them
   other than annotations: the annotations in front of one entity, element,
   parameter or `annotate` block. Comments may stand between them. This is
   topic `ABENCDS_ANNOTATIONS_SCOPES`'s notion of a source code position for
-  annotations.
+  annotations. An unreadable annotation is one annotation of its scope, as
+  far as it reaches, and does not start a fresh scope: an annotation
+  directly behind it stays in the same scope, so in
+  `@X: [ ] @A.b.c: 1 @A.b.d: 2` all three are one scope, which is left as a
+  whole.
 * **Leaves.** The leaves of an annotation are its (introducer, path,
   value) triples, read in order: an annotation without value or with a
   scalar or array value is one leaf; an object value adds the item names to
@@ -6588,7 +6602,11 @@ What is new, because CDS has no statements in the ABAP sense:
   first token; a comment that trailed its last token trails the output's
   last token. A run is the unit of correspondence, of fallback (W005) and
   of F.6, which for CDS reads: every range is a run, and the output of
-  each run is a sequence of whole annotations.
+  each run is a sequence of whole annotations. The anchor of an edit is
+  the first token of its run. The ranges of two runs never overlap; they
+  may touch (no token between them) where a comment or a change of
+  introducer separates them, so two edits may meet at a comment (runs of
+  different scopes always have a token between them).
 * **The model check.** The generic checker for CDS verifies, besides F.1,
   F.2 and F.4, that the model of each run and the model of its output are
   equal: the same leaves in the same order, with the same introducer, the
@@ -6622,9 +6640,13 @@ DCL and no SRVD, so the CI proof would be missing there).
 **Pattern.** In a DDLS or DDLX file, a scope S is taken when all
 of these hold:
 
-1. Every annotation of S is readable (section "CDS sources (E4)").
-2. The paths of S's leaves, compared without regard to letter case, are
-   all different, and none is the beginning of another.
+1. Every annotation of S is readable (section "CDS sources (E4)"), and
+   none holds a comment between its first and its last token. So a comment
+   inside one annotation leaves every run of S as written.
+2. The paths of S's leaves, compared without regard to the introducer
+   (`@` or `@<`) and without regard to letter case (each identifier in
+   Unicode lower case), are all different, and none is the beginning of
+   another.
 3. For a run R of S (maximal: consecutive annotations of the same
    introducer, no comment between or inside them), the **canonical
    writing** W(R) of R's leaves differs from R in its tokens.
@@ -6648,9 +6670,26 @@ W(R), with L the leaves of R in their order:
   item `Q: { … }`, with Q their longest common beginning and, inside, the
   items of the rest. Items are separated by `,`.
 
-**After.** One edit per run of item 3: the run is replaced by W(R), value
-tokens kept. `format` then lays the result out (CDS-UNIT-001,
-CDS-ANNO-001).
+**After.** One edit per run of item 3, its anchor the run's first token:
+the run is replaced by W(R), value tokens kept. The edits of all such runs
+of a file, in all its scopes, are reported in the same step. The `glued`
+flags of the sequence:
+
+* The first item, the run's first introducer, has the flag of the run's
+  first token.
+* The first identifier of a name is glued to its introducer, as every
+  example shows; each `.` of a path, and the identifier after it, is
+  glued.
+* A new `:` is glued to the name in front of it, a new `,` to the token in
+  front of it; a new `{` and a new `}` are not glued, as the examples
+  show.
+* The first token of a value is not glued, as the examples show; every
+  other token of a value keeps the flag it has in the input, so
+  `[ 1, 2 ]` stays as written.
+* Every other new token is not glued: the introducer of each later
+  annotation and the first identifier of an item.
+
+`format` then lays the result out (CDS-UNIT-001, CDS-ANNO-001).
 
 **Why the conditions.** Topic `ABENCDS_ANNOTATIONS_SYNTAX`: an annotation is
 `@[<]Anno` followed by a value, "Subannotations … specified in curly
@@ -6693,8 +6732,10 @@ What the documentation does not say, and the rule therefore does not do:
 * **`@` and `@<`.** `@<` places an annotation after a list element
   (`ABENCDS_ANNOTATIONS_SYNTAX`; not in view entities and not in metadata
   extensions). A run never mixes the two.
-* **Comments.** A comment between two annotations ends a run, and a
-  comment inside one leaves its scope: the rule moves no comment.
+* **Comments.** A comment between two annotations ends a run (the runs on
+  both sides are rewritten, each by its own edit), and a comment inside
+  one leaves its whole scope, its other runs too: the rule moves no
+  comment.
 * **Letter case.** Whether annotation names are case-insensitive is not
   stated; the rule groups only identifiers that are equal byte for byte,
   and keeps every identifier as written.
@@ -6715,8 +6756,9 @@ without the annotation definitions.
 
 * Annotations that stand apart (another annotation or a comment between):
   the order is kept, item 3.
-* Scopes with an unreadable annotation, an empty object, a comment inside
-  an annotation, or a repeated name: conditions 1 and 2.
+* Scopes with an unreadable annotation (among them an empty object or
+  array, or one with a trailing comma), a comment inside an annotation, or a
+  repeated name (introducer and letter case aside): conditions 1 and 2.
 * The inside of arrays: the leaves.
 * DCL and SRVD files: no CI proof (the file kinds). BDEF files: no
   annotations.
@@ -6736,6 +6778,15 @@ after:  @UI.lineItem: [ { position: 20, label: '1st Operand' } ]
 
 before: @UI: { headerInfo: { typeName: 'Calculation', typeNamePlural: 'Calculations' } }
 after:  @UI.headerInfo: { typeName: 'Calculation', typeNamePlural: 'Calculations' }
+
+before: @A.b.c: 1
+        @A.b.d: 2
+        // a comment between two runs: two edits, which meet at the comment
+        @E.f.g: 'x'
+        @E.f.h: 'y'
+after:  @A.b: { c: 1, d: 2 }
+        // a comment between two runs: two edits, which meet at the comment
+        @E.f: { g: 'x', h: 'y' }
 ```
 
 Not rewritten:
@@ -6748,6 +6799,16 @@ Not rewritten:
 @Consumption.valueHelpDefinition: [ { entity.name: 'I_CurrencyStdVH',
                                       entity.element: 'Currency' } ]
                                             -- inside an array: the leaves
+
+@X: [ ] @A.b.c: 1 @A.b.d: 2                 -- [ ] is unreadable, one scope: condition 1
+
+@A.b.c: 1E5 @A.b.d: 2                       -- 1E5 is unreadable: condition 1
+
+@A.b.c: 1 @A.b.d: 2
+// a comment between the runs
+@E.f.g: 'x' @E.f.h: /* inside */ 'y'        -- a comment inside: condition 1
+
+@A.b.c: 1 @A.b.d: 2 @a.B.C: 3               -- a.b.c twice in lower case: condition 2
 ```
 
 **Interaction.** None; it is the only CDS rule.
