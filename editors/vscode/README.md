@@ -64,7 +64,7 @@ text you saw; if you edited the document after the preview opened, it applies
 nothing and asks you to run Preview Fix again.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nimble-123/origami/main/editors/vscode/media/preview-fix.png" alt="VS Code diff editor titled 'origami fix preview': an ABAP report on the left and its fixed text on the right. DATA: with one element becomes DATA, MOVE a TO b becomes b = a, ADD 10 TO x becomes x += 10, NOT … IS INITIAL becomes IS NOT INITIAL, GE and EQ become >= and =, CALL METHOD becomes a method call, and the doubled period is removed." width="860">
+  <img src="https://raw.githubusercontent.com/nimble-123/origami/main/editors/vscode/media/preview-fix.png" alt="VS Code diff editor titled 'origami fix preview': an ABAP report on the left and its fixed text on the right. In a FORM, DATA: with one element becomes DATA, DESCRIBE TABLE becomes lines( ), MOVE a TO b becomes b = a, ADD 10 TO x becomes x += 10, NOT … IS INITIAL becomes IS NOT INITIAL, GE and EQ become >= and =, CALL METHOD becomes a method call, and the doubled period is removed." width="860">
 </p>
 
 *Preview Fix on a report with the rules `ABAP-FIX-001` to `005`, `008`, `012`, `014`
