@@ -337,6 +337,9 @@ fn the_first_and_the_last_statement_of_the_file_are_removed() {
     rewrites(REMOVE, "x = 1.\n...\n", "x = 1.\n");
     // Comments at the end of the file belong to no statement and stay.
     rewrites(REMOVE, "x = 1.\n.\n\" end\n", "x = 1.\n\" end\n");
+    // The end-of-line comment of the statement before the removed last one
+    // stays behind it.
+    rewrites(REMOVE, "x = 1. \" c\n.\n", "x = 1. \" c\n");
 }
 
 #[test]

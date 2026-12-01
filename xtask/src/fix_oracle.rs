@@ -17,8 +17,13 @@
 //! group is judged on its own: a removed statement only with a type its
 //! rule may remove, a split one pairwise when abaplint counts as many
 //! statements in the output as in the input, else only with types its rule
-//! may split it into. A file in which abaplint finds no statement (an
-//! object type it does not know) is skipped and counted.
+//! may split it into. A statement that gets added statements (E2b) is
+//! judged by the types its rule may make of it, and a removed `EndIf` by
+//! the rules that re-close `IF` blocks; a group that starts with an `If`
+//! and ends with an `EndIf` must be one block in abaplint's structure (a
+//! group abaplint builds no structure for is counted as unverified). A
+//! file in which abaplint finds no statement (an object type it does not
+//! know) is skipped and counted.
 
 use crate::corpus::{files, manifest};
 use crate::oracle::{Lexed, Statement, lex_all};
@@ -214,6 +219,7 @@ pub fn run() -> Result<(), String> {
     let mut compared = 0;
     // the allowed changes of statement type, by run and type
     let mut allowed = Allowed::new();
+    let mut unverified = 0;
     for (i, b) in before.iter().enumerate() {
         let x = code_statements(b);
         let name = &inputs[i];
@@ -231,6 +237,8 @@ pub fn run() -> Result<(), String> {
                 run,
                 problems: &mut problems,
                 allowed: &mut allowed,
+                ifs: &a.ifs,
+                unverified: &mut unverified,
             };
             match groups {
                 Some(g) => judge.groups(g, &x, &y),
@@ -251,10 +259,15 @@ pub fn run() -> Result<(), String> {
         eprintln!("FAIL {p}");
     }
     let per_rule: Vec<String> = count.iter().map(|(k, v)| format!("{k} {v}")).collect();
-    let changes: Vec<String> = allowed
+    let mut changes: Vec<String> = allowed
         .iter()
         .map(|((run, from, to), n)| format!("{run} {from} to {to} {n}"))
         .collect();
+    if unverified > 0 {
+        changes.push(format!(
+            "{unverified} groups of If to EndIf abaplint built no structure for"
+        ));
+    }
     println!(
         "fix-oracle: {} files, {} runs each; rewrites: {}; abaplint compared {} files ({compared} outputs), skipped {skipped}; allowed changes of statement type: {}; {} problems ({:.0?}, abaplint {:.0?})",
         todo.len(),
@@ -306,6 +319,22 @@ const SPLIT: &[(&str, &str, &[&str])] = &[
 /// without changing origami's count (F.6): ABAP-FIX-024 removes elements of a
 /// chain. A run with one of them is judged per statement group.
 const CHANGES_COUNT: &[&str] = &["ABAP-FIX-024"];
+
+/// The groups of a statement that gets added statements (E2b), by rule:
+/// the statement type of the input statement and those of its group, in
+/// order, as docs/REWRITES.md lists them for ABAP-FIX-027 to 031 (for
+/// example `("ABAP-FIX-027", "Check", &["If", "Continue", "EndIf"])`). The
+/// rules that add statements add theirs.
+const ADDED: &[(&str, &str, &[&str])] = &[];
+
+/// The rules that re-close an `IF` block (E2b): the `EndIf` they remove, a
+/// group of no statement, is allowed; the group of its `If` is judged by
+/// `ADDED`, where abaplint must pair the `If` with the `EndIf` added to it.
+const RECLOSING: &[&str] = &[];
+
+fn of_run(run: &str, rule: &str) -> bool {
+    run == rule || run == "all"
+}
 
 fn removable(run: &str, kind: &str) -> bool {
     REMOVED
@@ -393,6 +422,11 @@ struct Judge<'a> {
     run: &'a str,
     problems: &'a mut Vec<String>,
     allowed: &'a mut Allowed,
+    /// abaplint's `IF` blocks of the output: where the `If` and its `EndIf`
+    /// start.
+    ifs: &'a [[u32; 4]],
+    /// The groups of `If` to `EndIf` abaplint built no structure for.
+    unverified: &'a mut usize,
 }
 
 impl Judge<'_> {
@@ -401,6 +435,52 @@ impl Judge<'_> {
             .allowed
             .entry((self.run.to_string(), from.to_string(), to.to_string()))
             .or_default() += 1;
+    }
+
+    /// A group of a statement that got added statements, or a removed
+    /// `EndIf` of a re-closed block (E2b), judged by `ADDED` and
+    /// `RECLOSING`; `false` for any other group.
+    fn added(&mut self, x: &[&Statement], y: &[&Statement]) -> bool {
+        self.added_by(x, y, ADDED, RECLOSING)
+    }
+
+    /// `added` with the lists `added` and `reclosing`.
+    fn added_by(
+        &mut self,
+        x: &[&Statement],
+        y: &[&Statement],
+        added: &[(&str, &str, &[&str])],
+        reclosing: &[&str],
+    ) -> bool {
+        let (name, run) = (self.name, self.run);
+        let [x] = x else { return false };
+        if y.is_empty() && x.kind == "EndIf" && reclosing.iter().any(|r| of_run(run, r)) {
+            self.allow("EndIf", "nothing");
+            return true;
+        }
+        let kinds: Vec<&str> = y.iter().map(|s| s.kind.as_str()).collect();
+        if !added
+            .iter()
+            .any(|(rule, from, to)| of_run(run, rule) && *from == x.kind && *to == kinds.as_slice())
+        {
+            return false;
+        }
+        self.allow(&x.kind, &kinds.join(" "));
+        // The block the group opens closes in it, also in abaplint.
+        if let (Some(first), Some(last)) = (y.first(), y.last())
+            && first.kind == "If"
+            && last.kind == "EndIf"
+        {
+            match self.ifs.iter().find(|p| (p[0], p[1]) == (first.row, first.col)) {
+                Some(p) if (p[2], p[3]) == (last.row, last.col) => {}
+                Some(_) => self.problems.push(format!(
+                    "{name} [{run}]: abaplint pairs the If at output line {} with an EndIf outside its group",
+                    first.row
+                )),
+                None => *self.unverified += 1,
+            }
+        }
+        true
     }
 
     /// A statement of the input and the one it became.
@@ -431,6 +511,9 @@ impl Judge<'_> {
         for (x, &n) in xs.iter().zip(&g.sizes) {
             let y: Vec<&Statement> = ys[at..at + n].iter().flatten().copied().collect();
             at += n;
+            if self.added(x, &y) {
+                continue;
+            }
             if n == 0 {
                 for x in x {
                     if removable(run, &x.kind) {
@@ -502,16 +585,54 @@ mod tests {
             input: at(x),
             output: at(y),
         };
-        let (mut problems, mut allowed) = (Vec::new(), Allowed::new());
+        let (mut problems, mut allowed, mut unverified) = (Vec::new(), Allowed::new(), 0);
         let mut judge = Judge {
             name: "f",
             run: "ABAP-FIX-999",
             problems: &mut problems,
             allowed: &mut allowed,
+            ifs: &[],
+            unverified: &mut unverified,
         };
         let (x, y): (Vec<&Statement>, Vec<&Statement>) = (x.iter().collect(), y.iter().collect());
         judge.groups(&g, &x, &y);
         problems
+    }
+
+    #[test]
+    fn added_statements_are_judged_by_their_rules_lists() {
+        let added: &[(&str, &str, &[&str])] =
+            &[("ABAP-FIX-999", "Check", &["If", "Return", "EndIf"])];
+        let reclosing = &["ABAP-FIX-999"];
+        let judge = |x: &[Statement], y: &[Statement], ifs: &[[u32; 4]]| {
+            let (mut problems, mut allowed, mut unverified) = (Vec::new(), Allowed::new(), 0);
+            let mut judge = Judge {
+                name: "f",
+                run: "all",
+                problems: &mut problems,
+                allowed: &mut allowed,
+                ifs,
+                unverified: &mut unverified,
+            };
+            let (x, y): (Vec<&Statement>, Vec<&Statement>) =
+                (x.iter().collect(), y.iter().collect());
+            let taken = judge.added_by(&x, &y, added, reclosing);
+            (taken, problems, unverified)
+        };
+        let check = [st("Check", 2, 3)];
+        let group = [st("If", 2, 3), st("Return", 3, 5), st("EndIf", 4, 3)];
+        // abaplint pairs the If with the EndIf of its group.
+        assert_eq!(judge(&check, &group, &[[2, 3, 4, 3]]), (true, vec![], 0));
+        // With another EndIf.
+        let (taken, problems, _) = judge(&check, &group, &[[2, 3, 9, 3]]);
+        assert!(taken && problems.len() == 1, "{problems:?}");
+        // Without a structure: unverified.
+        assert_eq!(judge(&check, &group, &[]), (true, vec![], 1));
+        // Another group is not taken; a removed EndIf of a re-closing rule
+        // is.
+        assert!(!judge(&check, &group[..2], &[]).0);
+        assert!(judge(&[st("EndIf", 5, 1)], &[], &[]).0);
+        assert!(!judge(&[st("Endloop", 5, 1)], &[], &[]).0);
     }
 
     #[test]
