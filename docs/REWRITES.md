@@ -3906,7 +3906,10 @@ line 51), so the input already needs it.
     tokens up to and including the `TEMPLATE_TAIL` that closes it (section
     "Terms", "Brackets");
   * a data object (section "Terms") whose next token is not glued, or is a
-    period or comma: the data object is complete.
+    period or comma: the data object is complete. Its first word is no
+    reserved word and no constructor operator (`NEW`, `VALUE`, `CONV`,
+    `CORRESPONDING`, `CAST`, `REF`, `EXACT`, `REDUCE`, `FILTER`, `COND`,
+    `SWITCH`), in any letter case: `a && COND #( … )` is no chain.
 
   A character or string literal that is not followed by a glued `(` is
   always a text literal, never a data-object operand, although the section
@@ -3935,8 +3938,11 @@ line 51), so the input already needs it.
   first part (a text literal's text, a `TEMPLATE_FULL`'s or
   `TEMPLATE_HEAD`'s text).
 * The **runs** of a chain are its operands split between every two
-  neighbours kept apart. A run is **embedding** when it has an operand that
-  is a data object or a template with an embedded expression.
+  neighbours kept apart. A run is **embedding** when it has two or more
+  operands and one of them is a data object or a template with an embedded
+  expression. A run of one operand is never rewritten: a template on its
+  own (`|{ a }\n|` kept apart from the `'b'` behind it) would be written
+  as it is, in every pass (F.8).
 
 **Pattern.** A chain C is rewritten when all of these hold:
 
@@ -4178,12 +4184,14 @@ before and after.
   many of them JSON and XML assembled from literals over many lines.
 * `call`: ABAP Cleaner embeds calls, table expressions and constructor
   expressions, and templates with such embedded expressions or formatting
-  options; origami leaves the chain. On the corpus 105.
+  options; origami leaves the chain. On the corpus 106. A statement with
+  such a concatenation has this key also when origami rewrites another
+  chain in it.
 * `long`: origami leaves a chain whose template would be longer than 120
-  characters; ABAP Cleaner converts it line by line. On the corpus 40.
+  characters; ABAP Cleaner converts it line by line. On the corpus 37.
 * `multi-line`: ABAP Cleaner converts each line of a chain on its own and
   keeps `&&` between the lines; origami writes one template for the chain.
-  On the corpus 17 statements both rewrite, and 71 that only origami
+  On the corpus 18 statements both rewrite, and 72 that only origami
   rewrites (ABAP Cleaner leaves them because each of their lines holds one
   operand only, mostly one template).
 * `can-fail`: data objects that do not commute (condition 5). On the
@@ -4197,6 +4205,12 @@ before and after.
   internal tables. On the corpus 1.
 * `control-char`: a text literal with a character below U+0020 (condition
   4). Expected: 0.
+* `empty-literal`: ABAP Cleaner leaves a chain of one data object and an
+  empty text literal (``<ref> && `` ``, an idiom to get a string); origami
+  writes `|{ <ref> }|`. The key is assigned when the chain as written has
+  exactly two operands, one of them a text literal with the empty text,
+  and ABAP Cleaner left the statement unchanged. On the corpus 1
+  (`open-abap`, `kernel_call_transformation.clas.locals_imp.abap`).
 * `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
   changes a verbatim region (F.5). On the corpus 1.
 * Same in both: 461 statements; assignments, actual parameters of calls,
@@ -4410,6 +4424,14 @@ next pass for a `VALUE` inside a row of one rewritten before.
   7.
 * `comment`: comments on the assignments that move or go (condition 8). On
   the corpus 1.
+* `row-comment`: an end-of-line comment behind the last assignment that
+  stays in a row is attached to that assignment's last token and stays
+  there, inside the row; ABAP Cleaner writes it behind the `)` of the
+  row. The tokens are the same in both. The key is assigned when both
+  outputs have the same tokens and the same comments in the same order,
+  and a comment that trails the token in front of a row's `)` in
+  origami's output trails that `)` in ABAP Cleaner's. On the corpus 6
+  (`abap-platform-refscen-flight`, two test classes).
 * `for`: ABAP Cleaner moves assignments behind `FOR`. Expected: 0.
 * `realign`: ABAP Cleaner puts the moved assignments on lines of their own;
   that is layout.
