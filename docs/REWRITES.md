@@ -6520,6 +6520,9 @@ What is new, because CDS has no statements in the ABAP sense:
   rule's. A rule may change how annotations are written, never what they
   say or in which order.
 
+The tests of E4: `fix_cds.rs` (`crates/origami_core/tests/`), with
+test-only CDS rules.
+
 ### CDS-FIX-001: Structured annotations from the third level on
 
 ABAP Cleaner rule: `DDL_ANNO_NESTING` ("Rearrange annotations", class

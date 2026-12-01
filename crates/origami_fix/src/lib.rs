@@ -16,6 +16,7 @@
 //! every edit it reports fails F.3.
 
 mod apply;
+pub mod cds;
 mod check;
 pub mod checks;
 mod pipeline;

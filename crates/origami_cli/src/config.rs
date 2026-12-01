@@ -1,7 +1,9 @@
 //! Config discovery and merging: defaults, then `origami.toml`, then flags.
 
 use crate::args::{Args, CaseArg, StyleArg};
-use origami_core::{AbapRelease, Case, Code, Edition, FixRule, Options, Position, Style};
+use origami_core::{
+    AbapRelease, Case, CdsFixRule, Code, Edition, FixRule, Options, Position, Style,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -128,8 +130,10 @@ fn fix_rules(v: &toml::Value) -> Result<Vec<String>, String> {
 pub(crate) fn known_rules(ids: &[&str], key: &str) -> Result<Vec<String>, String> {
     let mut set = BTreeSet::new();
     for id in ids {
-        if origami_fix::rule(id).is_none() {
-            let known: Vec<&str> = origami_fix::rule_ids().collect();
+        if origami_fix::rule(id).is_none() && origami_fix::cds::rule(id).is_none() {
+            let known: Vec<&str> = origami_fix::rule_ids()
+                .chain(origami_fix::cds::rule_ids())
+                .collect();
             return Err(if known.is_empty() {
                 format!("Unknown rule `{id}` in `{key}`; this version has no rules")
             } else {
@@ -151,16 +155,38 @@ pub(crate) fn abap_release(s: &str, key: &str) -> Result<AbapRelease, String> {
     })
 }
 
-/// What `origami fix` runs with: the rules of `fix.rules` and
-/// `fix.abap_release`.
+/// What `origami fix` runs with: the rules of `fix.rules`, ABAP and CDS
+/// (engine stage E4), and `fix.abap_release`.
 #[derive(Debug, Clone, Default)]
 pub struct FixConfig {
-    /// In ID order.
+    /// The ABAP rules, in ID order.
     pub rules: Vec<FixRule>,
+    /// The CDS rules, in ID order.
+    pub cds: Vec<CdsFixRule>,
     pub release: Option<AbapRelease>,
 }
 
 impl FixConfig {
+    /// The rules of the registered IDs `ids`, and `release`.
+    pub(crate) fn of(ids: &[String], release: Option<AbapRelease>) -> FixConfig {
+        FixConfig {
+            rules: ids.iter().filter_map(|id| origami_fix::rule(id)).collect(),
+            cds: ids
+                .iter()
+                .filter_map(|id| origami_fix::cds::rule(id))
+                .collect(),
+            release,
+        }
+    }
+
+    /// The IDs of all its rules, in ID order.
+    pub(crate) fn ids(&self) -> Vec<&'static str> {
+        let mut ids: Vec<&'static str> = self.rules.iter().map(|r| r.id).collect();
+        ids.extend(self.cds.iter().map(|r| r.id));
+        ids.sort_unstable();
+        ids
+    }
+
     /// The W102 messages: one for each rule that does not run at the
     /// release, naming `key`, the setting or argument the rules came from.
     pub(crate) fn not_running(&self, key: &str) -> Vec<String> {
@@ -185,14 +211,7 @@ impl FixConfig {
 impl FileConfig {
     /// The rules of `fix.rules`, in ID order, and `fix.abap_release`.
     pub fn fix(&self) -> FixConfig {
-        FixConfig {
-            rules: self
-                .fix_rules
-                .iter()
-                .filter_map(|id| origami_fix::rule(id))
-                .collect(),
-            release: self.abap_release,
-        }
+        FixConfig::of(&self.fix_rules, self.abap_release)
     }
 }
 
@@ -403,6 +422,7 @@ mod tests {
         let at = |rules: &Vec<FixRule>, release| {
             FixConfig {
                 rules: rules.clone(),
+                cds: Vec::new(),
                 release: AbapRelease::parse(release),
             }
             .not_running("fix.rules")

@@ -309,8 +309,9 @@ pub(crate) fn fix_source(
     opts: &Options,
     fix: &FixConfig,
 ) -> Fixed {
-    let mut f =
-        crate::panic::in_core(|| origami_core::fix(input, hint, opts, &fix.rules, fix.release));
+    let mut f = crate::panic::in_core(|| {
+        origami_core::fix_with(input, hint, opts, &fix.rules, &fix.cds, fix.release)
+    });
     complete(input, &mut f.result.diagnostics);
     f
 }
@@ -323,7 +324,7 @@ fn fix_explained_source(
     fix: &FixConfig,
 ) -> (Fixed, Vec<Note>) {
     let (mut f, notes) = crate::panic::in_core(|| {
-        origami_core::fix_explained(input, hint, opts, &fix.rules, fix.release)
+        origami_core::fix_explained_with(input, hint, opts, &fix.rules, &fix.cds, fix.release)
     });
     complete(input, &mut f.result.diagnostics);
     (f, notes)
