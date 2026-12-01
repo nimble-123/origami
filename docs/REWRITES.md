@@ -6031,7 +6031,7 @@ without blanks at both ends. L is **code-like** when one of these holds:
    on both sides, or `->` or `=>` with a letter, digit or `_` on both
    sides.
 3. K contains a letter, digit or `_` directly followed by `(` and then a
-   blank or `)`.
+   blank, `)` or the end of K (`* call run(` is code-like).
 4. K contains a character literal (`'…'`), a string literal (`` `…` ``) or
    a template (`|…|`), each on one line.
 5. K starts with `(`, or ends with `)` or `).`.
@@ -6052,25 +6052,45 @@ without blanks at both ends. L is **code-like** when one of these holds:
    `CHANGING` `RECEIVING` `EXCEPTIONS` `TABLES` `INCLUDE` `REPORT`
    `PARAMETERS` `SELECT-OPTIONS` `ADD` `SUBTRACT` `MULTIPLY` `DIVIDE`
    `ASSERT` `OPEN` `CLOSE` `FETCH` `UPDATE` `AT` `ENDAT` `NEW` `DEFINE`
-   `END-OF-DEFINITION`, or starts with `DATA(`, `FINAL(` or
-   `FIELD-SYMBOL(`.
+   `END-OF-DEFINITION`, or K starts with `DATA(`, `FINAL(` or
+   `FIELD-SYMBOL(` in any letter case (`Data(` too).
 7. K ends with `.`, `,` or `:`, and its first word consists of two or more
    upper-case letters, digits, `_` and `-`, with at most a trailing `.`,
    `,` or `:`.
 
+In this test a tab counts as a blank. A letter, a digit and an upper-case
+letter (conditions 2, 3 and 7) are those of Unicode, not only of ASCII: a
+letter is a character with the property Alphabetic, a digit one of the
+general categories Nd, Nl and No, an upper-case letter one with the
+property Uppercase (`ä` is a letter, `Ä` an upper-case letter).
+
 L is **generated** when its text starts with `*"`, `*&`, `* <SIGNATURE>`,
-`* | ` or `* +-`.
+`* | ` or `* +-`, or is exactly `* |` (the same line with its trailing
+blank lost).
 
-A run is rewritten when none of its lines is code-like or generated and it
-lies in no verbatim region (the lexer reads none there).
+A run is rewritten when none of its lines is code-like or generated, no
+line holds a tab character, and it lies in no verbatim region (the lexer
+reads none there). A run with a tab in any line is left as written.
 
-**After.** One comment edit (a change) per line of the run. With T the
-text of the line after its first `*`: a leading run of `*` in T is removed
-when a character other than `*` and blank follows it; a trailing run of
-`*` is replaced by as many `-`; then the smallest number of leading blanks
-that a non-empty line of the run has in T is removed from each line's T.
-The new text is `" ` followed by T, or `"` when T is empty. `format` then
-indents the line like the statement it leads.
+**After.** One comment edit (a change) per line of the run, for every line
+of the run in the same step: a run is converted as a whole or not at all,
+never one part of it. With T the text of the line after its first `*`: a
+leading run of `*` in T is removed when T holds, anywhere after that run,
+a character other than `*` and blank (not only directly after it: in
+`**** heading ****` a blank follows the run, and the run is removed); a
+trailing run of `*` is replaced by as many `-`; then the smallest number
+of leading blanks that a non-empty line of the run has in T is removed
+from each line's T. The new text is `" ` followed by T, or `"` when T is
+empty. `format` then indents the line like the statement it leads.
+
+Two consequences of these steps (examples below). The smallest number of
+leading blanks is taken across the whole run, after the runs of `*` are
+removed or replaced: a line of two or more `*` only, which becomes
+`" ----`, has no leading blank and makes it 0, so the blanks of the other
+lines stay (`*****` and `*   first` become `" ----` and `"    first`). And
+a line whose leading run of `*` is removed keeps the blanks behind that
+run, as its own indentation (`*** x` and `*text` become `"  x` and
+`" text`).
 
 **Why the conditions.** Topic `ABENCOMMENT`: "The `*` character in the
 first position of a line in a program defines the entire line as a
@@ -6101,6 +6121,8 @@ line (GEN-COMMENT-001).
 
 * Runs with a code-like line: commented-out code, conditions 1 to 7.
 * Runs with a generated line: tool-read.
+* Runs with a tab in a line: the pattern (the leading blanks that "After"
+  removes are counted, and a tab has no fixed width).
 * `*` lines inside a statement, and lines in verbatim regions: the pattern.
 * `"` comments, ABAP Doc, pseudo comments: not `*` lines.
 
@@ -6114,12 +6136,23 @@ after:  " compute the total
 
 before: **** heading ****
 after:  " heading ----
+
+before: *****
+        *   first
+after:  " ----
+        "    first
+
+before: *** x
+        *text
+after:  "  x
+        " text
 ```
 
 Not rewritten:
 
 ```abap
 *    lo_contract_exp->assert_equals( lo_contract_act ).   " condition 2
+* call run(                                               " condition 3
 *&---------------------------------------------------------------------*
 *&      Form  create_fieldcat                              " generated
 *"  IMPORTING
@@ -6144,7 +6177,7 @@ read comment lines.
 * `indent`, `separator`: blanks inside the comment and the exact form of
   separators; layout, which the comparison does not see.
 * Same in both: 5,487 of the 7,713 lines ABAP Cleaner converts (in 596
-  files); both keep 3,917.
+  files); both keep 3,917 (counts to be confirmed by `fix-compare`).
 
 ### ABAP-FIX-033: No end-of comments that repeat the opener
 
@@ -6164,15 +6197,21 @@ stage E3 (comment removal).
    and the structural pass pairs it with an opener O.
 2. An end-of-line comment C trails the period of S, and C's text does not
    start with `"!`, `"#` (pseudo comments, in any letter case) or `""`.
-3. C **repeats** O: with c the text of C without its `"`, without blanks at
-   both ends and without a trailing `.`, `..`, `...` or `....`, and with
-   all blanks removed, c is not empty and equals, ignoring letter case,
-   the texts of O's tokens W(i) to W(j), concatenated without blanks, for
-   i = 1 or i = 2 and some j ≥ i. W(1), W(2), … are O's tokens without
-   its period and its pragmas.
+3. C **repeats** O. With b the text of C without its `"` and without
+   blanks at both ends, two texts are formed: c1, b without a trailing
+   `.`, `..`, `...` or `....` and then with all blanks removed, and c2, b
+   with all blanks removed and then without a trailing `.`, `..`, `...` or
+   `....`. Each of c1 and c2 is not empty and equals the texts of O's
+   tokens W(i) to W(j), concatenated without blanks, for i = 1 or i = 2
+   and some j ≥ i. W(1), W(2), … are O's tokens without its period and
+   its pragmas. A token's text is taken as written, blanks inside it (a
+   literal such as `'a b'`) included, so a comment that repeats such a
+   token is not taken. Letter case is ignored for the ASCII letters `a`
+   to `z` only; every other character must be equal.
 4. If S's lead word is not `ENDMETHOD`, `ENDFUNCTION`, `ENDFORM`,
    `ENDMODULE`, `ENDCLASS` or `ENDINTERFACE`, at most 20 statements stand
-   between O and S.
+   between O and S, whether the block lies in a procedure or outside
+   every procedure.
 
 **After.** A comment edit that removes C.
 
@@ -6183,9 +6222,13 @@ O's first or second token on (with or without the lead word: `" IF
 <lft_tab> IS ASSIGNED.` and `" <lft_tab> IS ASSIGNED` for `IF <lft_tab> IS
 ASSIGNED.`), up to an abbreviation by dots. A comment that names another
 block (`" lcl_x DEFINITION` behind the `ENDCLASS` of `lcl_x
-IMPLEMENTATION`) or says anything else stays. Condition 2 keeps the
-comments tools read. Condition 4 replaces ABAP Cleaner's 50 lines inside a
-method, a layout measure that `format` changes, by statements; 20 comes
+IMPLEMENTATION`) or says anything else stays. The two orders of
+condition 3 differ only for dots apart from each other at the end
+(`" IF x. .`, c1 `IFx.` and c2 `IFx`); a comment is taken only when it
+repeats O under both. Condition 2 keeps the comments tools read.
+Condition 4 replaces ABAP Cleaner's 50 lines inside a method, a layout
+measure that `format` changes, by statements, and applies them outside
+procedures too, where ABAP Cleaner sets no limit; 20 comes
 closest on the corpus (with 40, origami also removes a comment ABAP
 Cleaner keeps; with 15, it keeps 5 that ABAP Cleaner removes). Topic
 `ABENCOMMENT` itself shows such end-of comments in its recommended
@@ -6197,8 +6240,9 @@ other.
 
 * Comments that say more than O's tokens, or something else: condition 3.
 * Pseudo comments and ABAP Doc behind a closer: condition 2.
-* End-of comments of blocks of more than 20 statements inside procedures:
-  condition 4.
+* End-of comments of blocks of more than 20 statements, in a procedure or
+  outside one, except behind `ENDMETHOD`, `ENDFUNCTION`, `ENDFORM`,
+  `ENDMODULE`, `ENDCLASS` and `ENDINTERFACE`: condition 4.
 * `ELSE`, `ELSEIF`, `WHEN`, `CATCH` (they close and open): condition 1.
 * Comment lines in front of a closer: condition 2.
 * Macro bodies: verbatim (F.5).
@@ -6222,6 +6266,8 @@ Not rewritten:
 ENDLOOP. " at items          (O is LOOP AT lt_items …: condition 3)
 ENDIF. "#EC NEEDED           (a pseudo comment: condition 2)
 ENDCLASS. " lcl_x DEFINITION (O is CLASS lcl_x IMPLEMENTATION)
+ENDIF. " IF x. .             (O is IF x.: c1 is IFx., condition 3)
+ENDIF. " IF x = 'a b'        (O is IF x = 'a b'.: c1 is IFx='ab', condition 3)
 ```
 
 **Interaction.** ABAP-FIX-034 runs after this rule; a pseudo comment
@@ -6229,13 +6275,14 @@ behind a closer is left here and may become a pragma there.
 
 **Differences from ABAP Cleaner 1.29.2:**
 
-* `far`: ABAP Cleaner removes a comment that condition 4 keeps (between
-  20 statements and 50 lines). On the corpus 2.
+* `far`: ABAP Cleaner removes a comment that condition 4 keeps (more than
+  20 statements, and at most 50 lines inside a method or any number
+  outside one). On the corpus 2.
 * `fuzzy`: ABAP Cleaner also matches a comment to parts of an identifier
   (`" at items` for `LOOP AT lt_items`, `EndOfCommentRule.java`, lines 195
   to 211) and skips keywords anywhere in O. Expected: 0 on the corpus.
 * Same in both: 316 of the 318 comments ABAP Cleaner removes (in 54
-  files); both keep 46.
+  files); both keep 46 (counts to be confirmed by `fix-compare`).
 
 ### ABAP-FIX-034: Pragma instead of pseudo comment
 
@@ -6267,17 +6314,27 @@ change of its pseudo comment).
 
 1. C trails a `PERIOD` or `COMMA` token P (not a colon, not another
    token: the pseudo comment ends a statement or an element of a chain).
+   A `COMMA` counts only when it ends an element of a chain: a `COLON`
+   stands in front of it in its statement, and it stands outside every
+   bracket (section "Terms"). A comma of a SQL column list (`SELECT a, b
+   FROM …` without a colon) or inside a bracket is not one.
 2. C's text is `"#EC` (in any letter case), one blank, an ID of upper-case
-   letters, digits and `_`, and then nothing, or a blank and any text R.
+   letters, digits and `_`, and then nothing, or one blank and a text R
+   that does not start with a blank or a tab. A pseudo comment with more
+   than one blank behind its ID is left as written.
 3. The ID is one of the 136 pseudo comments that have exactly one pragma
    in `abap_slin_pragmas.tsv` (all but `LIT_INCOMP`); so no `CI_` pseudo
    comment (Code Inspector), no `*`.
 4. The statement part that P ends (from the previous `PERIOD`, `COMMA` or
-   `COLON` to P) holds no pragma with the same code.
+   `COLON` to P) holds no pragma with the same code. A pragma's code is
+   its text after `##` up to a `[` (without its parameters); it is
+   compared with the pragma of the ID ignoring the letter case of ASCII
+   letters, so `##needed` in the part leaves `"#EC NEEDED`.
 
 **After.** One edit unit (E3): a created pragma `##` + the pragma of the
 ID, in upper case, directly in front of P, and a comment edit of C: C is
-removed when R is empty or `.`, and otherwise changed to `" ` + R.
+removed when R is empty or `.` (`"#EC NEEDED .`, one blank in front of
+the dot, goes as a whole), and otherwise changed to `" ` + R.
 
 **Why the conditions.** Topic `ABENPSEUDO_COMMENT_SLIN`: "When pragmas
 were introduced, corresponding pragmas (`##...`) were introduced for all
@@ -6318,9 +6375,12 @@ not taken: ABAP Cleaner states that such a pseudo comment has no effect
 **Excluded, and why:**
 
 * Pseudo comments as comment lines, or behind a token other than a period
-  or comma, or behind a colon: condition 1.
+  or comma, or behind a colon, or behind a comma that ends no element of
+  a chain: condition 1.
 * `"#EC CI_…`, `"#EC *`, IDs with no pragma or two pragmas in the list,
-  lower-case IDs: conditions 2 and 3.
+  lower-case IDs, more than one blank behind the ID: conditions 2 and 3.
+* A part that already holds the pragma, in any letter case or with
+  parameters: condition 4.
 * `"#AU` pseudo comments of test classes: condition 2 (they have real
   additions, `RISK LEVEL` and `DURATION`, not pragmas).
 * Macro bodies: verbatim (F.5).
@@ -6335,6 +6395,9 @@ after:  DATA: a TYPE string ##NEEDED,
 
 before: lv_x = 'abc'. "#EC NOTEXT some text
 after:  lv_x = 'abc' ##NO_TEXT. " some text
+
+before: DATA d TYPE string. "#EC NEEDED .
+after:  DATA d TYPE string ##NEEDED.
 ```
 
 Not rewritten:
@@ -6342,6 +6405,10 @@ Not rewritten:
 ```abap
 DATA: "#EC NEEDED                         (behind a colon: condition 1)
   c TYPE string.
+SELECT carrid, "#EC NEEDED                (no colon in front: condition 1)
+       connid FROM spfli INTO TABLE @lt.
+lv_x = 'abc'. "#EC NOTEXT  some text      (two blanks: condition 2)
+DATA e TYPE string ##needed. "#EC NEEDED  (same code: condition 4)
 CALL METHOD lo_x->m "#EC CI_SUBRC         (Code Inspector: condition 3)
   EXPORTING a = 1.
 zcl_x=>m( 'a' ). "#EC LIT_INCOMP          (two pragmas: condition 3)
@@ -6368,8 +6435,9 @@ The pragma is a token; later rules treat it as any pragma.
 * No ID has a different pragma in the two tables; ABAP Cleaner also
   drops `LIT_INCOMP` and replaces the IDs of shared pragmas.
 * Same in both: 679 of the 684 pseudo comments ABAP Cleaner replaces (in
-  61 files), most of them `NOTEXT` and `SUBRC_OK`. Both keep the 353
-  Code Inspector pseudo comments. The system list changed the set of IDs
+  61 files), most of them `NOTEXT` and `SUBRC_OK` (counts to be confirmed
+  by `fix-compare`). Both keep the 353 Code Inspector pseudo comments.
+  The system list changed the set of IDs
   replaced (136 instead of 124: the eight IDs of shared pragmas and the
   five of `system-only-id` added, `ENHOK` dropped), not this count: none
   of these 14 IDs occurs on the corpus (section "ABAP-FIX-032 to
@@ -7413,9 +7481,9 @@ What was run on 2026-12-01, for the specification:
 
 | Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Lines it changes (1,920) | Same in origami | Expected differences |
 |---|---|---:|---:|---:|---|
-| ABAP-FIX-032 | `COMMENT_TYPE` | 605 / 596 | 7,713 | 5,487 | `code-like` 2,188, `generated` 20, `in-statement` 18, `text-heuristic` 98 (only origami) |
-| ABAP-FIX-033 | `END_OF_COMMENT` | 54 / 54 | 318 | 316 | `far` 2 |
-| ABAP-FIX-034 | `PSEUDO_COMMENT` | 62 / 61 | 684 | 679 | `mid-statement` 5 |
+| ABAP-FIX-032 | `COMMENT_TYPE` | 605 / 596 | 7,713 | 5,487 (counts to be confirmed by `fix-compare`) | `code-like` 2,188, `generated` 20, `in-statement` 18, `text-heuristic` 98 (only origami) |
+| ABAP-FIX-033 | `END_OF_COMMENT` | 54 / 54 | 318 | 316 (counts to be confirmed by `fix-compare`) | `far` 2 |
+| ABAP-FIX-034 | `PSEUDO_COMMENT` | 62 / 61 | 684 | 679 (counts to be confirmed by `fix-compare`) | `mid-statement` 5 |
 | ABAP-FIX-035 | `ABAP_DOC_LANG` | 10 / 10 | 16 | not planned | |
 | ABAP-FIX-036 | `ABAP_DOC_PARAMETERS` | 19 / 19 | 157 added | not planned | |
 | ABAP-FIX-037 | `PRAGMA_POSITION` | 0 / 0 | 0 | not planned | |
