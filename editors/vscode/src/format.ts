@@ -7,7 +7,7 @@ import * as vscode from "vscode";
 import { spawn } from "node:child_process";
 import * as os from "node:os";
 import { computeEdits } from "./edits";
-import { JsonRun, parseRun } from "./diagnosticsModel";
+import { documentFile, JsonRun, parseRun } from "./diagnosticsModel";
 import { Resolved } from "./binary";
 import { targetFor } from "./uri";
 
@@ -132,7 +132,7 @@ export function formatText(
         log(stderr.trim(), code === 0 || code === 2 || code === 5);
       }
       if (code === 0 || code === 5) {
-        const changed = run?.files[0]?.changed ?? stdout !== text;
+        const changed = documentFile(run, target.name)?.changed ?? stdout !== text;
         if (!changed || stdout.length === 0) {
           finish({ run, status: "ok" });
           return;

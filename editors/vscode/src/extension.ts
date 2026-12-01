@@ -69,8 +69,9 @@ export function activate(context: vscode.ExtensionContext): void {
     if (outcome.status === "cancelled") {
       return;
     }
-    // Diagnostics from every run, including warnings from successful runs.
-    const items = (outcome.run?.files[0]?.diagnostics ?? []).map((d) => {
+    // Diagnostics from every run, including warnings from successful runs;
+    // those about origami.toml come first, then those of the document.
+    const items = (outcome.run?.files.flatMap((f) => f.diagnostics) ?? []).map((d) => {
       const r = toEditorRange(d);
       const severity =
         d.severity === "warning"

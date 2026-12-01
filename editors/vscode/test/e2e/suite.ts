@@ -13,6 +13,7 @@ async function openAndFormat(name: string, text: string): Promise<vscode.TextDoc
   const dir = process.env.ORIGAMI_E2E_WORKSPACE;
   assert.ok(dir, "ORIGAMI_E2E_WORKSPACE not set");
   const file = path.join(dir, name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
   const doc = await vscode.workspace.openTextDocument(file);
   await vscode.window.showTextDocument(doc);
@@ -108,6 +109,23 @@ const tests: Test[] = [
       });
       assert.equal(diags[0].source, "origami");
       assert.equal(String(diags[0].code), "E003");
+    },
+  ],
+  [
+    "formats a document although origami.toml has a warning",
+    async () => {
+      const dir = process.env.ORIGAMI_E2E_WORKSPACE;
+      assert.ok(dir);
+      // An unknown key is W101; the run then lists origami.toml before the document.
+      fs.mkdirSync(path.join(dir, "w101"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "w101", "origami.toml"), "foo = 1\n");
+      const doc = await openAndFormat("w101/z_e2e_w101.prog.abap", "data lv_a type i.\n");
+      assert.equal(doc.getText(), "DATA lv_a TYPE i.\n");
+      const diags = await waitFor(() => {
+        const d = vscode.languages.getDiagnostics(doc.uri);
+        return d.length > 0 ? d : undefined;
+      });
+      assert.equal(String(diags[0].code), "W101");
     },
   ],
   [
