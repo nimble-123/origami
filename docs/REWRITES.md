@@ -192,10 +192,12 @@ Word texts are compared without regard to letter case.
   and evaluating it has no side effect and cannot fail.
 * **Fallible.** A data object (see "Data object") is fallible when its head
   starts with `<` (a field symbol, which can be unassigned), when it contains
-  the selector `->` (a reference, which can be initial), or when its head is
-  a name and contains `+` or is followed by a glued bracket (an offset or
-  length, which can lie outside the data object at run time). Reading a data
-  object that is not fallible has no side effect and cannot fail.
+  the selector `->` (a reference, which can be initial), when any of its
+  `WORD`s contains `+`, the head or a word after a selector
+  (`lv_x+2`, `zcl_c=>attr+2`), or when its head is a name and it ends in a
+  glued bracket (an offset or length, which can lie outside the data object
+  at run time). Reading a data object that is not fallible has no side
+  effect and cannot fail.
 * **Commute.** Two operands commute when one of them is a constant; when
   both are data objects and at most one of them is fallible; or when both
   are data objects whose heads start with `<` and have the same variable
@@ -211,13 +213,15 @@ Word texts are compared without regard to letter case.
   at least one token. A name with its `=` and its value is an
   **assignment**. A range that does not start with a name, or in which a
   value is empty, is no assignment list.
-* **Expression statement.** A statement whose first token is in name
-  position (an assignment or a method call), or in keyword position with
-  one of the words `APPEND` `ASSERT` `CALL` `CASE` `CHECK` `COLLECT`
-  `CREATE` `DELETE` `ELSEIF` `FIND` `IF` `INSERT` `LOOP` `MESSAGE` `MODIFY`
-  `RAISE` `READ` `REPLACE` `RETURN` `SPLIT` `WHEN` `WHILE` `WRITE`. Macro
-  calls are not expression statements: their first word is the macro's
-  name, and their arguments are text that the macro body places.
+* **Expression statement.** A statement whose first token is a `WORD` in
+  name position (an assignment or a method call), or a `WORD` in keyword
+  position with one of the words `APPEND` `ASSERT` `CALL` `CASE` `CHECK`
+  `COLLECT` `CREATE` `DELETE` `ELSEIF` `FIND` `IF` `INSERT` `LOOP`
+  `MESSAGE` `MODIFY` `RAISE` `READ` `REPLACE` `RETURN` `SPLIT` `WHEN`
+  `WHILE` `WRITE`. A statement whose first token is a pragma (`##NEEDED
+  lv_x = 'a' && lv_b.`) is no expression statement. Macro calls are not expression statements
+  either: their first word is the macro's name, and their arguments are
+  text that the macro body places.
 
 ### Logical regions
 
@@ -298,6 +302,14 @@ A rule reports each change as an **edit**: its rule ID, its anchor token
   balanced: `(`/`)`, `[`/`]`, `{`/`}` and string templates, where a new
   `|…{`, `}…{` or `}…|` counts as a bracket ("Terms"). Removing both
   brackets of a pair, or inserting both, keeps the balance.
+* Who verifies what of a new token: the generic checker compares its text
+  and `glued` flag with the sequence (F.2) and rejects a period, comma,
+  colon, pragma or verbatim token (F.4 to F.6), but does not compare its
+  kind. That a new template part lexes as the part the rule means
+  (`TEMPLATE_HEAD`, `TEMPLATE_MIDDLE`, `TEMPLATE_TAIL` or `TEMPLATE_FULL`)
+  is verified by the rule's check (ABAP-FIX-020). That brackets and
+  templates stay balanced is verified by the structural pass over the
+  rewritten source of the step ("What happens on a violation", 3).
 * The ranges of the edits a rule reports in one step neither overlap nor
   touch: at least one token no edit names stands between two of them. Two
   changes close together are one edit.
@@ -3299,10 +3311,12 @@ none; the output does not depend on the release.
 2. The statement contains no `COLON` and no `COMMA` token.
 3. The tokens after D up to the tail (section "Terms") are a sequence of
    additions, read from left to right, each starting at the token after the
-   one before. Each addition has one of the forms of the table, and no form
-   occurs twice. Every token of an addition is a `WORD` that is not glued;
-   the words the table names are free words, and c, b and the names after
-   `FRIENDS` are one `WORD` each.
+   one before. Each addition has one of the forms of the table, and no rank
+   occurs twice: two forms of one rank (`CREATE PUBLIC … CREATE PRIVATE`,
+   `FOR BEHAVIOR OF b … FOR EVENTS OF b`) leave the statement as written,
+   as does one form written twice. Every token of an addition is a `WORD`
+   that is not glued; the words the table names are free words, and c, b
+   and the names after `FRIENDS` are one `WORD` each.
 
    | Rank | Addition |
    |---:|---|
@@ -3390,8 +3404,8 @@ statement with a comment in front of its period (lines 177 to 180).
   last is a statement of its own with one.
 * A pragma between `DEFINITION` and the tail: condition 3.
 * A comment inside the range: condition 5.
-* An addition that is not in the table, or one written twice (a syntax
-  error): condition 3.
+* An addition that is not in the table, one written twice, or two forms of
+  one rank (all syntax errors): condition 3.
 * Chains (`CLASS c DEFINITION: FINAL.` loses its colon through ABAP-FIX-003
   first): condition 2.
 * Macro bodies: verbatim (F.5).
@@ -3434,6 +3448,8 @@ CLASS lcl_c DEFINITION FINAL ##NEEDED INHERITING FROM lcl_x.
                                               " a pragma: condition 3
 CLASS lcl_d DEFINITION DEFERRED.              " condition 3
 CLASS zcl_e DEFINITION LOCAL FRIENDS ltcl_e.  " condition 3
+CLASS lcl_f DEFINITION FINAL CREATE PRIVATE CREATE PUBLIC.
+                                              " rank 5 twice: condition 3
 ```
 
 **Interaction.** ABAP-FIX-003 runs first. None with the other rules: no
@@ -3482,8 +3498,10 @@ release: none; the output does not depend on the release.
 3. Inside B stand, optionally, a free `WORD` `EXPORTING` as the first token,
    then an assignment list (section "Terms") up to the `)` of B: the
    parameters, whose names are the formal parameters and whose values are
-   the actual parameters. No other free `EXPORTING`, `IMPORTING`,
-   `CHANGING`, `RECEIVING` or `EXCEPTIONS` stands in B at depth 0.
+   the actual parameters. No name occurs twice (letter case ignored): a
+   parameter passed twice (a syntax error) leaves the statement. No other
+   free `EXPORTING`, `IMPORTING`, `CHANGING`, `RECEIVING` or `EXCEPTIONS`
+   stands in B at depth 0.
 4. The **lead parameters** of M are the names the table gives, in its
    order, that the call passes (names compared without regard to letter
    case). They are not the first parameters of the call in this order. The
@@ -3773,6 +3791,11 @@ line 51), so the input already needs it.
   * a data object (section "Terms") whose next token is not glued, or is a
     period or comma: the data object is complete.
 
+  A character or string literal that is not followed by a glued `(` is
+  always a text literal, never a data-object operand, although the section
+  "Terms" counts it as a data object too; with a glued `(` it is a text
+  symbol, a data-object operand.
+
   The first token of O1 is not glued. The token in front of O1 and the
   token after On are not the `WORD` `&&` or `&`: a chain is never part of
   a longer one and never touches the literal operator. A concatenation
@@ -3783,10 +3806,11 @@ line 51), so the input already needs it.
 * The **text** of a text literal is the characters between its delimiters,
   each doubled delimiter (two quotes, two backquotes) read as one, without
   the trailing blanks of a character literal, and then with `\`, `|`, `{`
-  and `}` each preceded by `\`. The **text** of a template part is its token text
-  without its first and last character.
+  and `}` each preceded by `\`. The **text** of a template part is its
+  token text without its first and last character.
 * A text is **control-only** when it consists of blanks and the escape
-  sequences `\n`, `\r` and `\t` only, with at least one of them.
+  sequences `\n`, `\r` and `\t` only, with at least one escape sequence:
+  a text of blanks only, and the empty text, are not control-only.
 * Two neighbouring operands are **kept apart** when both are text literals
   or templates and the text facing the other one is control-only: the text
   of the left operand's last part (a text literal's text, a
@@ -3808,18 +3832,28 @@ line 51), so the input already needs it.
    `TEMPLATE_MIDDLE` in front of C is closed after it.
 3. At least one operand of C is a text literal or a template, and at least
    one run is embedding.
-4. Every embedded expression of a template operand is one data object, and
-   no text literal contains a character below U+0020.
-5. Of the operands that are data objects or constants and the data objects
-   of the embedded expressions, every two commute (section "Terms").
-6. No `PRAGMA` stands in C.
+4. Every embedded expression of a template operand of C is one data object,
+   and no text literal of C contains a character below U+0020. This holds
+   for every operand of C, also in the runs that are not rewritten.
+5. Of the operands of C that are data objects or constants and the data
+   objects of the embedded expressions of its templates, every two commute
+   (section "Terms"); again in all runs of C, not only the rewritten ones.
+6. No `PRAGMA` stands in C. This follows from the definition of a chain and
+   condition 4 (a pragma is no operand and no `&&`, and an embedded
+   expression that holds one is no data object); it is stated for the
+   check.
 7. For every embedding run (the runs the edits below write), no comment is
-   attached to a token from the run's first to its last token, except
-   comments that lead the first token and comments that trail the last
-   token when that token is a text literal or a template part.
-8. Each template the edits write is at most 120 characters long: the sum of
-   the text lengths of the edit's sequence plus one for every item after
-   the first that is not glued.
+   attached to a token from the run's first to its last token, with two
+   exceptions: comments that lead the run's first token when that token is
+   a text literal or a template part, and comments that trail the run's
+   last token when that token is a text literal or a template part. A
+   comment that leads a data object at the start of the run (a comment
+   line in front of `lv_a` in `lv_a && 'x'`), or trails one at its end,
+   leaves the whole chain as written.
+8. Every template the edits for C would write is at most 120 characters
+   long: the sum of the text lengths of the edit's sequence plus one for
+   every item after the first that is not glued. If one of them is longer,
+   no run of C is rewritten.
 
 **After.** One edit for every embedding run R. It names the range from the
 first to the last token of R; its anchor is R's first token. It writes one
@@ -3991,7 +4025,11 @@ after:  lv_x = |first { lv_a }second { lv_b }|.
 
 In the first pair `'Name: '` loses its trailing blank and `` ` ` `` keeps
 its own. In the fifth the text symbol is a data object, embedded, and
-`<ls_line>-name` is the only fallible data object.
+`<ls_line>-name` is the only fallible data object. The last pair shows the
+tokens; the edit keeps the line break in front of the kept `lv_b`, which
+then stands inside the embedded expression (`|first { lv_a }second {` /
+`lv_b }|`, allowed there, `ABENSTRING_TEMPLATES`). That line break is
+layout, for `format` to settle.
 
 Not rewritten:
 
@@ -4076,32 +4114,41 @@ rewritten when all of these hold:
    There are two or more. No free `WORD` `FOR` stands at depth 0 in front
    of the first row R1. Between two rows stands nothing or an assignment
    list (section "Terms"), after the last row only the `)` of B.
-4. The tokens inside each row are an assignment list.
-5. No comment of `*` syntax is attached to a token inside B whose text,
-   after its leading `*` characters and blanks, starts with `(` (a
-   commented-out row).
+4. The tokens inside each row are an assignment list in which no name
+   occurs twice (letter case ignored); a component named twice in a row (a
+   syntax error) leaves the expression.
+5. No comment of `*` syntax is attached to a token inside B, the `)` of B
+   included, whose text, after its leading `*` characters and blanks,
+   starts with `(` (a commented-out row; a commented-out last row leads the
+   `)` of B).
 6. An assignment `c = x` of R1 is **common** when every other row has an
    assignment with the same name (letter case ignored) whose value has as
    many tokens as x, of the same kinds, with the same texts (`WORD`s
    compared without regard to letter case, all other tokens byte for byte)
    and the same `glued` flags. A common assignment is **moved** when x is
    a data object (section "Terms") and:
-   * if x is not a constant, no value in B, in a row or between rows, may
-     run code;
+   * if x is not a constant, no token sequence of B may run code: every
+     token from the token after B to its `)` is read, the rows, the outside
+     assignments between them and in front of R1, and `BASE` and `LET`
+     included (`VALUE #( d = lines( lt ) ( a = lv_a ) ( a = lv_a ) )` is
+     not rewritten);
    * if x is fallible, every assignment in front of c's assignment in each
      row has a constant as value.
 
-   A value **may run code** when it contains the free `WORD` `NEW`, or a
-   call bracket (section "Terms") whose `(` is glued to a `WORD` that does
-   not directly follow a free `WORD` `VALUE`, `CONV`, `CORRESPONDING`,
-   `CAST`, `REF`, `EXACT`, `REDUCE`, `FILTER`, `COND` or `SWITCH`. Built-in
-   functions count as code: the tokens do not tell `lines( lt )` from a
-   method.
+   A token sequence **may run code** when it contains the free `WORD`
+   `NEW`, or a call bracket (section "Terms") whose `(` is glued to a
+   `WORD` that does not directly follow a free `WORD` `VALUE`, `CONV`,
+   `CORRESPONDING`, `CAST`, `REF`, `EXACT`, `REDUCE`, `FILTER`, `COND` or
+   `SWITCH`. Built-in functions count as code: the tokens do not tell
+   `lines( lt )` from a method.
 7. At least one assignment of R1 is moved. The **removed** assignments are
    the assignments of the other rows with the names of the moved ones.
 8. No comment is attached to a token of a moved or removed assignment, and
    no `PRAGMA` is among them. The token after each removed assignment is
-   not glued.
+   not glued. The clause on pragmas follows from conditions 4 and 6 (a name
+   is directly followed by its `=`, a data object contains no pragma, and a
+   removed value has the tokens of the moved one); it is stated for the
+   check.
 
 **After.** The edit names the range from the `(` of R1 to the last token of
 the last removed assignment, which lies in the last row; its anchor is the
@@ -4118,10 +4165,13 @@ VALUE #( BASE t ( b = 2 a = 1 ) ( a = 1 b = 3 ) ). VALUE #( BASE t a = 1 ( b = 2
 VALUE #( ( a = 1 ) ( a = 1 ) ).                    VALUE #( a = 1 ( ) ( ) ).
 ```
 
-A row whose assignments all move becomes `( )`. When the ranges of two
-`VALUE` expressions of a statement overlap or touch (one inside a row of
-the other), the one whose V comes first is rewritten; the other is
-rewritten in the next pass, if it still qualifies (F.7).
+A row whose assignments all move becomes `( )`. A `VALUE` expression that
+qualifies is left in this step whenever an earlier `VALUE` expression of
+the statement (one whose V comes first) qualifies on its own and its range
+overlaps or touches this one's range (one inside a row of the other). This
+holds along a chain of overlaps as well: when A overlaps B and B overlaps
+C, but A does not overlap C, only A is rewritten in this pass; B and C are
+left, and a later pass (F.7) takes what still qualifies then.
 
 **Why the conditions.** Topic `ABENVALUE_CONSTRUCTOR_PARAMS_LSPC`, "Short
 Form for Structured Line Types": `VALUE dtype|#( [let_exp] [BASE itab]
@@ -4180,8 +4230,9 @@ glued to a `(` (`()`).
 
 * Values that are no data object (`VALUE #( )`, `CORRESPONDING #( … )`,
   `a + b`, `lt[ 1 ]-x`, calls): condition 6.
-* Data objects that are no constants, in a `VALUE` with a value that may run
-  code anywhere: condition 6.
+* Data objects that are no constants, in a `VALUE` in which any token
+  sequence may run code, in a row, between rows, in front of the rows,
+  after `BASE` or in `LET`: condition 6.
 * Rows after `FOR`, rows that are not assignment lists, fewer than two rows:
   conditions 3 and 4.
 * Commented-out rows, comments on the assignments that move or go, pragmas
