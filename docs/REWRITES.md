@@ -6167,10 +6167,9 @@ by excluding NOCOMMENT entries and correcting pragma 'ENHOK' into
 'ENH_OK'" (its first line): 133 pseudo comments; one, `LIT_INCOMP`, has
 two pragmas and is dropped (`PseudoCommentRule.java`, lines 92 to 137).
 origami's pairs come from the output of the program `ABAP_SLIN_PRAGMAS`,
-which the documentation names for them (below), on a current ABAP
-system, list supplied by the maintainer on 2026-12-01.
-**[Placeholder, to be filled in by the maintainer: the release of that
-system.]** It has one row per message of the extended program check; the
+which the documentation names for them (below), on a system with
+`SAP_BASIS` 816, support package 1; the list was supplied by the
+maintainer on 2026-12-01. It has one row per message of the extended program check; the
 pairs are committed as `crates/origami_fix/data/abap_slin_pragmas.tsv`
 (pseudo comment and pragma, without the message texts), which the rule
 and its check both read: 138 pairs of 137 pseudo comments. One,

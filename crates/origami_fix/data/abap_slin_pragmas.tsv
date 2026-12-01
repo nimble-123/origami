@@ -1,4 +1,4 @@
-# Pseudo comment and pragma per message of the extended program check: output of the program ABAP_SLIN_PRAGMAS on a current ABAP system, list supplied by the maintainer on 2026-12-01, message texts left out (docs/REWRITES.md, ABAP-FIX-034).
+# Pseudo comment and pragma per message of the extended program check: output of the program ABAP_SLIN_PRAGMAS on a system with SAP_BASIS 816 SP 1, list supplied by the maintainer on 2026-12-01, message texts left out (docs/REWRITES.md, ABAP-FIX-034).
 ARGCHECKED	ARG_OK
 ASSIGN_LEN	ASSIGN_LEN
 ASSIGN_OK	ASSIGN_OK
