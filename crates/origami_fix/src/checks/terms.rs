@@ -824,11 +824,15 @@ pub(super) fn check_directly_at(
 ) -> Result<(), Violation> {
     let mut before = Step::new(src.to_string()).unwrap();
     before.release = release;
-    let edits = edits(&before);
-    let after = Step::new(crate::apply::apply(&before, &edits, &[])).unwrap();
-    let (_, mapping) = crate::check::compare(&before, &after, &edits, &[]);
+    let all = edits(&before);
+    let (comments, edits): (Vec<_>, Vec<_>) = all
+        .iter()
+        .cloned()
+        .partition(|e| e.comment_edit().is_some());
+    let after = Step::new(crate::apply::apply(&before, &edits, &comments)).unwrap();
+    let (_, mapping) = crate::check::compare(&before, &after, &edits, &comments);
     let t = crate::Transition::new(&before, &after, &mapping);
-    edits.iter().try_for_each(|e| check(&t, e))
+    all.iter().try_for_each(|e| check(&t, e))
 }
 
 #[cfg(test)]

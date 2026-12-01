@@ -34,6 +34,9 @@ mod abap_fix_028;
 mod abap_fix_029;
 mod abap_fix_030;
 mod abap_fix_031;
+mod abap_fix_032;
+mod abap_fix_033;
+mod abap_fix_034;
 mod context;
 mod terms;
 
@@ -70,4 +73,7 @@ pub static CHECKS: &[(&str, CheckFn)] = &[
     ("ABAP-FIX-029", abap_fix_029::check),
     ("ABAP-FIX-030", abap_fix_030::check),
     ("ABAP-FIX-031", abap_fix_031::check),
+    ("ABAP-FIX-032", abap_fix_032::check),
+    ("ABAP-FIX-033", abap_fix_033::check),
+    ("ABAP-FIX-034", abap_fix_034::check),
 ];
