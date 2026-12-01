@@ -383,12 +383,19 @@ for `EQ` as well). Three differences, keys of the rules that use N(c):
   OR b = 2`) when that removes inner negations; origami writes `NOT ( … )`
   (line 2). Both are correct; De Morgan's laws hold in two-valued logic,
   but origami's line 2 needs no rewriting of the parts and no reasoning
-  about precedence.
+  about precedence. `fix-compare` assigns the key when origami wrote `NOT (
+  … )` for the condition and ABAP Cleaner negated the parts, the `AND`s and
+  `OR`s inside being the other way round; when `abap-bool` holds as well,
+  `de-morgan` wins.
 * `abap-bool`: ABAP Cleaner negates `x = abap_true` as `x = abap_false` and
   the other way round, "assuming abap_undefined is never used" (the
   option's text). That holds only when x has no third value, which the
   tokens cannot show (x is often of type `abap_bool`, a `c LENGTH 1` that
   can hold any character). origami writes `x <> abap_true` (line 4).
+  `fix-compare` assigns the key when the two conditions are equal after each
+  comparison with `abap_false` is mapped to the comparison with `abap_true`
+  that means the same (`x = abap_false` as `x <> abap_true`); a condition
+  to which the `de-morgan` test applies gets that key first.
 * `byte`: ABAP Cleaner also swaps `BYTE-CO` with `BYTE-CN`, `BYTE-CA` with
   `BYTE-NA` and `BYTE-CS` with `BYTE-NS`; origami writes `NOT` in front
   (line 8), which needs no claim about these operators.
@@ -5876,15 +5883,16 @@ and 031 reach their result in one pass.
 **Differences from ABAP Cleaner 1.29.2:**
 
 * `line-count`: ABAP Cleaner measures in lines, origami in statements
-  (condition 2). On the corpus 18 blocks only ABAP Cleaner rewrites and 8
+  (condition 2). On the corpus 18 blocks only ABAP Cleaner rewrites and 10
   only origami rewrites.
-* `abap-bool`, `de-morgan`, `byte`: the negation. On the corpus 1, 3 and 0
+* `abap-bool`, `de-morgan`, `byte`: the negation. On the corpus 2, 2 and 0
   blocks.
 * `comment`: a block condition 5 leaves. On the corpus 1.
 * `blank-line`: ABAP Cleaner adds a blank line after the new `ENDIF`
   (`EnsureEmptyLineAfterEndIf`); layout, which the comparison does not see.
 * `macro-body`: as above. Expected: 0.
-* Same in both: 35 of the 58 blocks ABAP Cleaner changes (in 36 files).
+* Same in both: 35 of the 58 blocks ABAP Cleaner changes (in 36 files);
+  origami rewrites 49 blocks.
 
 ### ABAP-FIX-031: `IF … RETURN` instead of a long `IF` block at the end of a procedure
 
@@ -5959,13 +5967,14 @@ pass; their statements count in A and B.
 
 **Differences from ABAP Cleaner 1.29.2:**
 
-* `line-count`: as ABAP-FIX-030. On the corpus 26 blocks only ABAP Cleaner
+* `line-count`: as ABAP-FIX-030. On the corpus 25 blocks only ABAP Cleaner
   rewrites and 22 only origami rewrites.
-* `abap-bool`, `de-morgan`, `byte`: the negation. On the corpus 7, 14 and
+* `abap-bool`, `de-morgan`, `byte`: the negation. On the corpus 11, 10 and
   0 blocks.
-* `comment`: on the corpus 1.
+* `comment`: on the corpus 2.
 * `blank-line`, `macro-body`: as ABAP-FIX-030.
-* Same in both: 103 of the 151 blocks ABAP Cleaner changes (in 82 files).
+* Same in both: 103 of the 151 blocks ABAP Cleaner changes (in 82 files);
+  origami rewrites 146 blocks.
 
 ### Comment rules and the admission bar
 
@@ -6721,9 +6730,17 @@ chains of ABAP-FIX-004, 005 and 025 need no entry: abaplint counts the
 elements of a chain as statements already, and the statements the rules write
 have the type of the elements (`Move`, `Data`, `Type`, `MethodDef`, …). A run
 with ABAP-FIX-024 is judged per group even where origami's groups are all of
-one statement (`CHANGES_COUNT`). `cargo xtask stress` also runs `fix` with all
-rules on each mutated ABAP input: no X001 or X002, and a second run is
-stable.
+one statement (`CHANGES_COUNT`: ABAP-FIX-024 and 029). With engine stage E2b
+a group that gets added statements is judged by `ADDED` (the type of the
+input statement and the types of its group: ABAP-FIX-027 `Check` becomes `If`,
+`Continue`, `EndIf`; ABAP-FIX-028 `Check` becomes `If`, `Return`, `EndIf`;
+ABAP-FIX-029 `Exit` becomes `Return`; ABAP-FIX-030 and 031 `If` becomes `If`,
+`Continue` or `Return`, `EndIf`), the `EndIf` that ABAP-FIX-030 and 031
+remove is a group of no statement (`RECLOSING`), and abaplint's block
+structure of the output must pair each `If` of such a group with the `EndIf`
+of the same group; the statements between a re-closed `If` and its removed
+`EndIf` keep their types. `cargo xtask stress` also runs `fix` with all rules
+on each mutated ABAP input: no X001 or X002, and a second run is stable.
 
 On the 1,920 ABAP files: 863 rewrites by ABAP-FIX-001, 208 by ABAP-FIX-002,
 2,960 by ABAP-FIX-003, 84 by ABAP-FIX-004, 154 by ABAP-FIX-005, 570 by
@@ -6732,11 +6749,12 @@ ABAP-FIX-008, 4,528 by ABAP-FIX-009, 796 by ABAP-FIX-010, 687 by
 ABAP-FIX-011, 291 by ABAP-FIX-012, 18 by ABAP-FIX-013, 25 by ABAP-FIX-014
 276 edits (in 172 statements) by ABAP-FIX-015, 403 by ABAP-FIX-016, 3,804
 by ABAP-FIX-017, 573 by ABAP-FIX-020, 126 by ABAP-FIX-021, 133 by
-ABAP-FIX-022, 332 by ABAP-FIX-023, 14 by ABAP-FIX-024, 3,345 by ABAP-FIX-025
-and 6 by ABAP-FIX-026 (20,437 with all twenty-four together, `abap_release`
-7.58; 7 of the 84 and 154 are the chains of ABAP-FIX-004 and 005); abaplint
-compared 1,274 files with 4,936 rewritten outputs and skipped one, a Web
-Dynpro view it does not read. No problem; ABAP-FIX-016, 017, 020 and 021 keep
+ABAP-FIX-022, 332 by ABAP-FIX-023, 14 by ABAP-FIX-024, 3,345 by ABAP-FIX-025,
+6 by ABAP-FIX-026, 66 by ABAP-FIX-027, 79 by ABAP-FIX-028, 40 by ABAP-FIX-029,
+49 blocks by ABAP-FIX-030 and 146 by ABAP-FIX-031 (20,815 with all
+twenty-nine together, `abap_release` 7.58; 7 of the 84 and 154 are the chains
+of ABAP-FIX-004 and 005); abaplint compared 1,278 files with 5,120 rewritten
+outputs and skipped one, a Web Dynpro view it does not read. No problem; ABAP-FIX-016, 017, 020 and 021 keep
 the statement type (`ClassDefinition`, `Call`, `Move`, `Move`). The allowed
 changes of statement type are, in the runs of the rule: 147 `Add` and 14
 `Subtract` read as `Move` (ABAP-FIX-005), 796
@@ -6747,17 +6765,29 @@ The removals and splits that abaplint sees: 332 sections removed by
 ABAP-FIX-023 (11 `Public`, 238 `Protected`, 83 `Private`), 7 `Clear` removed
 and 9 `Clear` chains that lose elements by ABAP-FIX-024, 12 `Move` split by
 ABAP-FIX-026 (the lone periods of ABAP-FIX-022 are abaplint's `Empty`, which
-the proof leaves out). The stress test (20,000 inputs, seed 1) rewrote 7,194
+the proof leaves out). The groups of E2b: 66 `Check` that became `If`,
+`Continue`, `EndIf` (ABAP-FIX-027) and 79 that became `If`, `Return`, `EndIf`
+(ABAP-FIX-028), 40 `Exit` read as `Return` (ABAP-FIX-029), 49 `If` that became
+`If`, `Continue`, `EndIf` with 49 `EndIf` removed (ABAP-FIX-030) and 146 that
+became `If`, `Return`, `EndIf` with 146 removed (ABAP-FIX-031); in the run with
+all rules 69 and 80 `Check` (the chains of one that ABAP-FIX-003 frees first),
+140 `If` for `Return` instead of 146 (ABAP-FIX-028 makes `If`, `Return`,
+`EndIf` blocks of its own that count for ABAP-FIX-031) and 189 removed
+`EndIf`. 75 of these groups lie in files for which abaplint builds no block
+structure; there the pairing of the `If` with its new `EndIf` is not
+verified by abaplint, only the statement types are, and the pairing is
+verified at run time by origami's own structural pass over the output of the
+step (F.6, "What happens on a violation"). The stress test (20,000 inputs, seed 1) rewrote 7,214
 mutated inputs without a failure and with one W005: a mutation turned a
 comment line into `…….*`, so that ABAP-FIX-022 removed the periods in front
 of a `*` that would then start a line and so a comment; the file was kept as
 written, the fallback of "What happens on a violation". Run time on this
 machine (release build): `origami fix --check` over the 1,964 files of
-`corpus/repos` 0.72 s with the twenty-four rules and 0.55 s with the nineteen
-before them; the slowest file, `zcl_demo_abap_dynamic_prog.clas.abap`
-(291 kB), takes about 0.1 s. Over these files, 665 need no pass with edits,
-1,249 one and 50 two (F.7): no file needs a third, so the cap of four passes
-is not reached.
+`corpus/repos` 0.76 s with the twenty-nine rules, 0.65 s with the twenty-four
+before them and 0.55 s with the nineteen before those; the slowest file,
+`zcl_demo_abap_dynamic_prog.clas.abap` (291 kB), takes about 0.1 s. Over
+these files, 661 need no pass with edits, 1,253 one and 50 two (F.7): no file
+needs a third, so the cap of four passes is not reached.
 
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
@@ -6797,6 +6827,11 @@ input and both outputs).
 | ABAP-FIX-024 | 16 | 10 | 1,884 | 9 | `end-of-procedure` 9 | 0 |
 | ABAP-FIX-025 | 715 | 698 | 1,795 | 158 | `structure` 97, `colon-comment` 54, `complex` 6, `macro-body` 1 | 0 |
 | ABAP-FIX-026 | 5 | 5 | 1,891 | 0 | none | 0 |
+| ABAP-FIX-027 | 40 | 40 | 1,880 | 14 | `abap-bool` 6, `de-morgan` 5, `chain` 3 | 0 |
+| ABAP-FIX-028 | 25 | 25 | 1,888 | 4 | `abap-bool` 2, `de-morgan` 1, `chain` 1 | 0 |
+| ABAP-FIX-029 | 11 | 11 | 1,891 | 0 | none | 0 |
+| ABAP-FIX-030 | 36 | 24 | 1,863 | 33 | `line-count` 28, `abap-bool` 2, `de-morgan` 2, `comment` 1 | 0 |
+| ABAP-FIX-031 | 82 | 80 | 1,842 | 70 | `line-count` 47, `abap-bool` 11, `de-morgan` 10, `comment` 2 | 0 |
 
 The other keys count 0; `not-case` and `realign` are letter case and
 layout, which the comparison does not see. A key is assigned only when its
@@ -6856,6 +6891,31 @@ in other places. `macro-body` of ABAP-FIX-025 is 1, not 0: a `DATA :` chain
 of two elements in a macro body (ABAP-SDK-for-Azure,
 `zcl_adf_service_reprocess`) that ABAP Cleaner unchains and origami, by F.5,
 leaves.
+
+ABAP-FIX-027 to 031 are compared per statement group as ABAP-FIX-022 to 026
+(`xtask/src/fix_classify/p5.rs`): the `ENDIF` statements are left out of both
+sides before the alignment, a `CHECK` or `IF` of the input stays or becomes
+`IF` and `CONTINUE` or `RETURN` (an `ENDIF` is then added to its group), a
+`CHECK:` chain becomes one such pair for each element, and the `ENDIF` of an
+`IF` block that ABAP Cleaner rewrote has no statement. A block that only one
+tool rewrites is one difference, not two: the `ENDIF` that one side removed
+with it, and, for a block keyed `comment`, the statements up to the one behind
+the `ENDIF` that differ in their comments only (ABAP Cleaner moves the
+comment of the `ENDIF` onto the new one and may drop its `"`), are no other
+differences. ABAP-FIX-027 to 029 match the specification's counts (14, 4 and
+0 differing statements, with the keys 6, 5, 3 and 2, 1, 1). For ABAP-FIX-030
+and 031 the totals match as well, the 58 and 151 blocks ABAP Cleaner changes
+(origami: 49 and 146 blocks, 35 and 103 the same), but the keys divide
+otherwise: `abap-bool` and `de-morgan` 2 and 2 (specification 1 and 3) and 11
+and 10 (7 and 14), the sums 4 and 21 being the same (`fix-compare` assigns `de-morgan`
+when origami wrote `NOT ( … )` and ABAP Cleaner negated the parts, and
+`abap-bool` when the two conditions are the same but for the comparison with
+`abap_true` or `abap_false`); `line-count` 28 (18 only ABAP Cleaner, 10
+only origami; specification 18 and 8) and 47 (25 and 22; specification 26 and
+22), and `comment` 2 for ABAP-FIX-031 (specification 1): one block that the
+simulation counted as `line-count` has a comment on its `ENDIF` and is a
+`comment` here. The two blocks that ABAP-FIX-030 rewrites in addition to the
+simulation's 47 are not explained by the key beyond `line-count`; `fix-compare-statements.tsv` lists them.
 
 ABAP-FIX-016 to 021 match the specification's counts. `fix-compare` takes
 the first failing condition of a statement's chains in the order of the
@@ -7215,9 +7275,10 @@ Not verified:
 
 ### ABAP-FIX-027 to ABAP-FIX-031: ABAP Cleaner side
 
-These rules are specified, not yet implemented; ABAP-FIX-027, 028, 030 and
-031 need engine stage E2b (section "Edits"), ABAP-FIX-029 none. What was
-run on 2026-12-01, for the specification:
+These rules are implemented; their origami side is in the sections above and
+in the table at the top of this section. ABAP-FIX-027, 028, 030 and 031 need
+engine stage E2b (section "Edits"), ABAP-FIX-029 none. What was run on
+2026-12-01, for the specification:
 
 * ABAP Cleaner 1.29.2, each of the five rules alone with its default
   options and no release restriction, on the 1,964 `.abap` files of the

@@ -188,8 +188,8 @@ RAISE_TYPE CALL_METHOD DESCRIBE_TABLE EQUALS_SIGN_CHAIN STRING_TEMPLATE VALUE_ST
 CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK_AT_METHOD_END
 CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
 NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
-RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT ABAP_DOC_LANG
-ABAP_DOC_PARAMETERS PRAGMA_POSITION ASSERT_PARAMETER_ORDER DDL_ANNO_NESTING
+RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
+ASSERT_PARAMETER_ORDER DDL_ANNO_NESTING
 """.split()
 
 FIX = {
@@ -241,6 +241,16 @@ FIX = {
         "A chain of declarations (DATA, TYPES, METHODS and so on) becomes one statement per element; chains with a structure, other statements and chains with the colon after more than the keyword are left."),
     "EQUALS_SIGN_CHAIN": ("fixed", ["ABAP-FIX-026"],
         "a = b = c becomes b = c and a = b, for destinations that are data objects."),
+    "CHECK_IN_LOOP": ("fixed", ["ABAP-FIX-027"],
+        "CHECK in a loop becomes IF NOT ... CONTINUE; chains of two or more, CHECK in a CLEANUP block and CHECK SELECT-OPTIONS are left."),
+    "CHECK_OUTSIDE_LOOP": ("fixed", ["ABAP-FIX-028"],
+        "CHECK in a procedure becomes IF NOT ... RETURN, except at the start of the procedure and in files with a macro definition."),
+    "EXIT_OUTSIDE_LOOP": ("fixed", ["ABAP-FIX-029"],
+        "EXIT outside loops in a procedure becomes RETURN; event blocks are left."),
+    "IF_BLOCK_AT_LOOP_END": ("fixed", ["ABAP-FIX-030"],
+        "A long IF block at the end of a LOOP, DO or WHILE becomes IF NOT ... CONTINUE in front of its statements; the size counts statements, not lines."),
+    "IF_BLOCK_AT_METHOD_END": ("fixed", ["ABAP-FIX-031"],
+        "A long IF block at the end of a method, form or function becomes IF NOT ... RETURN in front of its statements; the size counts statements, not lines."),
     "READ_TABLE": ("unplanned", [],
         "sy-subrc against an exception: the behaviour changes."),
     "UNUSED_VARIABLES": ("unplanned", [],
@@ -261,6 +271,12 @@ FIX = {
         "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
     "ASSERT_EQUALS_SUBRC": ("unplanned", [],
         "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
+    "ABAP_DOC_LANG": ("unplanned", [],
+        "Whether lang=\"en\" names the original language is not in the file; removing it loses documented information or hides a syntax check warning."),
+    "ABAP_DOC_PARAMETERS": ("unplanned", [],
+        "Adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings."),
+    "PRAGMA_POSITION": ("unplanned", [],
+        "Its default moves only wrongly placed pragmas, which have no effect, so the move gives them one."),
     "UNUSED_PARAMETERS": ("unplanned", [],
         "A diagnostic without a change, declined for now."),
     "TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
