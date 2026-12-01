@@ -13,6 +13,7 @@ pub use explain::{Explained, RULE_PHRASES};
 #[cfg(feature = "fault-injection")]
 pub use options::Fault;
 pub use options::Options;
+pub use origami_fix::cds::CdsRule as CdsFixRule;
 pub use origami_fix::{Release as AbapRelease, Rule as FixRule};
 pub use origami_syntax::{
     BreakCause, Case, Code, Edition, Language, Note, Position, RuleId, Scope, Severity, Stats,
@@ -68,7 +69,22 @@ pub fn fix(
     rules: &[FixRule],
     release: Option<AbapRelease>,
 ) -> Fixed {
-    guarded(|| fix_inner(input, hint, opts, (rules, release), false).0).unwrap_or_else(fix_failed)
+    fix_with(input, hint, opts, rules, &[], release)
+}
+
+/// Like [`fix`], with the CDS rules `cds` as well (engine stage E4): a file
+/// of the CDS family is rewritten with those of `cds` that are specified
+/// for its kind, an ABAP file with `rules`; `release` concerns only ABAP.
+pub fn fix_with(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: &[FixRule],
+    cds: &[CdsFixRule],
+    release: Option<AbapRelease>,
+) -> Fixed {
+    guarded(|| fix_inner(input, hint, opts, (rules, cds, release), false).0)
+        .unwrap_or_else(fix_failed)
 }
 
 /// Like [`fix`], and explains the line breaks the formatter introduced, as
@@ -86,7 +102,20 @@ pub fn fix_explained(
     rules: &[FixRule],
     release: Option<AbapRelease>,
 ) -> (Fixed, Vec<Note>) {
-    guarded(|| fix_inner(input, hint, opts, (rules, release), true))
+    fix_explained_with(input, hint, opts, rules, &[], release)
+}
+
+/// Like [`fix_explained`], with the CDS rules `cds` as well (see
+/// [`fix_with`]).
+pub fn fix_explained_with(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: &[FixRule],
+    cds: &[CdsFixRule],
+    release: Option<AbapRelease>,
+) -> (Fixed, Vec<Note>) {
+    guarded(|| fix_inner(input, hint, opts, (rules, cds, release), true))
         .unwrap_or_else(|d| (fix_failed(d), Vec::new()))
 }
 
@@ -116,7 +145,7 @@ fn fix_inner(
     input: &[u8],
     hint: &LanguageHint,
     opts: &Options,
-    (rules, release): (&[FixRule], Option<AbapRelease>),
+    (rules, cds, release): (&[FixRule], &[CdsFixRule], Option<AbapRelease>),
     explain: bool,
 ) -> (Fixed, Vec<Note>) {
     let formatted = |(result, notes)| {
@@ -126,14 +155,27 @@ fn fix_inner(
         };
         (fixed, notes)
     };
-    if rules.is_empty() || input.len() > MAX_INPUT_LEN || opts.validate().is_err() {
+    let none = rules.is_empty() && cds.is_empty();
+    if none || input.len() > MAX_INPUT_LEN || opts.validate().is_err() {
         return formatted(format_noted(input, hint, opts, explain));
     }
-    let src = match SourceText::decode(input) {
-        Ok(src) if detect::detect(&src, hint) == Ok(Language::Abap) => src,
-        _ => return formatted(format_noted(input, hint, opts, explain)),
+    // ABAP rules run on ABAP files, CDS rules on the kinds they are
+    // specified for (E4); any other file is only formatted.
+    let (src, lang) = match SourceText::decode(input) {
+        Ok(src) => match detect::detect(&src, hint) {
+            Ok(Language::Abap) if !rules.is_empty() => (src, Language::Abap),
+            Ok(lang) if lang != Language::Abap && cds.iter().any(|r| r.kinds.contains(&lang)) => {
+                (src, lang)
+            }
+            _ => return formatted(format_noted(input, hint, opts, explain)),
+        },
+        Err(_) => return formatted(format_noted(input, hint, opts, explain)),
     };
-    let rewritten = origami_fix::rewrite(src.text(), rules, release);
+    let rewritten = if lang == Language::Abap {
+        origami_fix::rewrite(src.text(), rules, release)
+    } else {
+        origami_fix::cds::rewrite(src.text(), lang, cds)
+    };
     let index = LineIndex::new(src.text());
     let warnings = rewritten
         .diagnostics
@@ -147,7 +189,7 @@ fn fix_inner(
     // F.10: the formatter and its self-check see the rewritten source.
     let (mut result, notes) = format_noted(
         &src.encode(&text),
-        &LanguageHint::Explicit(Language::Abap),
+        &LanguageHint::Explicit(lang),
         opts,
         explain,
     );
@@ -165,7 +207,7 @@ fn fix_inner(
     let mut rewrites = SourceText::decode(output)
         .ok()
         .and_then(|out| {
-            let stream = check::relex(Language::Abap, out.text()).ok()?;
+            let stream = check::relex(lang, out.text()).ok()?;
             let tokens = &stream.tokens;
             let index = LineIndex::new(out.text());
             let at = |a: &origami_fix::Applied| {

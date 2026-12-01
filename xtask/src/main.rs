@@ -11,6 +11,7 @@ mod fix_classify;
 mod fix_compare;
 mod fix_compare_comments;
 mod fix_oracle;
+mod fix_oracle_cds;
 mod freq;
 mod idempotency;
 mod oracle;

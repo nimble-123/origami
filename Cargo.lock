@@ -812,6 +812,7 @@ name = "origami_fix"
 version = "0.5.0"
 dependencies = [
  "origami_abap",
+ "origami_cds",
  "origami_syntax",
 ]
 
