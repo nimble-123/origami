@@ -257,6 +257,10 @@ abap_release = "7.54"
 | [ABAP-FIX-013](REWRITES.md#abap-fix-013-assignment-instead-of-receiving) | assignment instead of `RECEIVING`, for a local variable or an inline declaration outside `TRY` | `lo->m( RECEIVING r = lv_x ).` becomes `lv_x = lo->m( ).` |
 | [ABAP-FIX-014](REWRITES.md#abap-fix-014-lines--instead-of-describe-table--lines) | `lines( )` instead of `DESCRIBE TABLE … LINES` | `DESCRIBE TABLE lt LINES n.` becomes `n = lines( lt ).` |
 | [ABAP-FIX-015](REWRITES.md#abap-fix-015-explicit-type-length-and-decimals-in-declarations) | explicit type, length and decimals in declarations | `DATA lv_text(30).` becomes `DATA lv_text TYPE c LENGTH 30.` |
+| [ABAP-FIX-016](REWRITES.md#abap-fix-016-additions-of-class--definition-in-the-documented-order) | additions of `CLASS … DEFINITION` in the documented order | `CLASS c DEFINITION FOR TESTING FINAL.` becomes `CLASS c DEFINITION FINAL FOR TESTING.` |
+| [ABAP-FIX-017](REWRITES.md#abap-fix-017-expectation-in-front-of-the-actual-value-in-cl_abap_unit_assert-calls) | expectation in front of the actual value in `cl_abap_unit_assert` calls, where the order of evaluation cannot matter | `…=>assert_equals( act = a exp = 1 ).` becomes `…=>assert_equals( exp = 1 act = a ).` |
+| [ABAP-FIX-020](REWRITES.md#abap-fix-020-string-template-instead-of-a-concatenation-with-) | string template instead of a concatenation with `&&` | `lv_x = 'Name: ' && lv_name.` becomes `lv_x = \|Name: { lv_name }\|.` |
+| [ABAP-FIX-021](REWRITES.md#abap-fix-021-component-values-common-to-all-rows-of-value-in-front-of-the-rows) | component values common to all rows of `VALUE` in front of the rows | `VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) )` becomes `VALUE #( a = 1 ( b = 2 ) ( b = 3 ) )` |
 
 * `rules` is a list of rule IDs; the first version has no per-rule options.
   The order in the list does not matter, and an ID listed twice runs once.
@@ -265,7 +269,7 @@ abap_release = "7.54"
   ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
   ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006,
   ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011,
-  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015``. So is a `rules` value that is not a list of
+  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
 * `abap_release` is the ABAP release the code must compile against:

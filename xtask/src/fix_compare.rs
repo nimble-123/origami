@@ -197,6 +197,53 @@ const RULES: &[(&str, &str, &[&str])] = &[
         "IMPLICIT_TYPE",
         &["leading-zero", "comment", "pragma", "realign", "macro-body"],
     ),
+    (
+        "ABAP-FIX-016",
+        "CLASS_DEFINITION",
+        &["pragma", "comment", "realign", "macro-body"],
+    ),
+    (
+        "ABAP-FIX-017",
+        "ASSERT_PARAMETER_ORDER",
+        &[
+            "side-effect",
+            "own-class",
+            "comment",
+            "pragma",
+            "realign",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-020",
+        "STRING_TEMPLATE",
+        &[
+            "text-only",
+            "call",
+            "long",
+            "multi-line",
+            "can-fail",
+            "comment",
+            "embedded",
+            "out-of-scope",
+            "control-char",
+            "empty-literal",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-021",
+        "VALUE_STATEMENT",
+        &[
+            "call",
+            "expression-value",
+            "comment",
+            "for",
+            "row-comment",
+            "realign",
+            "macro-body",
+        ],
+    ),
 ];
 
 /// The comparison operators among the reserved words.
@@ -331,6 +378,8 @@ pub(crate) struct Stmt {
     pub(crate) kinds: Vec<u16>,
     pub(crate) leading: Vec<bool>,
     pub(crate) trailing: Vec<bool>,
+    /// The line of each token in its source, from 0.
+    pub(crate) lines: Vec<usize>,
     pub(crate) comments: Vec<String>,
     /// The first token, upper case, when it is a `WORD` in keyword position.
     pub(crate) lead: Option<String>,
@@ -344,6 +393,7 @@ impl Stmt {
             text: String::new(),
             tokens: idx.iter().map(|&k| self.tokens[k].clone()).collect(),
             kinds: idx.iter().map(|&k| self.kinds[k]).collect(),
+            lines: idx.iter().map(|&k| self.lines[k]).collect(),
             leading: idx.iter().map(|&k| self.leading[k]).collect(),
             trailing: idx.iter().map(|&k| self.trailing[k]).collect(),
             comments: Vec::new(),
@@ -359,6 +409,7 @@ impl Stmt {
             m.text.push_str(&g.text);
             m.tokens.extend(g.tokens.iter().cloned());
             m.kinds.extend(&g.kinds);
+            m.lines.extend(&g.lines);
             m.leading.extend(&g.leading);
             m.trailing.extend(&g.trailing);
             m.comments.extend(g.comments.iter().cloned());
@@ -369,6 +420,13 @@ impl Stmt {
 
 pub(crate) fn statements(text: &str) -> Option<Vec<Stmt>> {
     let step = Step::new(text.to_string()).ok()?;
+    let mut line_of: Vec<usize> = Vec::with_capacity(step.tokens().len());
+    let (mut line, mut from) = (0, 0);
+    for t in step.tokens() {
+        line += text[from..t.start as usize].matches('\n').count();
+        from = t.start as usize;
+        line_of.push(line);
+    }
     let mut out: Vec<Stmt> = Vec::new();
     let mut prev = 0;
     let has = |i: usize, position| {
@@ -390,6 +448,7 @@ pub(crate) fn statements(text: &str) -> Option<Vec<Stmt>> {
                 .map(|t| (t.text(text).to_uppercase(), t.glued))
                 .collect(),
             kinds: toks.iter().map(|t| t.kind).collect(),
+            lines: r.clone().map(|i| line_of[i]).collect(),
             leading: r.clone().map(|i| has(i, TriviaPosition::Leading)).collect(),
             trailing: r
                 .clone()
@@ -636,6 +695,20 @@ fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
         "ABAP-FIX-014" => {
             pairs(&a, "DESCRIBE", "TABLE") > pairs(&b, "DESCRIBE", "TABLE") && y.contains("LINES(")
         }
+        "ABAP-FIX-016" | "ABAP-FIX-017" => {
+            // the same words in another order
+            let bare = |w: &[&str]| -> Vec<String> {
+                w.iter()
+                    .map(|t| t.trim_end_matches('.').to_string())
+                    .collect()
+            };
+            let (mut x, mut z) = (bare(&a), bare(&b));
+            x.sort_unstable();
+            z.sort_unstable();
+            a != b && x == z
+        }
+        "ABAP-FIX-020" => words(&b, "&&") < words(&a, "&&") && y.contains('|'),
+        "ABAP-FIX-021" => b.len() < a.len() && words(&a, "VALUE") == words(&b, "VALUE"),
         "ABAP-FIX-015" => {
             let written = |w: &[&str]| words(w, "TYPE") + words(w, "LENGTH");
             written(&b) > written(&a)
@@ -1081,6 +1154,22 @@ mod tests {
                 "&2 = lines( &1 ).",
             ),
             ("ABAP-FIX-015", "DATA &1.", "DATA &1 TYPE c LENGTH 1."),
+            (
+                "ABAP-FIX-016",
+                "CLASS &1 DEFINITION FINAL PUBLIC.",
+                "CLASS &1 DEFINITION PUBLIC FINAL.",
+            ),
+            (
+                "ABAP-FIX-017",
+                "cl_abap_unit_assert=>assert_equals( act = &1 exp = &2 ).",
+                "cl_abap_unit_assert=>assert_equals( exp = &2 act = &1 ).",
+            ),
+            ("ABAP-FIX-020", "&1 = &2 && 'a'.", "&1 = |{ &2 }a|."),
+            (
+                "ABAP-FIX-021",
+                "&1 = VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) ).",
+                "&1 = VALUE #( a = 1 ( b = 2 ) ( b = 3 ) ).",
+            ),
         ] {
             assert_eq!(body(rule, before, after), "macro-body", "{rule}");
             // the same text on both sides is no change of the rule

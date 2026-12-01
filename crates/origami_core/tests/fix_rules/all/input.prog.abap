@@ -150,3 +150,25 @@ CLASS lcl_more IMPLEMENTATION.
     lv_text = 'text'.
   ENDMETHOD.
 ENDCLASS.
+
+CLASS ltcl_all DEFINITION DURATION SHORT RISK LEVEL HARMLESS FINAL FOR TESTING.
+  PRIVATE SECTION.
+    METHODS check FOR TESTING.
+ENDCLASS.
+
+CLASS ltcl_all IMPLEMENTATION.
+  METHOD check.
+    DATA lv_text TYPE string.
+    DATA lv_name TYPE string.
+    DATA lv_count TYPE i.
+    DATA lt_x TYPE STANDARD TABLE OF zs_line WITH EMPTY KEY.
+
+    " ABAP-FIX-020 and ABAP-FIX-021
+    lv_text = 'Name: ' && lv_name.
+    lt_x = VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) ).
+
+    " ABAP-FIX-017, also behind ABAP-FIX-012 and ABAP-FIX-008
+    cl_abap_unit_assert=>assert_equals( act = lv_text exp = 'Name: ' ).
+    CALL METHOD cl_abap_unit_assert=>assert_equals EXPORTING act = lv_count exp = 2.
+  ENDMETHOD.
+ENDCLASS.

@@ -106,6 +106,131 @@ pub fn contains_ci(text: &str, needle: &str) -> bool {
         .any(|w| w.eq_ignore_ascii_case(n))
 }
 
+/// An assignment of an assignment list ("Terms"): the name token and the
+/// tokens of its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Assignment {
+    pub name: usize,
+    pub value: Range<usize>,
+}
+
+impl Assignment {
+    /// The tokens of the assignment: name, `=` and value.
+    pub fn tokens(&self) -> Range<usize> {
+        self.name..self.value.end
+    }
+}
+
+/// The assignments of the token range `range` read as an assignment list
+/// ("Terms"); `None` when it is none.
+pub fn assignment_list(terms: &Terms, range: Range<usize>) -> Option<Vec<Assignment>> {
+    let names: Vec<usize> = terms
+        .at_depth_0(range.clone())
+        .into_iter()
+        .filter(|&i| {
+            terms.kind(i) == WORD
+                && !terms.glued(i)
+                && i + 1 < range.end
+                && terms.free_is(i + 1, "=")
+        })
+        .collect();
+    if names.first() != Some(&range.start) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (k, &name) in names.iter().enumerate() {
+        let end = names.get(k + 1).copied().unwrap_or(range.end);
+        if end <= name + 2 {
+            return None;
+        }
+        out.push(Assignment {
+            name,
+            value: name + 2..end,
+        });
+    }
+    Some(out)
+}
+
+/// Whether the tokens `r` are one constant ("Terms").
+pub fn is_constant(terms: &Terms, r: &Range<usize>) -> bool {
+    if r.len() != 1 {
+        return false;
+    }
+    let i = r.start;
+    match terms.kind(i) {
+        CHAR_LITERAL | STRING_LITERAL => {
+            !(i + 1 < terms.len() && terms.kind(i + 1) == LPAREN && terms.glued(i + 1))
+        }
+        TEMPLATE_FULL => true,
+        WORD => {
+            let t = terms.text(i);
+            t.strip_prefix('-')
+                .unwrap_or(t)
+                .starts_with(|c: char| c.is_ascii_digit())
+        }
+        _ => false,
+    }
+}
+
+/// Whether the tokens `r` are one data object ("Terms").
+pub fn is_data_object(terms: &Terms, r: &Range<usize>) -> bool {
+    !r.is_empty() && terms.data_object(r.start) == Some(r.end)
+}
+
+/// Whether the data object `r` is fallible ("Terms").
+pub fn is_fallible(terms: &Terms, r: &Range<usize>) -> bool {
+    terms.text(r.start).starts_with('<')
+        || r.clone().any(|i| {
+            (terms.kind(i) == SELECTOR && terms.text(i) == "->")
+                || (terms.kind(i) == WORD && terms.text(i).contains('+'))
+        })
+        || (terms.is_name(r.start) && terms.kind(r.end - 1) == RPAREN)
+}
+
+/// Whether two operands commute ("Terms"): the operands are token ranges.
+pub fn commute(terms: &Terms, a: &Range<usize>, b: &Range<usize>) -> bool {
+    if is_constant(terms, a) || is_constant(terms, b) {
+        return true;
+    }
+    if !(is_data_object(terms, a) && is_data_object(terms, b)) {
+        return false;
+    }
+    if !is_fallible(terms, a) || !is_fallible(terms, b) {
+        return true;
+    }
+    let plain = |r: &Range<usize>| {
+        terms.text(r.start).starts_with('<')
+            && !r.clone().any(|i| {
+                matches!(terms.kind(i), SELECTOR | LPAREN)
+                    || (terms.kind(i) == WORD && terms.text(i).contains('+'))
+            })
+    };
+    plain(a)
+        && plain(b)
+        && variable_name(terms.text(a.start))
+            .eq_ignore_ascii_case(variable_name(terms.text(b.start)))
+}
+
+/// The first words of the expression statements besides a name in name
+/// position ("Terms").
+const EXPRESSION_WORDS: &[&str] = &[
+    "APPEND", "ASSERT", "CALL", "CASE", "CHECK", "COLLECT", "CREATE", "DELETE", "ELSEIF", "FIND",
+    "IF", "INSERT", "LOOP", "MESSAGE", "MODIFY", "RAISE", "READ", "REPLACE", "RETURN", "SPLIT",
+    "WHEN", "WHILE", "WRITE",
+];
+
+/// Whether the statement is an expression statement ("Terms") that holds no
+/// colon, no comma and no verbatim token.
+pub fn expression_statement(terms: &Terms, stmt: &Range<usize>) -> bool {
+    terms.kind(stmt.start) == WORD
+        && !stmt
+            .clone()
+            .any(|i| matches!(terms.kind(i), COLON | COMMA | OPAQUE))
+        && terms
+            .keyword(stmt)
+            .is_none_or(|w| EXPRESSION_WORDS.contains(&w.as_str()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

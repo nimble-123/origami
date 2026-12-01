@@ -5110,21 +5110,23 @@ On the 1,920 ABAP files: 863 rewrites by ABAP-FIX-001, 208 by ABAP-FIX-002,
 ABAP-FIX-006, 24 edits (12 pairs of brackets) by ABAP-FIX-007, 75 by
 ABAP-FIX-008, 4,528 by ABAP-FIX-009, 796 by ABAP-FIX-010, 687 by
 ABAP-FIX-011, 291 by ABAP-FIX-012, 18 by ABAP-FIX-013, 25 by ABAP-FIX-014
-and 276 edits (in 172 statements) by ABAP-FIX-015 (11,682 with all fifteen
-together, `abap_release` 7.58); abaplint compared 1,049 files with 3,107
-rewritten outputs and skipped one, a Web Dynpro view it does not read. No
-problem. The allowed changes of statement type are, in the runs of the rule:
+276 edits (in 172 statements) by ABAP-FIX-015, 403 by ABAP-FIX-016, 3,804
+by ABAP-FIX-017, 573 by ABAP-FIX-020 and 126 by ABAP-FIX-021 (16,588 with
+all nineteen together, `abap_release` 7.58); abaplint compared 1,180 files
+with 3,891 rewritten outputs and skipped one, a Web Dynpro view it does not
+read. No problem; ABAP-FIX-016, 017, 020 and 021 keep the statement type
+(`ClassDefinition`, `Call`, `Move`, `Move`). The allowed changes of statement type are, in the runs of the rule:
 133 `Add` and 14 `Subtract` read as `Move` (ABAP-FIX-005), 796
 `CreateObject` (ABAP-FIX-010), 18 `Call` (ABAP-FIX-013) and 25 `Describe`
 (ABAP-FIX-014); in the run with all rules the same, with 36 `Call` instead
 of 18, because ABAP-FIX-012 first makes a call of `CALL METHOD … RECEIVING`.
-The stress test (20,000 inputs, seed 1) rewrote 5,949 mutated inputs without
+The stress test (20,000 inputs, seed 1) rewrote 6,582 mutated inputs without
 a failure or W005. Run time on this machine (release build): `fix-oracle`
-13.5 s with the fifteen rules and 13.7 s with the eight before them (9
-seconds of it abaplint); `origami fix --check` over the corpus 0.78 s with
-the fifteen rules and 0.53 s with the eight (2.1 s and 1.7 s with one
-thread); the slowest file, `zcl_demo_abap_dynamic_prog.clas.abap` (291 kB),
-takes 0.10 s.
+17 s with the nineteen rules (20 runs per file, 9 seconds of it abaplint) and
+13.5 s with the fifteen before them (16 runs); `origami fix --check` over the
+corpus 0.66 s with the nineteen rules and 0.60 s with the fifteen (2.4 s and
+2.1 s with one thread); the slowest file, `zcl_demo_abap_dynamic_prog.clas.abap`
+(291 kB), takes about 0.1 s.
 
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
@@ -5155,6 +5157,10 @@ input and both outputs).
 | ABAP-FIX-013 | 20 | 10 | 1,874 | 41 | `not-local` 18, `in-try` 14, `field-symbol` 4, `comment` 3, `macro-body` 1, `comment-moved` 1 | 0 |
 | ABAP-FIX-014 | 9 | 9 | 1,891 | 0 | none | 0 |
 | ABAP-FIX-015 | 97 | 97 | 1,891 | 0 | none | 0 |
+| ABAP-FIX-016 | 272 | 272 | 1,891 | 0 | none | 0 |
+| ABAP-FIX-017 | 215 | 202 | 1,800 | 832 | `side-effect` 832 | 0 |
+| ABAP-FIX-020 | 199 | 152 | 1,768 | 439 | `text-only` 183, `call` 106, `long` 37, `multi-line` 90, `can-fail` 16, `comment` 2, `embedded` 2, `out-of-scope` 1, `empty-literal` 1, `macro-body` 1 | 0 |
+| ABAP-FIX-021 | 28 | 27 | 1,885 | 23 | `call` 9, `expression-value` 7, `comment` 1, `row-comment` 6 | 0 |
 
 The other keys count 0; `not-case` and `realign` are letter case and
 layout, which the comparison does not see. A key is assigned only when its
@@ -5165,7 +5171,7 @@ ABAP Cleaner moved, `structure-statement` when ABAP Cleaner kept a colon
 that origami removed and a macro body in front of the statement holds a
 `BEGIN OF` or `END OF` outside comments (none on the corpus).
 
-For ABAP-FIX-004 to 015 the comparison reads ABAP Cleaner's split of a chain
+For ABAP-FIX-004 to 021 the comparison reads ABAP Cleaner's split of a chain
 as the statements of that chain (`chain`: origami left a chain of two or
 more elements, ABAP Cleaner made one statement per element), and each key
 tests its own condition on the statement as written and on both outputs
@@ -5195,6 +5201,17 @@ that these lie in front of the period of the `CALL METHOD` before it in the
 input, which both tools rewrote; for the second that ABAP Cleaner's lines
 are comments of the call before it, which ABAP Cleaner rewrote and origami
 left, that trailed a token in front of `RECEIVING`.
+
+ABAP-FIX-016 to 021 match the specification's counts. `fix-compare` takes
+the first failing condition of a statement's chains in the order of the
+conditions, and a `&&` outside the chains (an operand that is a call, a
+table expression or a constructor expression) as `call` even where origami
+rewrote another chain of the statement. `empty-literal` (one statement) and
+`row-comment` (six) are assigned by the conditions of their sections:
+two operands, one of them an empty text literal, and ABAP Cleaner left the
+statement unchanged; the same tokens and the same comments in both outputs,
+and a comment that trails the token in front of a row's `)` in origami's
+output trails that `)` in ABAP Cleaner's.
 
 ABAP Cleaner cannot parse 29 of the files; they are counted, not compared.
 The files are those of `corpus/manifest.toml`; `rules.tsv` counts every
@@ -5383,7 +5400,8 @@ Not verified:
 
 ### ABAP-FIX-016 to ABAP-FIX-021: ABAP Cleaner side
 
-ABAP-FIX-016, 017, 020 and 021 are specified, not yet implemented;
+ABAP-FIX-016, 017, 020 and 021 are implemented, their origami side is in the
+sections above and in the table at the top of this section;
 ABAP-FIX-018 and 019 are not planned (their sections). What was run on
 2026-11-30, for the specification:
 
