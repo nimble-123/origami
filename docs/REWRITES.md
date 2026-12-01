@@ -6555,6 +6555,490 @@ with `VALUE #( ##NO_TEXT` followed by a line break) and a pragma in front
 of a period glued to it. E3 specifies the moved pragma, so that a later
 rule could make such a move without a new engine stage.
 
+### ABAP-FIX-038: Known CDS names in CamelCase
+
+ABAP Cleaner rule: `CAMEL_CASE_NAME` ("Use CamelCase for known CDS names",
+class `CamelCaseNameRule`, package `rules/prettyprinter`). It "changes known
+VDM CDS view names and field names to CamelCase", from two tables it ships
+(below), and "does not distinguish between structures from ABAP or CDS View
+context" (its own hint). Options (`CamelCaseNameRule.java`, lines 142 to
+156): `ProcessViewNames` and `ProcessFieldNames` (on), `ProcessComments`
+(on: commented-out rows of `VALUE` and `NEW`), `MinLengthOfSureMatch` (11),
+`RequireApprovalForSureMatch` (off), `ContextAllKnownAction` ("change all
+known field names in the context"), `ContextWithUnknownAction` ("do not
+change any field names in the context"), `DeviationAction` (correct an
+existing mixed-case name "if it differs from an approved name"), and the
+files of custom view and field names (`CustomViewNames.txt`,
+`CustomFieldNames.txt` in the profile folder; none by default). ABAP Cleaner
+decides per name from its parser's structure information (`StrucElement`:
+whether a token names a structure, a component or a parameter) and groups
+the names of one `VALUE` constructor, one SQL statement, one table key and
+so on into a context, in which a known name is changed only together with
+the others (lines 368 to 441). origami has no such information. It changes
+a name only where the tokens show its role, a component behind `-` or the
+first part of a word, and only when the known spelling is a **sure match**,
+as ABAP Cleaner calls a spelling that ABAP's own style, with underscores
+between words, could not have produced. Minimum release: none; the output
+does not depend on the release.
+
+**Data.** ABAP Cleaner 1.29.2 ships the known names as two resources of its
+plug-in, `camel_case_field_names.txt` (219,442 entries, 3,713,524 bytes) and
+`camel_case_view_names.txt` (159,191 entries, 2,695,632 bytes). They hold no
+names: each line after three header lines (`24`, the technical version
+ABAP Cleaner requires; `28`, the version that wrote the file; the number of
+entries) is one 64-bit value in 16 hexadecimal digits, whose upper 32 bits
+are a hash of the name in upper case and whose lower 32 bits are its **case
+bits** (`CamelCaseNames.java`, lines 287 to 326 and 402 to 419). ABAP
+Cleaner's maintainers derive them from SAP's catalogue of VDM view and
+field names, approved and not yet approved (`preprocessFromGTNC`, lines 176
+to 273; bit 31 of the case bits marks an approved name), and publish them
+under Apache-2.0 with the rest of ABAP Cleaner. The rule and its check
+both read them as committed in
+`crates/origami_fix/data/abap_cleaner_field_names.txt` and
+`abap_cleaner_view_names.txt`: the three header lines replaced by one line
+that starts with `#` (source, tag `v1.29.2`, licence and copyright, and that
+the header was replaced), every other line as in the resource. For a word
+part P (below) of n characters, n at most 30:
+
+* U is P with the letters `a` to `z` in upper case, and **h(P)** is Java's
+  `String.hashCode` of U as an unsigned 32-bit number: h = U(1)·31^(n−1) +
+  U(2)·31^(n−2) + … + U(n), modulo 2^32, with each character's code (all
+  characters of P are ASCII, see "Pattern").
+* P is **known** in a table when an entry's upper 32 bits equal h(P) (they
+  are unique within a file) and its case bits b, with bit 31 (approval)
+  cleared, equal 2^n plus a sum of distinct powers 2^(i−1), 1 ≤ i ≤ n:
+  bit n marks the length, and an entry for a name of another length with
+  the same hash is no match (lines 757 to 760).
+* The **spelling** S(P) of a known P is P with its i-th character in upper
+  case where bit i−1 of b is set and in lower case where it is not; digits,
+  `_` and `/` stay as they are.
+* S is a **sure match** when it holds a lower-case letter directly followed
+  by an upper-case letter (`yN` in `CountryName`), or an upper-case letter
+  or digit followed by an upper-case letter and a lower-case letter (`IDs`,
+  `1Xy`), the three adjacent (lines 716 to 763, `hasUpperAfterLower`).
+
+**Pattern.** A `WORD` token W is a candidate when all of these hold:
+
+1. W is not the first token of its statement in keyword position (section
+   "Terms"), is not glued to a `SELECTOR` in front of it (no `->attr`,
+   `=>attr` or `~comp`), and lies in no verbatim region.
+2. W's text, split at each `-`, gives its **parts**; the first is W's head,
+   the others its components. A part is a **name part** when it is not
+   empty, has 1 to 30 characters, each an ASCII letter, a digit, `_` or
+   `/`, and starts with a letter, `_` or `/` (`/dmo/i_agencytp`,
+   `countryname`; not `<ls_x>`, `%element`, `1`, `2(3)`).
+3. A part is **taken** when it is a name part whose letters are all lower
+   case or all upper case (a part already in mixed case is left), and
+   either it is a component, known in the field table, with a sure-match
+   spelling of 11 or more characters; or it is the head, known in the view
+   table, with a sure-match spelling.
+4. At least one part of W is taken.
+
+**After.** The edit names W; its sequence is one new `WORD`, not glued if W
+is not, glued if W is, whose text is W's text with each taken part replaced
+by its spelling S(P), and, when W's text holds no lower-case letter, every
+other part in lower case (letters `A` to `Z`). W keeps its comments as in
+ABAP-FIX-001. The anchor is W.
+
+```abap
+before: DATA lv_name TYPE i_countrytext-countryname.
+after:  DATA lv_name TYPE I_CountryText-CountryName.
+```
+
+**Why the conditions.** Topic `ABENLOWER_UPPER_CASE_GUIDL`: "ABAP is not
+case-sensitive for ABAP words … nor for operators and names of operands",
+and "case-sensitivity in ABAP source code is not significant in the syntax
+outside of character literals (that is, text field literals in single
+quotes ('), text string literals in backquotes (\`), and string templates
+in vertical bars (|))"; topic `ABENNAMING_CONVENTIONS`: "Since ABAP is not
+case-sensitive, the names of program-internal objects are not case-sensitive
+either". The names that the tables hold are names of the repository, CDS
+entities and their elements: topic `ABENCDS_GENERAL_SYNTAX_RULES`, "Names
+are not case-sensitive" (`MYVIEW`, `myview` and `myView` "all identify the
+same operand"), and topic `ABENCDS_DEFINE_VIEW_ENTITY`, the name of a CDS
+view entity "is not case-sensitive (it is transformed internally into
+uppercase letters)"; topic `ABENBDL_GENERAL_SYNTAX_RULES` says the same of
+the names of a behaviour definition, which EML statements use. A `WORD`
+token is never a literal, a template part or a comment (they are tokens of
+other kinds or no tokens), so the edit changes letter case only where it is
+not significant, whatever W names: a CDS entity, a component of a DDIC
+structure, a local variable, a type that hides a DDIC type of the same name
+(the hiding does not depend on letter case either). The places the
+documentation names as exceptions are not tokens the rule edits:
+"dynamic programming, where the names of operands usually have to be
+specified in uppercase" concerns the content of literals and data objects;
+static names that the runtime passes on as text are converted to upper
+case (topic `ABAPCALL_TRANSFORMATION`: "If specified statically (`b1`,
+`b2`, ...), uppercase is used"); a macro call needs no exclusion, since
+its operands "replace the placeholders literally" and "In addition to the
+content of the literals, the characters are converted to uppercase
+letters" (topic `ABENMACRO_INCLUDE`), so the case of an operand is lost
+even where the macro body places it in a literal (the topic's example
+`write: / 'The result of &1 &2 &3 is', &4.`). Text symbols (`TEXT-a01`)
+and the offsets of `+2(3)` are no name parts of 11 characters with a sure
+spelling (condition 2 and 3). Inside a macro body, `EXEC SQL` and AMDP the
+names are SQL or text of other languages (case may matter in Native SQL
+with quoted names), and origami never changes a verbatim region (F.5).
+
+The conditions beyond letter case decide where the change is wanted, not
+whether it is safe. Condition 3 takes field names only behind a `-`, where
+the token says that a component of a structure is meant, and only sure
+matches of at least 11 characters, ABAP Cleaner's own threshold for a name
+it changes outside a context (`MinLengthOfSureMatch`); a short or
+one-word field name (`price`, `status`, `country`) is as likely a
+component of an ABAP structure. It takes view names wherever they are the
+first part of a word, but only sure matches, so that `i_country` (also a
+common name of an importing parameter) or `/dmo/i_carrier` stays; a view
+name with a sure spelling (`I_CountryText`, `/DMO/I_AgencyTP`) is unlikely
+to be anything else. Words behind `->`, `=>` and `~` are attributes,
+methods, interface components or SQL columns behind an alias; they are left
+(ABAP Cleaner also leaves the words behind `->` and `=>`; behind `~` it
+changes a column of ABAP SQL, `dtab~AnyComponent`, which happens nowhere
+on the corpus). A part in mixed case was spelled on purpose and stays.
+
+Condition 1 keeps the rule off keywords. A keyword in keyword position is
+never a candidate; anywhere else, a keyword would have to be a name part
+taken by condition 3: of the 12,732 words in upper case in ABAP Cleaner's
+grammar resource (`grammar.txt`, its keywords and additions among them)
+and their parts between hyphens, none is known in the view table with a sure
+spelling, and one, `ERRORMESSAGE`, is known in the field table with a
+sure spelling of 11 or more characters (`ErrorMessage`); it is no part
+behind a `-` of any keyword. Checked again when the tables are updated
+(below).
+
+**The tables are hash tables.** A name not in SAP's lists whose upper-case
+hash and length equal those of a listed name gets that name's case bits
+(the table cannot tell them apart; ABAP Cleaner has the same limit). The
+result is still a change of letter case only, so the equivalence above
+holds; the spelling may look arbitrary. The rule and its check use the
+same tables, so they agree.
+
+**Stability (F.8).** Every spelling the rule writes has a lower-case letter
+and an upper-case letter (a sure match has both), so the new token has a
+lower-case letter, and `format` keeps it (ABAP-CASE-002: only a word
+without a lower-case letter is printed in lower case). When W has no
+lower-case letter, `format` would have printed all of it in lower case;
+the rule writes the parts it does not take in lower case for that reason,
+so that `fix` gives the same token in its first run as in a run on its
+own output (`LS_X-COUNTRYNAME` becomes `ls_x-CountryName` at once, not
+`LS_X-CountryName`, nor `ls_x-countryname` and then `ls_x-CountryName`).
+A taken part is no longer in one case after the edit, so a second run
+takes nothing.
+
+**Run-time check (F.3).** For the edit with range W and the new token N,
+written from this section and the tables alone:
+
+* the range is the one token W, a `WORD` that satisfies condition 1, and
+  the sequence one new `WORD` with W's `glued` flag;
+* N and W have the same length and the same text when letters `a` to `z`
+  and `A` to `Z` are compared without regard to case (every other
+  character equal);
+* split both at `-`, at the same places; for each part P of W and the part
+  Q of N at the same place: if P is taken (conditions 2 and 3, with the
+  tables), Q is S(P); otherwise Q is P in lower case when W has no
+  lower-case letter, and Q is P when it has one;
+* at least one part of W is taken.
+
+**Excluded, and why:**
+
+* Field names that are the first part of a word (an ABAP SQL field list or
+  condition, the component names in `VALUE #( ( name = … ) )`,
+  `CORRESPONDING … MAPPING`, `SORT … BY`, a table key): the tokens do not
+  show that a CDS component is meant.
+* Field names shorter than 11 characters or without a sure spelling
+  (`Price`, `Description`, `AgencyID`), view names without a sure spelling
+  (`/DMO/I_Carrier`, `I_Country`): too likely the names of ABAP data
+  objects.
+* Parts in mixed case: written on purpose.
+* Words behind `->`, `=>`, `~`, and the first token in keyword position:
+  condition 1.
+* Literals, string templates' literal text, comments (ABAP Cleaner's
+  commented-out rows of `VALUE`), pragmas: not `WORD` tokens; comments
+  are not changed by this rule (the commented-out code of "Comment rules
+  and the admission bar").
+* Verbatim regions: F.5.
+* Custom names (ABAP Cleaner's `CustomFieldNames.txt`): the first version
+  has no per-rule options.
+
+**Examples.**
+
+```abap
+before: DATA lv_name TYPE i_countrytext-countryname.
+after:  DATA lv_name TYPE I_CountryText-CountryName.
+
+before: SELECT FROM i_countrytext FIELDS country, countryname INTO TABLE @lt_c.
+after:  SELECT FROM I_CountryText FIELDS country, countryname INTO TABLE @lt_c.
+
+before: IF booking-currencycode IS INITIAL.
+after:  IF booking-CurrencyCode IS INITIAL.
+
+before: READ ENTITIES OF /dmo/i_agencytp IN LOCAL MODE
+after:  READ ENTITIES OF /DMO/I_AgencyTP IN LOCAL MODE
+
+before: lv_x = |{ agency-emailaddress }|.
+after:  lv_x = |{ agency-EmailAddress }|.
+
+before: LV_NAME = LS_STRUC-COUNTRYNAME.
+after:  LV_NAME = ls_struc-CountryName.
+```
+
+In the second pair the field names stay: they are heads, not components.
+In the last, `format` then prints `lv_name` (ABAP-CASE-002).
+
+Not rewritten:
+
+```abap
+lv_name = ls_struc-price.              " Price: shorter than 11 characters
+lv_name = ls_struc-CountryNAME.        " a part in mixed case
+lv_name = lo_obj->countryname.         " behind ->
+lv_name = 'countryname'.               " a literal
+SELECT FROM /dmo/i_carrier FIELDS …    " /DMO/I_Carrier: no sure match
+METHODS m IMPORTING i_country TYPE i.  " I_Country: no sure match
+* lv_name = ls_struc-countryname.       " a comment
+```
+
+**Interaction.** None with the rules before it: they keep or copy the
+`WORD` tokens they move, and a copy has the text of the original, which
+this rule then changes like any other. ABAP-FIX-039 changes comments only.
+
+**Differences from ABAP Cleaner 1.29.2** (counted per name part; the
+section "ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side"):
+
+* `head-field`: ABAP Cleaner changes a field name that is the first part
+  of a word, where its parser sees a component (SQL field lists and
+  conditions, component names in `VALUE` and `CORRESPONDING`, `SORT … BY`,
+  table keys, parameter names of exception classes). On the corpus 377.
+* `short`: ABAP Cleaner changes a component whose spelling is no sure
+  match or has fewer than 11 characters, because all names of its context
+  are known and one is a sure match. On the corpus 106.
+* `view-not-sure`: ABAP Cleaner changes a view name without a sure
+  spelling (`/DMO/I_Carrier`). On the corpus 43.
+* `deviation`: ABAP Cleaner corrects a part already in mixed case to an
+  approved spelling (`agency-Phonenumber`). On the corpus 1.
+* `comment`: ABAP Cleaner changes names in commented-out rows of `VALUE`
+  and `NEW` (`ProcessComments`). Expected: 0 (the corpus gives the same
+  output with the option off).
+* `no-context`: origami changes a name that ABAP Cleaner leaves, because
+  its context holds an unknown name or its parser has no structure
+  information there (`READ ENTITIES OF /dmo/i_agencytp`, `FOR BEHAVIOR OF`,
+  `FROM i_timezone` in the cheat sheets, which ABAP Cleaner leaves). On the
+  corpus 74; the only key of names only origami changes.
+* `custom-names`: names from ABAP Cleaner's custom files. Expected: 0 (none
+  by default).
+* Same in both: 263 of the 790 name parts ABAP Cleaner changes (in 39
+  files); origami changes 337 (in 41 files).
+
+### ABAP-FIX-039: Typos in comments
+
+ABAP Cleaner rule: `TYPO` ("Correct frequent typos", class `TypoRule`,
+package `rules/syntax`). It "corrects frequent typos in textual comments,
+ABAP documentation, and literals. Only considers typos with unambiguous
+correction." Options (`TypoRule.java`, lines 146 to 152): `CorrectTypos`
+(on), `ConvertBritishToAmerican` (on: "Change from British English to
+American English"), `ProcessAbapDoc` (on), `ProcessShorttexts` (on:
+synchronized short texts in ABAP Doc), `ProcessComments` (on),
+`AddTodoBeforeMessage` (on: a comment directly in front of `MESSAGE` gets a
+`TODO` comment line instead of the correction, since it likely holds the
+message text, which the message class holds too) and `MeasureForLiterals`
+("add TODO comment": a literal with a typo gets a comment line `" TODO:
+check spelling: … (ABAP cleaner)` above its line). A comment that is no
+ABAP Doc is processed only when ABAP Cleaner's dictionary heuristic
+(`CommentIdentifier.identifyComment`) takes it as English text (lines 276
+to 293). origami corrects typos in comments of text only: no literals, no
+ABAP Doc, no British English, no `TODO` lines, and instead of the
+dictionary heuristic the test for code-like lines of ABAP-FIX-032.
+Minimum release: none. The rule needs engine stage E3 (comment changes).
+
+**Data.** ABAP Cleaner 1.29.2 ships its typos as the resource
+`frequent_typos_english.txt` of the plug-in: 723 lines, 12,946 bytes, each
+a typo, a tab and its correction; 106 typos have an empty correction ("a
+word is sure to be wrong, but possible corrections are ambiguous",
+`CommentIdentifier.java`, lines 238 and 239). origami commits the 617 lines
+with a correction, in their order, as
+`crates/origami_fix/data/abap_cleaner_typos.tsv` with one line in front
+that starts with `#` (source, tag `v1.29.2`, licence and copyright, and that
+the lines without a correction were left out), which the rule and its
+check both read. Two corrections hold a blank (`atleast` to `at least`,
+`doesnot` to `does not`); five typos hold a `'` or `-` (`doen't`,
+`does'nt`, `dont't`, `havn't`, `non-existant`); all 617 typos start with a
+lower-case letter. The **table** is these pairs and, for each pair whose
+typo and correction have two or more characters and no blank, the pair of
+both with their first letter in upper case, unless the typo so formed is
+already a key or the two are equal (`Adress` to `Address`, but not
+`French` to `French`; `CommentIdentifier.java`, lines 241 to 266): 600
+more, 1,217 keys. A word is looked up as written, in its letter case:
+`ADRESS` is not a key. 15 corrections change only the letter case
+(`french` to `French`, `monday` to `Monday`).
+`frequent_british_english.txt` (34 pairs) is not taken (see "Excluded").
+
+**Words.** As ABAP Cleaner's `TextReader` reads a comment (lines 55 to 98):
+a **word** starts at a character that is a letter (Unicode general category
+Lu, Ll, Lt, Lm or Lo), a decimal digit (Nd), `-`, `_` or `/`, and runs
+while the characters are such characters or `'`; a `'` at its end is not
+part of it. Every other character separates words. So `lv_adress`,
+`/dmo/adress` and `ls_x-adress` are one word each, and none is a key.
+
+**Pattern.** A comment C (section "Terms"; comments are not tokens) is
+taken when all of these hold:
+
+1. C lies in no verbatim region (the lexer reads none there) and holds no
+   control character other than a tab.
+2. C's text does not start with `"!` (ABAP Doc) or `"#` (pseudo comments
+   `"#EC`, `"#AU`, and any other `"#`), and C is not generated: its text
+   does not start with `*"`, `*&`, `* <SIGNATURE>`, `* | ` or `* +-` and is
+   not exactly `* |` (ABAP-FIX-032).
+3. C is not code-like. Its content K is its text after its leading run of
+   `*` (a comment line in column 1) or after its first `"`, without blanks
+   and tabs at both ends. K is code-like when one of the conditions 1 to 7
+   of ABAP-FIX-032 holds for it (a tab counts as a blank), or when
+   8. K holds one of the words `TYPE` `LIKE` `VALUE` `TO` `INTO` `FROM`
+      `WHERE` `AND` `OR` `EQ` `NE` `IS`, in upper case, with a blank or the
+      start of K in front of it and a blank or the end of K behind it.
+4. C is not a comment line that leads the first token of a statement whose
+   first token is the free word `MESSAGE` in keyword position.
+5. A word of C is a key of the table (a typo).
+
+**After.** One comment edit (a change, E3) per taken comment: its new text
+is its text with every word that is a key replaced by the key's
+correction, every other character unchanged. The first character (`*` or
+`"`) is never part of a word, so the new text starts as the old one, keeps
+its placement and is no ABAP Doc, pseudo comment or generated line.
+
+**Why the conditions.** Topic `ABENCOMMENT`: a comment "is ignored when the
+program is generated by the ABAP Compiler", so no comment change alters
+what a program does; the admission bar for comment rules (section "Comment
+rules and the admission bar") is that a rule leaves every comment a tool
+reads. Condition 2 leaves ABAP Doc. Topic `ABENDOCCOMMENT`: it is
+evaluated by ADT and the syntax check; after `@parameter` "the name … of
+an existing parameter or an exception must be specified", so a corrected
+word there (`@parameter adress |`) breaks the link and "produces a syntax
+check warning"; and "When an ABAP Doc short text is created or modified in
+the source code, the corresponding short text of the repository object is
+used when the source code is saved", so a correction of a synchronized
+short text changes a text outside the file. Condition 2 also leaves pseudo
+comments (`ABENPSEUDO_COMMENT`) and the lines the ABAP Workbench
+generates. Condition 1 leaves verbatim
+regions (F.5) and texts the engine cannot change (a changed comment holds
+no line break). Conditions 3 and 4 leave commented-out code, which a
+developer or the editor's "uncomment" turns back into code: there a word
+that looks like a typo may be a name (`" lv_x = adress.`, which ABAP
+Cleaner changes, makes `adress` a different variable after uncommenting).
+The test is that of ABAP-FIX-032, one-sided towards leaving a comment;
+condition 8 adds the upper-case words with which a statement continues
+(`*   adress TYPE string,` in a commented-out chain, which conditions 1 to 7
+take as text). Condition 4 follows ABAP Cleaner's `AddTodoBeforeMessage`
+without adding a line: a comment line in front of `MESSAGE` often quotes
+the message text, whose typo is in the message class; changing only the
+comment would hide it (ABAP Cleaner adds a `TODO` comment instead, origami
+adds no comment).
+
+What changes is prose, under E3's change of a comment's text (F.4: the
+comment keeps its token, side, index and placement and gets exactly the
+new text). Each replacement is ABAP Cleaner's own correction of a word that
+is "sure to be wrong" and whose correction is "unambiguous" (its
+description; pairs without a correction are left out). The words of a
+comment are read in their letter case and only whole words are replaced,
+so identifiers with `_`, `-` or `/` and upper-case names (`ADRESS`, a DDIC
+field) stay. The comment's language is not identified, unlike in ABAP
+Cleaner: no key with a correction is one of the 2,147 words of ABAP
+Cleaner's German word list (`frequent_words_german.txt`, umlauts also as
+`ae`, `oe`, `ue`, `ss`) nor of its 5,000 English words
+(`frequent_words_english.txt`), so a key is a misspelling in any comment
+these lists cover. British spellings are no typos: changing them is a
+choice of dialect, not a correction, and needs an option (open: section
+"ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side").
+
+**Stability (F.8).** No correction is itself a key of the table, neither
+whole nor, for the two with a blank, word by word (`at`, `least`, `does`,
+`not` are no keys), and a replacement keeps the characters around the
+word, which separate words, so the words of a changed comment are its
+old words that are no keys and the corrections: a second run finds no key
+in it (condition 5) and makes no edit, whatever conditions 1 to 4 then
+say. `format` changes no comment text other than the indentation of `"`
+lines and the blank after a `"` (ABAP-COMMENT-003), which create no word.
+
+**Run-time check (F.3).** For each comment edit, from this section and the
+table alone: the edit is a change (not a removal or addition) of a comment
+C that satisfies conditions 1 to 5 in the step's input, and its new text is
+the text that results from C's old text when every word that is a key of
+the table (read as in "Words") is replaced by its correction and nothing
+else changes. The check reads the words of the old text itself and builds
+the expected text; it does not take the positions of the replacements
+from the rule. No comment that this rule does not name changes (F.4).
+
+**Excluded, and why:**
+
+* Literals and string templates: their text is a value the program
+  processes; a corrected literal changes what the program outputs or
+  compares. ABAP Cleaner by default only adds a `TODO` line there.
+* ABAP Doc, synchronized short texts included; pseudo comments; generated
+  lines: condition 2.
+* Comments that look like code: condition 3.
+* Comment lines in front of `MESSAGE`: condition 4.
+* British spellings (`behaviour`, `initialise`): not typos; ABAP Cleaner's
+  default changes them.
+* Typos without an unambiguous correction (`activ`, `adhoc`): not in the
+  committed table.
+* Verbatim regions, comments with a control character: condition 1.
+
+**Examples.**
+
+```abap
+before: " the adress is seperate
+after:  " the address is separate
+
+before: * Fetch xml contents atleast for 1 time
+after:  * Fetch xml contents at least for 1 time
+
+before: lv_name = lv_name. " recieved the lenght
+after:  lv_name = lv_name. " received the length
+
+before: CATCH cx_static_check. " cx_x doesnt exist on 740sp05
+after:  CATCH cx_static_check. " cx_x doesn't exist on 740sp05
+```
+
+In the second pair the `*` stays: ABAP-FIX-032 converts the line, if it
+is enabled.
+
+Not rewritten:
+
+```abap
+" lv_x = adress.                   (code-like: condition 3, `=`)
+*   adress TYPE string,            (code-like: condition 3, `TYPE`)
+"! the adress is seperate          (ABAP Doc: condition 2)
+" the behaviour of the module      (British English, not a typo)
+lv_name = 'the adress is seperate'. (a literal)
+" the adress for the message      (in front of MESSAGE: condition 4)
+MESSAGE e001(zz).
+" lv_adress, ADRESS                (no word is a key)
+```
+
+**Interaction.** ABAP-FIX-032 runs before it and may turn a `*` line into a
+`"` line, whose content K is the same text, so condition 3 decides alike.
+ABAP-FIX-033 may remove an end-of comment first; ABAP-FIX-034 may have
+changed a pseudo comment to `" ` and its text R, which this rule then
+reads as any other comment.
+
+**Differences from ABAP Cleaner 1.29.2** (counted per word; the section
+"ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side"):
+
+* `code-like`: ABAP Cleaner corrects a word in a comment that condition 3
+  takes as code (`" Regular lenght is 15 … (%2e)`, `* if non-existant,
+  create it`). On the corpus 9.
+* `british`: ABAP Cleaner changes British spellings
+  (`ConvertBritishToAmerican`). On the corpus 6.
+* `literal-todo`: ABAP Cleaner adds a `TODO` comment line in front of a
+  literal with a typo. On the corpus 23 lines.
+* `message-todo`: ABAP Cleaner adds a `TODO` comment line in front of a
+  comment line that precedes `MESSAGE`. Expected: 0.
+* `abap-doc`: ABAP Cleaner corrects ABAP Doc. Expected: 0 (none on the
+  corpus).
+* `not-english`: origami corrects a word in a comment that ABAP Cleaner's
+  heuristic does not take as English. Expected: 0; the only key of words
+  only origami corrects.
+* Same in both: 91 of the 106 words ABAP Cleaner corrects in comments (in
+  59 files); origami corrects 91 words in 91 comments (in 51 files).
+
 ## CDS
 
 ### CDS sources (E4)
@@ -7686,6 +8170,166 @@ Not verified:
 * ABAP-FIX-032: whether the ABAP Workbench or ADT regenerates or reads
   other `*` lines than the generated ones the section names; the test for
   code-like lines is a heuristic, one-sided towards leaving lines.
+
+### ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side
+
+ABAP-FIX-038 and 039 are specified, not implemented. ADR 0001 listed
+`CAMEL_CASE_NAME` and `TYPO` as "not planned: scope, not proof"; the owner
+ordered both on 2026-12-02. What was run on 2026-12-02, for the
+specification:
+
+* ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through its Java
+  API, a harness like `Compare rule` that keeps letter case), each rule
+  alone with its default options and no release restriction, on the 1,964
+  `.abap` files of the corpus; it cannot parse 29 of them, as for the
+  other rules. Also `CAMEL_CASE_NAME` with `ProcessComments` off
+  (the same output), `TYPO` with `ConvertBritishToAmerican` off, and `TYPO`
+  with literals kept, no `TODO` lines and no ABAP Doc. `rules.tsv` cannot
+  show `CAMEL_CASE_NAME`: it counts letter case as layout (0 files with
+  other changes). Changes were counted per name part (038) and per
+  corrected word (039), by a line diff of input and output.
+* The patterns of ABAP-FIX-038 and 039, reimplemented for this experiment
+  (outside the repository, with an approximation of origami's lexer,
+  comments and statements, the hash lookup of the tables and the test for
+  code-like lines of ABAP-FIX-032), over the 1,891 of the 1,920 files of
+  `corpus/manifest.toml` that ABAP Cleaner parses, compared name by name and
+  word by word with ABAP Cleaner's output. For ABAP-FIX-038 several
+  variants were measured: field names also as heads, of any length (5,345
+  names, 4,644 of them only origami, most of them `textid`, `filename`,
+  `fieldname` of ABAP structures), field names of any length as components
+  (2,089, 1,786 only origami), view names without the sure-match condition
+  (561, 255 only origami: `i_country`, `p_url`, `test1`), with `~` columns
+  (339, 2 more only origami, none more the same), and the specified one
+  (337, 74 only origami). For ABAP-FIX-039 condition 8 was added after
+  the measurement of conditions 1 to 7; it leaves no word of the corpus
+  that they take.
+  The counts are simulation numbers; `fix-compare` will count again.
+* The cases the sections attribute to ABAP Cleaner, as a snippet through
+  ABAP Cleaner (each rule alone): `TYPE i_countrytext-countryname`, `TABLE
+  OF i_countrytext`, `SELECT FROM i_countrytext FIELDS country, countryname
+  WHERE language = …`, components in lower case, upper case and mixed case
+  (`CountryNAME` becomes `CountryName`: `deviation`), `lo_obj->countryname`
+  (left), a literal (left), a component in a string template, a variable
+  declared as `emailaddress` (left); typos in a `"` line, a `*` line, an
+  end-of-line comment, ABAP Doc (corrected), a commented-out assignment `"
+  lv_x = adress.` (corrected), a British spelling (corrected), a comment line
+  in front of `MESSAGE` and a literal (each a `TODO` line, the text left).
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/prettyprinter/CamelCaseNameRule.java`,
+  `CamelCaseContextAllKnownAction.java`,
+  `CamelCaseContextWithUnknownAction.java`, `CamelCaseDeviationAction.java`,
+  `rulehelpers/CamelCaseNames.java`, `rules/syntax/TypoRule.java`,
+  `TypoAction.java`, `rulehelpers/CommentIdentifier.java`,
+  `TextReader.java`) and the resources `camel_case_field_names.txt`,
+  `camel_case_view_names.txt`, `frequent_typos_english.txt`,
+  `frequent_british_english.txt`, `frequent_words_english.txt`,
+  `frequent_words_german.txt` and `grammar.txt`, for the options, their
+  defaults, the lookup and the word lists.
+* The statements the sections rest on, in the ABAP keyword documentation
+  of the latest release: `ABENLOWER_UPPER_CASE_GUIDL`,
+  `ABENNAMING_CONVENTIONS`, `ABENCDS_GENERAL_SYNTAX_RULES`,
+  `ABENCDS_DEFINE_VIEW_ENTITY`, `ABENBDL_GENERAL_SYNTAX_RULES`,
+  `ABAPCALL_TRANSFORMATION`, `ABAPDEFINE`, `ABENMACRO_INCLUDE`,
+  `ABENCOMMENT`, `ABENDOCCOMMENT`, `ABENPSEUDO_COMMENT`.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | What it changes (1,891 files) | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| ABAP-FIX-038 | `CAMEL_CASE_NAME` | 39 / 39 | 790 name parts | 263 (origami 337, in 41 files) | `head-field` 377, `short` 106, `view-not-sure` 43, `deviation` 1; `no-context` 74 (only origami) |
+| ABAP-FIX-039 | `TYPO` | 75 / 73 | 106 words in comments (59 files), 23 `TODO` lines | 91 (origami 91, in 91 comments in 51 files) | `code-like` 9, `british` 6, `literal-todo` 23 lines |
+
+The keys not listed are 0. ABAP-FIX-039 corrects no word that ABAP Cleaner
+leaves; ABAP Cleaner's language test took every comment origami corrects
+as English. ABAP Cleaner corrects no ABAP Doc on the corpus and adds no
+`TODO` line in front of `MESSAGE`; all 23 `TODO` lines are for literals
+(`'A problem occured when reading the file'(001)`, and `french` in
+`'quail_with_french_salad…'`, where `_` separates words in a literal).
+
+**Data taken from ABAP Cleaner.** Three resources of the plug-in at tag
+`v1.29.2`, committed to `crates/origami_fix/data/` next to
+`abap_slin_pragmas.tsv`, each with one first line that starts with `#` and
+names the source (repository, tag, path), `SPDX-License-Identifier:
+Apache-2.0`, the copyright line of ABAP Cleaner ("2023 SAP SE or an SAP
+affiliate company and ABAP cleaner contributors", `REUSE.toml`) and what
+was changed:
+
+| File | Source | Lines | Size | Changed |
+|---|---|---:|---:|---|
+| `abap_cleaner_field_names.txt` | `camel_case_field_names.txt` | 219,442 + 1 | about 3.7 MB (1.6 MB compressed) | the three header lines replaced by the `#` line |
+| `abap_cleaner_view_names.txt` | `camel_case_view_names.txt` | 159,191 + 1 | about 2.7 MB (1.2 MB compressed) | the same |
+| `abap_cleaner_typos.tsv` | `frequent_typos_english.txt` | 617 + 1 | about 11 kB | the 106 lines without a correction left out |
+
+The name tables cannot be stored more readably: they hold hashes, not
+names. A file per table keeps an update a copy and a replacement of the
+header. Apache-2.0 (section 4) requires a copy of the licence, the
+copyright notice and a note on modified files: `LICENSE-APACHE` is in the
+repository, the `#` lines carry the notice and the note, and
+`THIRD_PARTY_NOTICES.md` gets a section for the three files, which also
+corrects its sentence "No source code was copied" (data is taken over;
+code is not). The files are under Apache-2.0 only, while origami is "MIT
+OR Apache-2.0" (open question below).
+
+**Keeping the data current.** The files belong to the version of ABAP
+Cleaner that `fix-compare` runs (now 1.29.2). When that version changes,
+the three files are taken from the new tag by an `xtask` step (to be
+written with the rules), which also checks what this document relies on:
+the header numbers (technical version at most what the reader supports,
+entry count equal to the lines), 16 hexadecimal digits per line, unique
+hashes, a length bit between 1 and 30; none of the words in upper case in
+`grammar.txt` or their parts between hyphens is known in the view table
+with a sure spelling, or in the field table with a sure spelling of 11 or
+more characters, other than `ERRORMESSAGE` (ABAP-FIX-038, "Why the
+conditions"); no correction is a key of the typo table, whole or word by
+word, and no key is in `frequent_words_german.txt` or
+`frequent_words_english.txt` (ABAP-FIX-039). Then `fix-compare` runs again
+and the counts above are updated. ABAP Cleaner's names are refreshed by its
+maintainers from SAP's catalogue; nothing else updates them.
+
+What `cargo xtask fix-oracle` can verify: ABAP-FIX-038 changes the letter
+case of `WORD` tokens only, so the tokens of input and output are equal
+when compared without regard to case and abaplint reads the same statement
+types, one to one (a class `CASE_ONLY` next to `COMMENTS_ONLY`);
+ABAP-FIX-039 changes no token (`COMMENTS_ONLY`, as ABAP-FIX-032 and 033).
+`fix-compare` needs two additions: for ABAP-FIX-038 a comparison that keeps
+letter case, by name part (the comparison of the other rules removes
+letter case), and for ABAP-FIX-039 a comparison by comment and word, as
+`fix_compare_comments.rs` does for ABAP-FIX-032 to 034, with ABAP Cleaner's
+added `TODO` lines counted as `literal-todo` or `message-todo`.
+
+Open for the owner:
+
+* ABAP-FIX-039 and British spellings: ABAP Cleaner converts them by
+  default. The first version has no per-rule options ("Configuration"); the
+  rule corrects typos only. Converting would need an option (and the 34
+  pairs of `frequent_british_english.txt` committed as a fourth file).
+* The licence of `origami_fix`: with the data, the crate contains files
+  under Apache-2.0 only; its `license` field "MIT OR Apache-2.0" would
+  become `(MIT OR Apache-2.0) AND Apache-2.0`, or the data could live in a
+  crate of its own.
+* Size: the two name tables add about 6.4 MB to the repository, about 2.8
+  MB to the published crate, and to the binary either 6.4 MB (the text
+  included as is) or about 3 MB (378,633 values of 8 bytes, converted when
+  building); the WebAssembly module of the playground's Fix grows by the
+  same. Whether ABAP-FIX-038 belongs in the playground is a choice.
+* ABAP-FIX-038 changes a name wherever the tables know it, also in
+  structures that are not CDS (`outlinelevel` of abap2xlsx becomes
+  `OutlineLevel`; 74 names on the corpus that ABAP Cleaner leaves). Safe,
+  but a matter of taste; ABAP Cleaner warns of the same.
+
+Not verified:
+
+* ABAP-FIX-038: the documentation states that letter case is not
+  significant outside literals and names the exceptions; that no other
+  place of the language (a statement that passes a static name on as text
+  without converting it) exists is taken from that statement, not from a
+  test of every statement. A test on the owner's system (`SAP_BASIS` 816):
+  an RTTI name (`cl_abap_typedescr=>describe_by_data( … )->absolute_name`)
+  and an asJSON serialization of a structure typed with a CDS entity whose
+  type and components are written in lower case and in CamelCase, which
+  should give the same text.
+* ABAP-FIX-039: the test for code-like comments is a heuristic, one-sided
+  towards leaving comments; a commented-out statement it takes as text can
+  have a name corrected. ABAP Cleaner's own language test was not
+  reproduced; on the corpus it changed nothing.
 
 ### CDS-FIX-001: ABAP Cleaner side
 
