@@ -50,6 +50,122 @@ an empty list) counts as none: any other error while looking it up (rate limit,
 server error, a token without access) fails the step, as does a binary whose
 attestation does not verify.
 
+### Rewrite rules in CI
+
+[`origami fix`](CLI.md#origami-fix) (experimental) applies the opt-in rewrite
+rules and then formats. In the action it is an `args` value that starts with
+the word `fix`; nothing else changes. The rules are not an input of the
+action: they come from `[fix]` in the `origami.toml` of the repository
+(`rules`, and `abap_release` for the rules that need it). Without a list,
+`origami fix` rewrites nothing and only formats.
+
+<!-- x-release-please-end -->
+The action needs origami v0.6.0 or later for `fix`: an older release does not
+know the command. When `args` starts with `fix` and the installed binary is
+older, the action stops with a message that says so.
+<!-- x-release-please-start-version -->
+
+`fix` must be the first word of `args`, as in the command line. The action
+puts its own arguments (`--diagnostics sarif`) behind yours. `--lines` and
+`--changed` are not supported by `fix` and end the run with exit 3.
+
+**Check: fail the job when a rewrite or a layout change is pending.**
+
+```yaml
+name: origami fix
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  rewrites:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nimble-123/origami@v0.6.0
+        with:
+          args: fix --check
+```
+
+Nothing is written. The log lists the files that would change (`CHANGE path`),
+and the step ends with the exit code of the command:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | nothing to rewrite, nothing to format |
+| 1 | a rule or the formatter would change at least one file |
+| 2 | a file has a structural error and was left as it is |
+| 3 | configuration or usage error: invalid `origami.toml`, an unknown rule ID (E020), `--lines` or `--changed` (E021) |
+| 4 | an I/O error, for example a path that does not exist |
+| 5 | with `--strict`: a warning, for example W102 (a rule in `fix.rules` needs `abap_release`) or W005 (a rewrite failed its check and was discarded) |
+
+The full table is in [CLI.md](CLI.md#exit-codes). Without `--strict` a W102
+or W005 is only a warning: the run goes on and the
+exit code is 0 or 1. To see the rewrites before you accept them, run
+`origami fix --review` locally.
+
+**Write, then commit: the action rewrites the files in the workspace.**
+
+`args` replaces the default `--check`, so `args: fix` writes the files, and the
+action does nothing more: it neither commits nor pushes. A later step does that, here with the `gh` CLI
+of the runner and no further action. The repository setting "Allow GitHub
+Actions to create and approve pull requests" must be on.
+
+```yaml
+name: origami fix
+on: workflow_dispatch
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  rewrites:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nimble-123/origami@v0.6.0
+        with:
+          args: fix
+      - name: Open a pull request with the rewrites
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          if git diff --quiet; then
+            echo "Nothing to rewrite."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c origami/fix
+          git commit -a -m "chore: apply origami fix"
+          git push origin origami/fix
+          gh pr create --fill --base "$BASE"
+```
+
+A pull request that a workflow opens with `github.token` does not start other
+workflows; use a token of your own if the checks must run on it. Review such a
+pull request like any code change: the rewrites are checked against the rules'
+specification, not against the ABAP compiler.
+
+`sarif: "true"` works with `fix` as it does without: the diagnostics go to
+code scanning (the job needs `security-events: write`). A pending rewrite is
+not a result there, as a pending layout change is not one either; the results
+are the warnings and errors (W005, W102, E020 and so on). The log and the exit
+code tell that a rewrite is pending.
+
+To run `origami fix` before each commit with the pre-commit framework, use a
+local hook; the hooks of this repository run the plain command only:
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: origami-rewrite
+        name: origami fix
+        entry: origami fix
+        language: system
+        files: \.(abap|asddls|asddlxs|asdcls|asbdef|srvdsrv|acds)$
+```
+
 ## GitLab CI
 
 ```yaml
@@ -130,4 +246,9 @@ with ABAP Cleaner needs its binaries and runs locally only.
 The `action` job runs the composite action itself (`uses: ./`) on
 `tests/action-fixture` with a pinned, released `version`, so that a change to
 `action.yml` is exercised before it ships. The pin is not updated by
-release-please; raise it by hand when the action needs a newer binary.
+release-please; raise it by hand when the action needs a newer binary. The job
+also runs `fix` through the action (pinned to v0.6.0, the first release with
+the command) on `tests/action-fixture/fix`: `fix --check` passes on a rewritten
+file and fails with exit code 1 on one with a pending rewrite, and `fix`
+writes it. It runs without the permission for SARIF, so the upload is not part
+of it.

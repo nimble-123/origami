@@ -1,5 +1,5 @@
 name: origami
-description: Check or format ABAP and CDS sources with origami, a formatter that changes nothing you didn't ask for.
+description: Check or format ABAP and CDS sources with origami, a formatter that changes nothing you didn't ask for. Optionally apply the opt-in rewrite rules of `origami fix`.
 branding:
   icon: check-square
   color: blue
@@ -13,7 +13,12 @@ inputs:
       input to pin the binary version.
     default: ""
   args:
-    description: Arguments for origami.
+    description: >
+      Arguments for origami. Start with the word fix to run the rewrite
+      command (experimental, needs origami v0.6.0 or later; the rules come
+      from the [fix] section of origami.toml), for example "fix --check" to
+      fail when a rewrite or a layout change is pending, or "fix" to rewrite
+      the files in the workspace. The action never commits or pushes.
     default: --check
   sarif:
     description: Also upload the diagnostics to GitHub code scanning ("true" / "false").
@@ -88,6 +93,9 @@ runs:
           fi
         fi
         dir="$RUNNER_TEMP/origami"
+        # A second use of the action in the same job, for another version,
+        # must not find the checksum file of the first one.
+        rm -rf "$dir"
         mkdir -p "$dir"
         if ! gh release download "$tag" --repo "$REPO" --pattern "origami-*-${triple}*" --dir "$dir" --clobber; then
           echo "origami: cannot download the binary for $triple from release $tag of $REPO. The release may not have its assets yet (they are attached some time after the release is created), or it has none for this platform." >&2
@@ -125,6 +133,24 @@ runs:
         echo "$dir" >> "$GITHUB_PATH"
         echo "origami $tag ($triple)"
 
+    - name: Check that this origami has the command
+      shell: bash
+      env:
+        ARGS: ${{ inputs.args }}
+      run: |
+        set -euo pipefail
+        # `origami fix` exists since v0.6.0. An older binary would take "fix"
+        # for a file name and report a confusing read error.
+        set -f
+        # shellcheck disable=SC2086 # split like the next step does
+        set -- $ARGS
+        [ "${1:-}" = fix ] || exit 0
+        version=$(origami --version)
+        if [[ "$version" =~ ^origami\ ([0-9]+)\.([0-9]+)\. ]] && [ "${BASH_REMATCH[1]}" -eq 0 ] && [ "${BASH_REMATCH[2]}" -lt 6 ]; then
+          echo "::error title=origami::'origami fix' needs origami v0.6.0 or later, but the installed binary is: $version. Use the action at v0.6.0 or later, or set the version input."
+          exit 1
+        fi
+
     - name: Run origami
       id: run
       shell: bash
@@ -141,7 +167,7 @@ runs:
         echo "code=$?" >> "$GITHUB_OUTPUT"
 
     - name: Upload SARIF
-      if: always() && inputs.sarif == 'true'
+      if: always() && inputs.sarif == 'true' && steps.run.outcome != 'skipped'
       uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       with:
         sarif_file: origami.sarif
