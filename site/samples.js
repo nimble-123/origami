@@ -18,15 +18,18 @@ export const FIX_EXAMPLES = {
   "fix-obsolete": {
     label: "Obsolete statements",
     lang: "abap",
-    rules: ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-012", "ABAP-FIX-014", "ABAP-FIX-022"],
+    rules: ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-008", "ABAP-FIX-012", "ABAP-FIX-014", "ABAP-FIX-022"],
     text: `REPORT zflight_report.
 
-DATA: lv_count TYPE i.
-DATA: lt_flights TYPE STANDARD TABLE OF sflight,
-      lv_seats TYPE i.
-
 START-OF-SELECTION.
-  SELECT * FROM sflight INTO TABLE lt_flights WHERE carrid = 'LH'.
+  PERFORM show_flights.
+
+FORM show_flights.
+  DATA: lv_count TYPE i.
+  DATA: lt_flights TYPE STANDARD TABLE OF sflight.
+  DATA lv_seats TYPE i.
+
+  SELECT * FROM sflight INTO TABLE lt_flights.
   DESCRIBE TABLE lt_flights LINES lv_count.
   MOVE lv_count TO lv_seats.
   ADD 10 TO lv_seats.
@@ -36,6 +39,7 @@ START-OF-SELECTION.
   IF lv_count EQ 0.
     WRITE 'no flights'..
   ENDIF.
+ENDFORM.
 `,
   },
   "fix-loop": {
@@ -48,7 +52,8 @@ START-OF-SELECTION.
     CLEAR lv_free.
     LOOP AT it_flights INTO DATA(ls_flight).
       CHECK ls_flight-seatsmax > ls_flight-seatsocc.
-      lv_free = lv_free + ls_flight-seatsmax - ls_flight-seatsocc.
+      DATA(lv_row_free) = ls_flight-seatsmax - ls_flight-seatsocc.
+      lv_free = lv_free + lv_row_free.
       lv_rows = lv_rows + 1.
     ENDLOOP.
     CHECK lv_free > 0.
@@ -92,6 +97,7 @@ define view entity ZI_FlightPrice as select from sflight {
   @UI.lineItem.importance: #HIGH
   key carrid,
   @UI.lineItem.position: 20
+  @UI.lineItem.importance: #MEDIUM
   key connid,
   price
 }
