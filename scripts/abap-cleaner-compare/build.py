@@ -185,10 +185,11 @@ MAP = {
 PLANNED = """
 COMPARISON_OPERATOR NOT_IS MOVE_TO ADD_TO_ETC CALCULATION_ASSIGNMENT CREATE_OBJECT
 RAISE_TYPE CALL_METHOD DESCRIBE_TABLE EQUALS_SIGN_CHAIN STRING_TEMPLATE VALUE_STATEMENT
+CONDENSE TRANSLATE
 CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK_AT_METHOD_END
 CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
 NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
-RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
+RECEIVING_KEYWORD SELF_REFERENCE_ME COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
 ASSERT_PARAMETER_ORDER DDL_ANNO_NESTING
 """.split()
 
@@ -267,14 +268,8 @@ FIX = {
         "Macros, dynamic access, passing to CHANGING parameters of other objects."),
     "LOCAL_DECLARATION_ORDER": ("unplanned", [],
         "Moving a declaration changes from where a local name hides an attribute."),
-    "SELF_REFERENCE_ME": ("unplanned", [],
-        "Needs every attribute, inherited ones included."),
     "ASSERT_CLASS": ("unplanned", [],
         "Replaces ASSERT by a project's own class, with different behaviour."),
-    "CONDENSE": ("unplanned", [],
-        "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
-    "TRANSLATE": ("unplanned", [],
-        "The statements accept flat structures, the functions do not; the type is not visible in the tokens."),
     "ASSERT_EQUALS_BOOLEAN": ("unplanned", [],
         "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
     "ASSERT_EQUALS_SUBRC": ("unplanned", [],
