@@ -1068,15 +1068,22 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
 /// ABAP Cleaner's `DECLARATION_CHAIN` drops the `"` of comment lines that
 /// stand between the colon and the first element (`METHODS:` followed by ABAP
 /// Doc lines), which leaves them as code. Every line of `output` that is no
-/// comment and that is a comment line of `input` without its first character
-/// gets the character back, so that the comparison reads the comments as
-/// comments (the key `colon-comment`).
+/// comment and that is such a comment line of `input` without its first
+/// character gets the character back, so that the comparison reads the
+/// comments as comments (the key `colon-comment`). Such a line is a comment
+/// line after a line that ends with a colon, up to the next line of code.
 fn restore_comment_quotes(input: &str, output: &str) -> String {
-    let comments: std::collections::HashSet<&str> = input
-        .lines()
-        .map(str::trim)
-        .filter_map(|l| l.strip_prefix('"'))
-        .collect();
+    let mut comments: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut after_colon = false;
+    for line in input.lines().map(str::trim) {
+        if let Some(body) = line.strip_prefix('"') {
+            if after_colon && !body.trim().is_empty() {
+                comments.insert(body.trim());
+            }
+        } else if !line.is_empty() {
+            after_colon = line.ends_with(':');
+        }
+    }
     let mut out: Vec<String> = output
         .lines()
         .map(|l| {
@@ -1323,16 +1330,19 @@ mod tests {
     }
 
     #[test]
-    fn comment_quotes_ABAP_Cleaner_dropped_come_back() {
-        let input = "METHODS:\n  \"! Convert it\n  \"! @parameter a | x\n  m,\n  \"! other\n  n.\n";
-        let output = "  ! Convert it\n  \"! @parameter a | x\nMETHODS m.\n  x = 1.\n";
+    fn comment_quotes_that_abap_cleaner_dropped_come_back() {
+        let input = "METHODS:\n  \"! Convert it\n  \" Two words\n  \"! @parameter a | x\n  m,\n  \"! other\n  n.\n";
+        let output = "  ! Convert it\n   Two words\n  \"! @parameter a | x\nMETHODS m.\n  x = 1.\n";
         assert_eq!(
             restore_comment_quotes(input, output),
-            "  \"! Convert it\n  \"! @parameter a | x\nMETHODS m.\n  x = 1.\n"
+            "  \"! Convert it\n   \"Two words\n  \"! @parameter a | x\nMETHODS m.\n  x = 1.\n"
         );
         // code that is no comment of the input stays, so do comments
         assert_eq!(restore_comment_quotes(input, "x = 1.\n"), "x = 1.\n");
         assert_eq!(restore_comment_quotes(input, "* other\n"), "* other\n");
+        // a commented-out line of code elsewhere is not restored in the code
+        let elsewhere = "x = 1.\n\" ENDIF.\nMETHODS:\n  m,\n  n.\n";
+        assert_eq!(restore_comment_quotes(elsewhere, "ENDIF.\n"), "ENDIF.\n");
     }
 
     #[test]

@@ -20,7 +20,7 @@ ABAP-FIX-017	ASSERT_PARAMETER_ORDER	215	202	1800	29	0	832	0	side-effect 832, own
 ABAP-FIX-020	STRING_TEMPLATE	199	152	1768	29	0	439	0	text-only 183, call 106, long 37, multi-line 90, can-fail 16, comment 2, embedded 2, out-of-scope 1, control-char 0, empty-literal 1, macro-body 1
 ABAP-FIX-021	VALUE_STATEMENT	28	27	1885	29	0	23	0	call 9, expression-value 7, comment 1, for 0, row-comment 6, realign 0, macro-body 0
 ABAP-FIX-022	EMPTY_COMMAND	17	17	1885	29	0	15	0	comment 15, macro-body 0
-ABAP-FIX-023	EMPTY_SECTIONS	235	221	1870	29	0	26	5	include-warning 21, macro-body 0
+ABAP-FIX-023	EMPTY_SECTIONS	235	221	1870	29	0	21	0	include-warning 21, macro-body 0
 ABAP-FIX-024	NEEDLESS_CLEAR	16	10	1884	29	0	9	0	end-of-procedure 9, assert-before 0, comment 0, macro-body 0
-ABAP-FIX-025	DECLARATION_CHAIN	715	698	1795	29	0	154	57	structure 95, complex 0, pragma 0, colon-comment 1, macro-body 1
+ABAP-FIX-025	DECLARATION_CHAIN	715	698	1795	29	0	158	0	structure 97, complex 6, pragma 0, colon-comment 54, macro-body 1
 ABAP-FIX-026	EQUALS_SIGN_CHAIN	5	5	1891	29	0	0	0	comment 0, pragma 0, macro-body 0
