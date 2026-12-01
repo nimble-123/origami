@@ -5800,10 +5800,10 @@ ABAP-FIX-032	code-like	ABAP-SDK-for-Azure/src/zssf_con/zssf_fg.fugr.saplzssf_fg.
 ABAP-FIX-033	far	abap2xlsx/src/zcl_excel_writer_csv.clas.abap	265	" lv_attrname IS NOT INITIAL.		
 ABAP-FIX-033	far	abap2xlsx/src/zcl_excel_writer_csv.clas.abap	266	" <fs_sheet_content>-data_type IS INITIAL AND ls_numfmt IS NOT INITIAL.		
 ABAP-FIX-034	mid-statement	ajson/src/core/zcl_ajson.clas.abap	448	"#EC NOTEXT		
-ABAP-FIX-034	unexplained	abap2xlsx/src/zcl_excel_reader_2007.clas.abap	318	"#EC NEEDED     for future incorporation of XLSM-reader		
-ABAP-FIX-034	unexplained	abap2xlsx/src/zcl_excel_reader_2007.clas.abap	1826	"#EC NEEDED     for future incorporation of XLSM-reader		
-ABAP-FIX-034	unexplained	abap2xlsx/src/zcl_excel_reader_2007.clas.abap	2082	"#EC NO_HANDLER    - error here --> just use the default 1st sheet		
-ABAP-FIX-034	unexplained	abap2xlsx/src/zcl_excel_reader_2007.clas.locals_imp.abap	111	"#EC NOTEXT   This is a workaround until class CL_ABAP_ZIP is fixed		
-ABAP-FIX-034	unexplained	abap2xlsx/src/zcl_excel_reader_2007.clas.locals_imp.abap	138	"#EC NOTEXT   This is a workaround until class CL_ABAP_ZIP is fixed		
+ABAP-FIX-034	several-blanks	abap2xlsx/src/zcl_excel_reader_2007.clas.abap	318	"#EC NEEDED     for future incorporation of XLSM-reader		
+ABAP-FIX-034	several-blanks	abap2xlsx/src/zcl_excel_reader_2007.clas.abap	1826	"#EC NEEDED     for future incorporation of XLSM-reader		
+ABAP-FIX-034	several-blanks	abap2xlsx/src/zcl_excel_reader_2007.clas.abap	2082	"#EC NO_HANDLER    - error here --> just use the default 1st sheet		
+ABAP-FIX-034	several-blanks	abap2xlsx/src/zcl_excel_reader_2007.clas.locals_imp.abap	111	"#EC NOTEXT   This is a workaround until class CL_ABAP_ZIP is fixed		
+ABAP-FIX-034	several-blanks	abap2xlsx/src/zcl_excel_reader_2007.clas.locals_imp.abap	138	"#EC NOTEXT   This is a workaround until class CL_ABAP_ZIP is fixed		
 ABAP-FIX-034	mid-statement	abap2xlsx-demos/src/zdemo_excel_outputopt_incl.prog.abap	344	"#EC NOTEXT		
 ABAP-FIX-034	mid-statement	abap2xlsx-demos/src/zdemo_excel_outputopt_incl.prog.abap	356	"#EC NOTEXT		

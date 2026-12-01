@@ -338,6 +338,7 @@ const RULES: &[(&str, &str, &[&str])] = &[
         "PSEUDO_COMMENT",
         &[
             "mid-statement",
+            "several-blanks",
             "comment-line",
             "cleaner-only-id",
             "system-only-id",

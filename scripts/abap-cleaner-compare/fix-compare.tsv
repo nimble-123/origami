@@ -31,4 +31,4 @@ ABAP-FIX-030	IF_BLOCK_AT_LOOP_END	36	24	1863	29	0	33	0	line-count 28, abap-bool 
 ABAP-FIX-031	IF_BLOCK_AT_METHOD_END	82	80	1842	29	0	70	0	line-count 47, abap-bool 11, de-morgan 10, byte 0, comment 2, macro-body 0			
 ABAP-FIX-032	COMMENT_TYPE	596	561	1667	29	0	2278	0	code-like 2210, generated 0, in-statement 0, text-heuristic 68	7695	5553	5485
 ABAP-FIX-033	END_OF_COMMENT	54	53	1890	29	0	2	0	far 2, fuzzy 0	340	338	338
-ABAP-FIX-034	PSEUDO_COMMENT	61	58	1886	29	0	8	5	mid-statement 3, comment-line 0, cleaner-only-id 0, system-only-id 0	684	676	676
+ABAP-FIX-034	PSEUDO_COMMENT	61	58	1886	29	0	8	0	mid-statement 3, several-blanks 5, comment-line 0, cleaner-only-id 0, system-only-id 0	684	676	676

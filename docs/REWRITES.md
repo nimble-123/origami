@@ -6029,7 +6029,11 @@ without blanks at both ends. L is **code-like** when one of these holds:
 1. K starts with `"`.
 2. K contains `=`, `?=`, `+=`, `-=` or `&&` with a blank or the end of K
    on both sides, or `->` or `=>` with a letter, digit or `_` on both
-   sides.
+   sides. The start of K counts as a blank in front of an operator and the
+   end of K as a blank behind it (`= b` and `a =` hold); no other character
+   may stand next to `=`, `?=`, `+=`, `-=` or `&&` (`a == b` and `a <= b`
+   hold none of them), and for `->` and `=>` a letter, digit or `_` must
+   stand on both sides, so the start or the end of K does not do.
 3. K contains a letter, digit or `_` directly followed by `(` and then a
    blank, `)` or the end of K (`* call run(` is code-like).
 4. K contains a character literal (`'…'`), a string literal (`` `…` ``) or
@@ -6056,7 +6060,9 @@ without blanks at both ends. L is **code-like** when one of these holds:
    `FIELD-SYMBOL(` in any letter case (`Data(` too).
 7. K ends with `.`, `,` or `:`, and its first word consists of two or more
    upper-case letters, digits, `_` and `-`, with at most a trailing `.`,
-   `,` or `:`.
+   `,` or `:`. The first word has two or more characters (without that
+   trailing character), each an upper-case letter, a digit, `_` or `-`; at
+   least one upper-case letter is not required, so `10:` and `--,` hold.
 
 In this test a tab counts as a blank. A letter, a digit and an upper-case
 letter (conditions 2, 3 and 7) are those of Unicode, not only of ASCII: a
@@ -6207,7 +6213,8 @@ stage E3 (comment removal).
    blanks at both ends, two texts are formed: c1, b without a trailing
    `.`, `..`, `...` or `....` and then with all blanks removed, and c2, b
    with all blanks removed and then without a trailing `.`, `..`, `...` or
-   `....`. Each of c1 and c2 is not empty and equals the texts of O's
+   `....` (the longest of the four that the text ends with is removed, so
+   five dots leave one). Each of c1 and c2 is not empty and equals the texts of O's
    tokens W(i) to W(j), concatenated without blanks, for i = 1 or i = 2
    and some j ≥ i. W(1), W(2), … are O's tokens without its period and
    its pragmas. A token's text is taken as written, blanks inside it (a
@@ -6327,7 +6334,11 @@ change of its pseudo comment).
 2. C's text is `"#EC` (in any letter case), one blank, an ID of upper-case
    letters, digits and `_`, and then nothing, or one blank and a text R
    that does not start with a blank or a tab. A pseudo comment with more
-   than one blank behind its ID is left as written.
+   than one blank behind its ID is left as written. R is the rest of C's
+   text after the ID and the one blank, as the lexer gives the comment, which
+   ends at its last character that is no blank, tab or carriage return: R
+   never ends in a blank, and `"#EC NEEDED ` with a blank behind the ID and
+   nothing else is `"#EC NEEDED`; the new comment is `" ` and R as written.
 3. The ID is one of the 136 pseudo comments that have exactly one pragma
    in `abap_slin_pragmas.tsv` (all but `LIT_INCOMP`); so no `CI_` pseudo
    comment (Code Inspector), no `*`.
@@ -6428,6 +6439,9 @@ The pragma is a token; later rules treat it as any pragma.
 * `mid-statement`: ABAP Cleaner also replaces a pseudo comment behind
   another token, at the end of a line inside a statement, by a pragma at
   that place. On the corpus 3.
+* `several-blanks`: ABAP Cleaner replaces a pseudo comment whose text R
+  stands behind more than one blank after the ID (`"#EC NEEDED     for
+  future …`); origami leaves it as written (condition 2). On the corpus 5.
 * `comment-line`: ABAP Cleaner moves a pseudo comment on a line of its own
   in an empty block to a pragma of the statement before it
   (`PragmaPositionRule.pragmaBelongsToPrevCommand`). Expected: 0.
@@ -6442,11 +6456,8 @@ The pragma is a token; later rules treat it as any pragma.
   drops `LIT_INCOMP` and replaces the IDs of shared pragmas.
 * Same in both: 676 of the 684 pseudo comments ABAP Cleaner replaces (in
   61 files), most of them `NOTEXT` and `SUBRC_OK`. The 8 others: the 3 of
-  `mid-statement` and 5 behind which the text R starts after more than one
-  blank (`"#EC NEEDED     for future …`), which condition 2 leaves as
-  written and ABAP Cleaner replaces; no key of this section names them
-  (`fix-compare` lists them as unexplained). Both keep the Code Inspector
-  pseudo comments. The system list changed the set of IDs
+  `mid-statement` and the 5 of `several-blanks`. Both keep the Code
+  Inspector pseudo comments. The system list changed the set of IDs
   replaced (136 instead of 124: the eight IDs of shared pragmas and the
   five of `system-only-id` added, `ENHOK` dropped), not this count: none
   of these 14 IDs occurs on the corpus (section "ABAP-FIX-032 to
@@ -6925,7 +6936,7 @@ input and both outputs).
 | ABAP-FIX-031 | 82 | 80 | 1,842 | 70 | `line-count` 47, `abap-bool` 11, `de-morgan` 10, `comment` 2 | 0 |
 | ABAP-FIX-032 | 596 | 561 | 1,667 | 2,278 lines | `code-like` 2,210, `text-heuristic` 68 | 0 |
 | ABAP-FIX-033 | 54 | 53 | 1,890 | 2 comments | `far` 2 | 0 |
-| ABAP-FIX-034 | 61 | 58 | 1,886 | 8 pseudo comments | `mid-statement` 3 | 5 |
+| ABAP-FIX-034 | 61 | 58 | 1,886 | 8 pseudo comments | `mid-statement` 3, `several-blanks` 5 | 0 |
 
 The other keys count 0; `not-case` and `realign` are letter case and
 layout, which the comparison does not see. A key is assigned only when its
@@ -6993,11 +7004,9 @@ changes, those origami changes and those both change): 7,695 comment lines
 ABAP Cleaner converts and 5,553 origami converts, 5,485 both; 340 end-of
 comments ABAP Cleaner removes and 338 origami removes, 338 both; 684
 pseudo comments ABAP Cleaner replaces and 676 origami replaces, 676 both. The
-differences are the keys of the table, apart from 5 pseudo comments that only
-ABAP Cleaner replaces and that no key of ABAP-FIX-034 names: the text R
-behind the ID starts after more than one blank (`"#EC NEEDED     for future
-…`), which condition 2 leaves as written; they are the unexplained 5 of the
-row. The `generated` and `in-statement` keys count 0: a run with a generated
+differences are the keys of the table (ABAP-FIX-034's `several-blanks` is the
+text R behind more than one blank after the ID, which condition 2 leaves as
+written and ABAP Cleaner replaces). The `generated` and `in-statement` keys count 0: a run with a generated
 line also holds a code-like line (the key is the first condition the run
 fails), and the 18 lines the simulation counted inside statements are not
 among the 7,695 (7,713 − 7,695): they lie in verbatim regions, which the lexer
@@ -7529,7 +7538,7 @@ What was run on 2026-12-01, for the specification:
 |---|---|---:|---:|---:|---|
 | ABAP-FIX-032 | `COMMENT_TYPE` | 605 / 596 | 7,695 | 5,485 | `code-like` 2,210, `text-heuristic` 68 (only origami) |
 | ABAP-FIX-033 | `END_OF_COMMENT` | 54 / 54 | 340 | 338 | `far` 2 |
-| ABAP-FIX-034 | `PSEUDO_COMMENT` | 62 / 61 | 684 | 676 | `mid-statement` 3, and 5 not named by a key (blanks behind the ID) |
+| ABAP-FIX-034 | `PSEUDO_COMMENT` | 62 / 61 | 684 | 676 | `mid-statement` 3, `several-blanks` 5 |
 | ABAP-FIX-035 | `ABAP_DOC_LANG` | 10 / 10 | 16 | not planned | |
 | ABAP-FIX-036 | `ABAP_DOC_PARAMETERS` | 19 / 19 | 157 added | not planned | |
 | ABAP-FIX-037 | `PRAGMA_POSITION` | 0 / 0 | 0 | not planned | |

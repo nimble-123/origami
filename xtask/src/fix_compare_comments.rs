@@ -470,6 +470,20 @@ fn pseudo_id(text: &str) -> Option<&str> {
     Some(&rest[..end])
 }
 
+/// Whether the text R of a pseudo comment stands behind more than one blank
+/// after the ID (condition 2 of ABAP-FIX-034 leaves such a comment).
+fn several_blanks(text: &str) -> bool {
+    let Some(rest) = text.get(4..).and_then(|r| r.strip_prefix(' ')) else {
+        return false;
+    };
+    let end = rest
+        .find(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+        .unwrap_or(rest.len());
+    let tail = &rest[end..];
+    let blanks = tail.chars().take_while(|&c| blank(c)).count();
+    end > 0 && blanks >= 2 && !tail.trim_matches(blank).is_empty()
+}
+
 fn compare_034(i: &[Comment], o: &[Comment], c: &[Comment]) -> Outcome {
     let mut out = Outcome::default();
     for line in i {
@@ -505,6 +519,8 @@ fn compare_034(i: &[Comment], o: &[Comment], c: &[Comment]) -> Outcome {
                     .is_some_and(|k| !matches!(k, PERIOD | COMMA))
                 {
                     "mid-statement"
+                } else if several_blanks(&line.text) {
+                    "several-blanks"
                 } else {
                     UNEXPLAINED
                 };
@@ -625,7 +641,22 @@ mod tests {
         // Code Inspector pseudo comments are no pseudo comment of the rule
         let ci = "x = 1. \"#EC CI_SUBRC\n";
         assert!(keys("ABAP-FIX-034", ci, ci, ci).is_empty());
-        // anything else
+        // several blanks behind the ID: origami leaves it, ABAP Cleaner replaces it
+        let blanks = "x = 1. \"#EC NEEDED     for later\n";
+        assert_eq!(
+            k(blanks, blanks, "x = 1 ##NEEDED. \"    for later\n"),
+            ["several-blanks"]
+        );
+        let two = "x = 1. \"#EC NEEDED  for later\n";
+        assert_eq!(k(two, two, "x = 1 ##NEEDED.\n"), ["several-blanks"]);
+        // one blank, a tab, or no text behind the ID is no such comment
+        let one = "x = 1. \"#EC NEEDED for later\n";
+        assert_eq!(k(one, one, "x = 1 ##NEEDED. \" for later\n"), [UNEXPLAINED]);
+        let tab = "x = 1. \"#EC NEEDED\tfor later\n";
+        assert_eq!(k(tab, tab, "x = 1 ##NEEDED.\n"), [UNEXPLAINED]);
         assert_eq!(k(src, src, "x = 1 ##NEEDED.\n"), [UNEXPLAINED]);
+        // a mid-statement comment keeps its key even with several blanks
+        let both = "x = 1 \"#EC NEEDED   later\n  + 2.\n";
+        assert_eq!(k(both, both, "x = 1 ##NEEDED\n  + 2.\n"), ["mid-statement"]);
     }
 }
