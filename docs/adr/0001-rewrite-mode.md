@@ -42,8 +42,21 @@ origami has no type system and reads one file at a time, so it could not tell
 when such a rewrite changes behaviour. Whoever needs these rules keeps ABAP
 Cleaner for them.
 
-Diagnostics that change nothing (for example "unused parameter") are declined
-for now. They would make origami a linter and need the same knowledge.
+Diagnostics that change nothing were declined at first: they would make
+origami a linter and need the same knowledge. On 2026-12-02 the owner
+accepted two of them, as rules of `origami fix` that report a warning and
+change nothing: `UNUSED_PARAMETERS` (ABAP-FIX-043, W006) and
+`UNUSED_VARIABLES` (ABAP-FIX-044, W007). The knowledge they need is in the
+file: each reports only a name that no token of its procedure mentions, in a
+procedure without macros, includes, dynamic access or statements origami
+does not recognize, and says nothing otherwise. ABAP Cleaner's forms of the
+two rules, TODO comments and deleted declarations, were declined.
+
+This opens no general lint mode. A further diagnostic needs a decision of
+the owner like these two, the proofs in their form for warnings (below),
+and must report only what the tokens of one file prove. Diagnostics that
+need types, other objects or a judgement of style stay declined, and
+`origami format` reports none.
 
 ### How a rewrite is proven
 
@@ -63,6 +76,46 @@ for now. They would make origami a linter and need the same knowledge.
 A rule ships only when all three hold, the third in the committed result. The documentation states that
 equivalence is shown against ABAP Cleaner and abaplint, not against the ABAP
 compiler.
+
+A warning rule makes no edit, so the three proofs take another form
+(`docs/REWRITES.md`, "Warnings without a change"): at run time, a check
+written apart from the rule confirms each finding before it is reported,
+and W005 reports a finding it withdraws; in CI, the rule alone changes no
+output, and abaplint's parse of the file confirms each finding; locally,
+the findings are compared with what ABAP Cleaner's rule marks, and each
+difference is documented.
+
+### Rules that rest on a released SAP class
+
+Added on 2026-12-02. Some rewrites replace the call of one method of a
+released SAP class by the call of another (`assert_equals` by
+`assert_true`). That the two calls behave alike cannot be read from the
+tokens; it rests on the class. The owner admits such rules, as an
+exception to "Which rules are admitted", under a second, marked **proof
+basis: "released SAP class"**:
+
+- The class is released (API state "released") and the rule names it.
+  `docs/REWRITES.md` lists every property of the class the rewrite relies
+  on and marks each as documented, with the documentation quoted, or as
+  undocumented, seen only in the class's signature or source. The pattern
+  is restricted so that the rewrite relies on nothing else.
+- Every undocumented property has a test, written into `docs/REWRITES.md`
+  with its expected result, that the owner runs on a system. The rule
+  ships only when the results are recorded there and agree; a result that
+  disagrees makes the rule "not planned" again.
+- The three proofs above still apply. They prove the rewrite against its
+  specification; the tests prove the properties of the class, for the
+  release they ran on.
+- Such a rule is marked wherever rules are listed: a first line "Proof
+  basis: released SAP class" in its section of `docs/REWRITES.md`, a tag
+  next to "planned" or "implemented" on the comparison page, the same mark
+  in the configuration reference. No preset switches it on.
+
+The basis is weaker than the tokens: a later release of the class could
+change a property, and a class of the same name in another include of the
+program is not visible. Rules with this basis: `ASSERT_EQUALS_BOOLEAN`
+(ABAP-FIX-018) and `ASSERT_EQUALS_SUBRC` (ABAP-FIX-019), both on
+`CL_ABAP_UNIT_ASSERT`.
 
 ### Pipeline and configuration
 
@@ -115,7 +168,11 @@ compiler.
 The 53 ABAP Cleaner rules of issues #131 to #137, classified on 2026-11-30
 and revised on 2026-12-01, when the specifications of `ASSERT_EQUALS_BOOLEAN`
 and `ASSERT_EQUALS_SUBRC`, and of `ABAP_DOC_LANG`, `ABAP_DOC_PARAMETERS` and
-`PRAGMA_POSITION`, showed that they are not provable from the tokens.
+`PRAGMA_POSITION`, showed that they are not provable from the tokens. On
+2026-12-02 `ASSERT_EQUALS_BOOLEAN` and `ASSERT_EQUALS_SUBRC` moved to
+"Planned" with the proof basis of "Rules that rest on a released SAP
+class" (marked † below). On 2026-12-02 the owner also accepted
+`UNUSED_PARAMETERS` and `UNUSED_VARIABLES` as warnings without a change.
 On 2026-12-02 `CONDENSE`, `TRANSLATE` and `SELF_REFERENCE_ME` moved to
 "Planned" in a restricted form: only where the type of the operand, or the
 absence of a local name that hides the member, is visible in the same
@@ -124,41 +181,55 @@ procedure (engine stage E5; `docs/REWRITES.md`, ABAP-FIX-040 to 042).
 `EXCEPTIONS` and without a dynamic type); `docs/REWRITES.md` will state the
 limits per rule.
 
-### Planned (36)
+### Planned (42)
 
 | Issue | Rules |
 | --- | --- |
 | #131 | `COMPARISON_OPERATOR`, `NOT_IS`, `MOVE_TO`, `ADD_TO_ETC`, `CALCULATION_ASSIGNMENT`, `CREATE_OBJECT`, `RAISE_TYPE`, `CALL_METHOD`, `DESCRIBE_TABLE`, `EQUALS_SIGN_CHAIN`, `STRING_TEMPLATE`, `VALUE_STATEMENT`, `CONDENSE`, `TRANSLATE` |
 | #132 | `CHECK_IN_LOOP`, `CHECK_OUTSIDE_LOOP`, `EXIT_OUTSIDE_LOOP`, `IF_BLOCK_AT_LOOP_END`, `IF_BLOCK_AT_METHOD_END` |
-| #133 | `CHAIN_OF_ONE`, `DECLARATION_CHAIN`, `ESCAPE_CHAR_FOR_PARAMS`, `EMPTY_SECTIONS`, `IMPLICIT_TYPE`, `NEEDLESS_CLEAR`, `CLASS_DEFINITION` |
+| #133 | `CHAIN_OF_ONE`, `DECLARATION_CHAIN`, `ESCAPE_CHAR_FOR_PARAMS`, `EMPTY_SECTIONS`, `IMPLICIT_TYPE`, `NEEDLESS_CLEAR`, `CLASS_DEFINITION`, `UNUSED_PARAMETERS`, `UNUSED_VARIABLES` |
 | #134 | `EMPTY_COMMAND`, `NEEDLESS_PARENTHESES`, `EXPORTING_KEYWORD`, `RECEIVING_KEYWORD`, `SELF_REFERENCE_ME` |
-| #135 | `COMMENT_TYPE`, `END_OF_COMMENT`, `PSEUDO_COMMENT` |
-| #136 | `ASSERT_PARAMETER_ORDER` |
-| #137 | `DDL_ANNO_NESTING` |
+| #135 | `COMMENT_TYPE`, `END_OF_COMMENT`, `PSEUDO_COMMENT`, `TYPO` |
+| #136 | `ASSERT_PARAMETER_ORDER`, `ASSERT_EQUALS_BOOLEAN` †, `ASSERT_EQUALS_SUBRC` † |
+| #137 | `DDL_ANNO_NESTING`, `CAMEL_CASE_NAME` |
 
 `CLASS_DEFINITION` as a rewrite rule is the fixed order of the additions
 (`FINAL`, `FOR TESTING`, `RISK LEVEL`, `DURATION`, …), which ABAP Cleaner
 1.29.2 changes on the corpus; its line breaks are a matter for `format`.
 
-### Not planned: not provable from the tokens (11)
+`UNUSED_PARAMETERS` and `UNUSED_VARIABLES` are planned as warnings without a
+change (ABAP-FIX-043 and 044, W006 and W007): origami reports a parameter or
+a local declaration that no token of its procedure mentions, and writes no
+TODO comment and deletes no declaration. `UNUSED_VARIABLES` takes only data
+that is never mentioned, not data that is written but never read.
+
+`TYPO` and `CAMEL_CASE_NAME` were "scope, not proof" until the owner
+ordered them on 2026-12-02. Both are planned in a restricted form that
+meets the three proofs, each with a word or name list taken over from ABAP
+Cleaner 1.29.2 (`docs/REWRITES.md`, ABAP-FIX-038 and 039): `TYPO` only in
+comments of text, without literals, ABAP Doc and British spellings;
+`CAMEL_CASE_NAME` only for components behind `-` and view names, each only
+in a spelling that ABAP style could not have written, since a change of
+letter case of a name is neutral anywhere but the tokens do not show where
+a CDS name is meant.
+
+### Not planned: not provable from the tokens (7)
 
 | Rule | Reason |
 | --- | --- |
 | `READ_TABLE` | `sy-subrc` against an exception: the behaviour changes |
-| `UNUSED_VARIABLES`, `FINAL_VARIABLE` | macros, dynamic access, passing to `CHANGING` parameters of other objects |
+| `FINAL_VARIABLE` | macros, dynamic access, passing to `CHANGING` parameters of other objects |
 | `LOCAL_DECLARATION_ORDER` | moving a declaration changes from where a local name hides an attribute |
 | `ASSERT_CLASS` | replaces `ASSERT` by a project's own class, with different behaviour |
-| `UNUSED_PARAMETERS` | a diagnostic without a change, declined above |
-| `ASSERT_EQUALS_BOOLEAN`, `ASSERT_EQUALS_SUBRC` | replace the call of one method of `CL_ABAP_UNIT_ASSERT` by another; that they behave alike rests on that class, not on the tokens (`docs/REWRITES.md`, ABAP-FIX-018 and 019) |
 | `ABAP_DOC_LANG` | whether `lang="en"` names the original language is not in the file; removing it loses documented information or hides a syntax check warning (`docs/REWRITES.md`, ABAP-FIX-035) |
 | `ABAP_DOC_PARAMETERS` | adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings (`docs/REWRITES.md`, ABAP-FIX-036) |
 | `PRAGMA_POSITION` | its default moves only wrongly placed pragmas, which have no effect, so the move gives them one (`docs/REWRITES.md`, ABAP-FIX-037) |
 
-### Not planned: scope, not proof (6)
+### Not planned: scope, not proof (4)
 
-- `TYPO`, `DDL_TYPO`: need a maintained word list and change prose.
-- `DDL_CAMEL_CASE_NAME`, `CAMEL_CASE_NAME`, `CAMEL_CASE_IN_CDS_TEST`: need a
-  maintained list of released SAP names.
+- `DDL_TYPO`: needs a maintained word list and changes prose.
+- `DDL_CAMEL_CASE_NAME`, `CAMEL_CASE_IN_CDS_TEST`: need a maintained list
+  of released SAP names.
 - `CDS_TEST_CLASS_LINES`: concerns generated test classes only.
 
 ## Order

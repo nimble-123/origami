@@ -190,7 +190,8 @@ CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK
 CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
 NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
 RECEIVING_KEYWORD SELF_REFERENCE_ME COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
-ASSERT_PARAMETER_ORDER DDL_ANNO_NESTING
+ASSERT_PARAMETER_ORDER ASSERT_EQUALS_BOOLEAN ASSERT_EQUALS_SUBRC DDL_ANNO_NESTING
+CAMEL_CASE_NAME TYPO UNUSED_PARAMETERS UNUSED_VARIABLES
 """.split()
 
 FIX = {
@@ -262,30 +263,24 @@ FIX = {
         "Annotations from the third level on become one structured annotation, in DDLS and DDLX files; the order of the annotations is kept."),
     "READ_TABLE": ("unplanned", [],
         "sy-subrc against an exception: the behaviour changes."),
-    "UNUSED_VARIABLES": ("unplanned", [],
-        "Macros, dynamic access, passing to CHANGING parameters of other objects."),
     "FINAL_VARIABLE": ("unplanned", [],
         "Macros, dynamic access, passing to CHANGING parameters of other objects."),
     "LOCAL_DECLARATION_ORDER": ("unplanned", [],
         "Moving a declaration changes from where a local name hides an attribute."),
     "ASSERT_CLASS": ("unplanned", [],
         "Replaces ASSERT by a project's own class, with different behaviour."),
-    "ASSERT_EQUALS_BOOLEAN": ("unplanned", [],
-        "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
-    "ASSERT_EQUALS_SUBRC": ("unplanned", [],
-        "Replaces the call of one method of CL_ABAP_UNIT_ASSERT by another; that they behave alike rests on that class, not on the tokens."),
+    "ASSERT_EQUALS_BOOLEAN": ("planned", ["ABAP-FIX-018"],
+        "Proof basis: released SAP class. Rests on the behaviour of CL_ABAP_UNIT_ASSERT, documented or tested on a system; only a variable as act."),
+    "ASSERT_EQUALS_SUBRC": ("planned", ["ABAP-FIX-019"],
+        "Proof basis: released SAP class. Rests on the behaviour of CL_ABAP_UNIT_ASSERT, documented or tested on a system; only a number as exp."),
     "ABAP_DOC_LANG": ("unplanned", [],
         "Whether lang=\"en\" names the original language is not in the file; removing it loses documented information or hides a syntax check warning."),
     "ABAP_DOC_PARAMETERS": ("unplanned", [],
         "Adds empty parameter documentation, whose validity is not documented, and deletes entries, which changes syntax check warnings."),
     "PRAGMA_POSITION": ("unplanned", [],
         "Its default moves only wrongly placed pragmas, which have no effect, so the move gives them one."),
-    "UNUSED_PARAMETERS": ("unplanned", [],
-        "A diagnostic without a change, declined for now."),
-    "TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
     "DDL_TYPO": ("unplanned", [], "Needs a maintained word list and changes prose."),
     "DDL_CAMEL_CASE_NAME": ("unplanned", [], "Needs a maintained list of released SAP names."),
-    "CAMEL_CASE_NAME": ("unplanned", [], "Needs a maintained list of released SAP names."),
     "CAMEL_CASE_IN_CDS_TEST": ("unplanned", [], "Needs a maintained list of released SAP names."),
     "CDS_TEST_CLASS_LINES": ("unplanned", [], "Concerns generated test classes only."),
 }
