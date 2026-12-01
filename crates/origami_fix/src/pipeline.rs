@@ -6,9 +6,12 @@
 //! a check fails in a statement, all edits of all rules in that statement
 //! are discarded, those of earlier steps too: the pipeline starts again
 //! from the input and leaves out every edit whose anchor lies in a
-//! discarded statement. Statements correspond one to one from step to step
-//! (F.6), so a statement index names the same statement in every step.
-//! Every round discards at least one more statement or ends, so the rounds
+//! discarded statement. Each input statement becomes a group of output
+//! statements in every step (F.6; none when it is removed, several when it
+//! is split), so each statement of a step belongs to one statement of the
+//! input, and the fallback discards that statement with its whole group: a
+//! removed statement comes back, a split one is restored as one. Every
+//! round discards at least one more statement or ends, so the rounds
 //! are bounded by the number of statements; in practice a round reports
 //! all failures of its step at once.
 
@@ -27,15 +30,20 @@ pub struct Rewritten {
     pub applied: Vec<Applied>,
     /// W005, with byte ranges in the input.
     pub diagnostics: Vec<Diagnostic>,
+    /// With `text`, for each statement of the input the number of
+    /// statements of `text` it became (F.6): 0 for a removed statement, more
+    /// than 1 for a split one. Empty without `text`.
+    pub groups: Vec<usize>,
 }
 
 /// An applied edit, located in the rewritten source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Applied {
     pub rule: &'static str,
-    /// The edit's position in the rewritten source: its first new token;
-    /// without one, its first token; without any, the token after its
-    /// range.
+    /// The edit's position in the rewritten source: its first new token or
+    /// converted comma; without one, its first token; without any, the
+    /// token after its range, for a removed statement the first token after
+    /// it, and the number of tokens when no token follows it.
     pub token: TokenIndex,
 }
 
@@ -59,7 +67,7 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
     let mut discarded: BTreeMap<usize, (&'static str, Violation)> = BTreeMap::new();
     loop {
         let (rule, failures) = match run(&input, &rules, &discarded) {
-            Ok((step, applied)) => {
+            Ok((step, applied, origin)) => {
                 let diagnostics = discarded
                     .iter()
                     .map(|(&s, (rule, v))| {
@@ -68,10 +76,21 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
                         warning("statement", rule, v, range)
                     })
                     .collect();
+                if applied.is_empty() {
+                    return Rewritten {
+                        diagnostics,
+                        ..Rewritten::default()
+                    };
+                }
+                let mut groups = vec![0; input.statements.len()];
+                for o in origin {
+                    groups[o] += 1;
+                }
                 return Rewritten {
-                    text: (!applied.is_empty()).then_some(step.text),
+                    text: Some(step.text),
                     applied,
                     diagnostics,
+                    groups,
                 };
             }
             Err(failed) => failed,
@@ -91,9 +110,8 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
         });
         if let Some(v) = file {
             return Rewritten {
-                text: None,
-                applied: Vec::new(),
                 diagnostics: vec![warning("file", rule, &v, 0..0)],
+                ..Rewritten::default()
             };
         }
     }
@@ -105,14 +123,24 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
 /// run for that (F.8). Real rule sets settle in the second pass.
 const MAX_PASSES: usize = 4;
 
+/// What a round that passed gives: the output, the applied edits, and the
+/// statement of the input that each statement of the output belongs to.
+type Round = (Step, Vec<Applied>, Vec<usize>);
+
 /// One round: all rules from the input, without the edits in `discarded`
-/// statements, in passes until a pass makes no edit. Fails with the rule whose step failed.
+/// statements, in passes until a pass makes no edit. Returns the output,
+/// the applied edits and, for each statement of the output, the statement
+/// of the input whose group it belongs to. Fails with the rule whose step
+/// failed and the failed statements of the input.
 fn run(
     input: &Step,
     rules: &[Rule],
     discarded: &BTreeMap<usize, (&'static str, Violation)>,
-) -> Result<(Step, Vec<Applied>), (&'static str, Failures)> {
+) -> Result<Round, (&'static str, Failures)> {
     let mut step = input.clone();
+    // For each statement of `step`, the statement of the input whose group
+    // it belongs to.
+    let mut origin: Vec<usize> = (0..input.statements.len()).collect();
     let mut applied: Vec<Applied> = Vec::new();
     for _ in 0..MAX_PASSES {
         let mut edited = false;
@@ -120,13 +148,19 @@ fn run(
             let mut edits = (rule.edits)(&step);
             edits.retain(|e| {
                 step.statement_of(e.anchor)
-                    .is_none_or(|s| !discarded.contains_key(&s))
+                    .is_none_or(|s| !discarded.contains_key(&origin[s]))
             });
             if edits.is_empty() {
                 continue;
             }
             edited = true;
-            let failed = |failures| Err((rule.id, failures));
+            let failed = |failures: Failures| {
+                let failures = failures
+                    .into_iter()
+                    .map(|(s, v)| (s.map(|s| origin[s]), v))
+                    .collect();
+                Err((rule.id, failures))
+            };
             let failures = check::report(&step, rule.id, rule.check.is_some(), &edits);
             if !failures.is_empty() {
                 return failed(failures);
@@ -152,39 +186,47 @@ fn run(
             }
             // An earlier edit's token that this step removes follows to
             // where the edit that removed it stands.
+            let end = after.tokens().len();
             for a in &mut applied {
-                a.token = match edits
-                    .iter()
-                    .find(|e| e.range.contains(&(a.token.0 as usize)))
-                {
-                    Some(e) if mapping.tokens[a.token.0 as usize].is_none() => {
-                        position(&mapping, e)
-                    }
-                    _ => follow(&mapping.tokens, a.token),
+                let i = a.token.0 as usize;
+                a.token = match edits.iter().find(|e| e.range.contains(&i)) {
+                    Some(e) if mapping.tokens[i].is_none() => position(&mapping, e),
+                    _ => follow(&mapping.tokens, a.token, end),
                 };
             }
             applied.extend(edits.iter().map(|e| Applied {
                 rule: rule.id,
                 token: position(&mapping, e),
             }));
+            origin = mapping
+                .groups
+                .iter()
+                .zip(&origin)
+                .flat_map(|(g, &o)| std::iter::repeat_n(o, g.len()))
+                .collect();
             step = after;
         }
         if !edited {
             break;
         }
     }
-    Ok((step, applied))
+    Ok((step, applied, origin))
 }
 
 /// The output of `edits` applied to `step`: lexed, with the structural pass
-/// and the same number of statements, and with the step's release.
+/// and the statements its groups must have (F.6), and with the step's
+/// release.
 fn next(step: &Step, edits: &[Edit]) -> Result<Step, Violation> {
+    let statements: usize = check::group_sizes(step, edits).iter().sum();
     match Step::new(apply::apply(step, edits)) {
-        Ok(mut after) if after.statements.len() == step.statements.len() => {
+        Ok(mut after) if after.statements.len() == statements => {
             after.release = step.release;
             Ok(after)
         }
-        Ok(_) => Err(Violation::new("F.6", "the number of statements changed")),
+        Ok(_) => Err(Violation::new(
+            "F.6",
+            "the statements of the output do not form the groups",
+        )),
         Err(d) => Err(Violation::new(
             "F.2",
             format!("the rewritten source has a structural error: {}", d.message),
@@ -194,7 +236,8 @@ fn next(step: &Step, edits: &[Edit]) -> Result<Step, Violation> {
 
 /// The statements to blame when the output of all `edits` together fails
 /// `next` with `v`: those whose edits fail it on their own (a new token
-/// that is a period or opens a literal). If none does, the whole file.
+/// that opens a literal, a period that ends no statement). If none does,
+/// the whole file.
 fn localize(step: &Step, edits: &[Edit], v: Violation) -> Failures {
     let mut by_statement: BTreeMap<Option<usize>, Vec<Edit>> = BTreeMap::new();
     for e in edits {
@@ -214,21 +257,25 @@ fn localize(step: &Step, edits: &[Edit], v: Violation) -> Failures {
     }
 }
 
-/// Where an edit stands in its step's output: its first new token, else
-/// its first token, else the token after its range.
+/// Where an edit stands in its step's output: its first new token or
+/// converted comma, else its first token, else the token after its range
+/// (`mapping` holds it), for a removed statement the first token after it.
 fn position(mapping: &Mapping, e: &Edit) -> TokenIndex {
     let start = mapping.edits[&e.range.start];
-    match e.with.iter().position(|x| matches!(x, Item::New { .. })) {
-        Some(k) => TokenIndex((start + k) as u32),
-        None if !e.with.is_empty() => TokenIndex(start as u32),
-        None => follow(&mapping.tokens, TokenIndex(e.range.end as u32)),
-    }
+    let first = e
+        .with
+        .iter()
+        .position(|x| matches!(x, Item::New { .. } | Item::Converted { .. }));
+    TokenIndex((start + first.unwrap_or(0)) as u32)
 }
 
 /// Where input token `i` stands in a step's output; a removed token is
-/// followed to the next token that stayed (the period at the latest).
-fn follow(map: &[Option<TokenIndex>], i: TokenIndex) -> TokenIndex {
-    map[i.0 as usize..].iter().find_map(|&k| k).unwrap_or(i)
+/// followed to the next token that stayed, or to the end, `end`, the
+/// number of output tokens.
+fn follow(map: &[Option<TokenIndex>], i: TokenIndex, end: usize) -> TokenIndex {
+    map.get(i.0 as usize..)
+        .and_then(|rest| rest.iter().find_map(|&k| k))
+        .unwrap_or(TokenIndex(end as u32))
 }
 
 fn warning(scope: &str, rule: &str, v: &Violation, range: std::ops::Range<u32>) -> Diagnostic {

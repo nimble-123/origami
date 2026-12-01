@@ -197,6 +197,7 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
                 let s = match x {
                     Item::New { text, .. } => text.chars().count(),
                     Item::Kept { token, .. } => step.token_text(*token).chars().count(),
+                    Item::Converted { .. } => 1,
                 };
                 s + usize::from(j > 0 && !x.glued())
             })

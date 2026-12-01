@@ -168,10 +168,17 @@ fn fix_inner(
             let tokens = check::relex(Language::Abap, out.text()).ok()?.tokens;
             let index = LineIndex::new(out.text());
             let at = |a: &origami_fix::Applied| {
-                let t = tokens.get(a.token.0 as usize)?;
+                // A removed statement after which no token stays stands at
+                // the end, on the line of the last token.
+                let k = a.token.0 as usize;
+                let start = match tokens.get(k) {
+                    Some(t) => t.start,
+                    None if k == tokens.len() => tokens.last().map_or(0, |t| t.start),
+                    None => return None,
+                };
                 Some(Rewrite {
                     rule: a.rule,
-                    at: index.position(t.start),
+                    at: index.position(start),
                 })
             };
             rewritten.applied.iter().map(at).collect::<Option<Vec<_>>>()
