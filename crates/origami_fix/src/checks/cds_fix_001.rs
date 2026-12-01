@@ -22,7 +22,29 @@ use origami_syntax::{Language, TokenIndex, TriviaPosition};
 use std::ops::Range;
 
 pub fn check(t: &CdsTransition, edit: &Edit) -> Result<(), Violation> {
-    let step = t.before;
+    let w = writing(t.before, edit)?;
+    // After: the output is exactly W(R).
+    let out = t
+        .output(edit)
+        .ok_or_else(|| violation("After: the output of the edit is not found"))?;
+    let after = t.after;
+    let exact = out.len() == w.len()
+        && w.iter().zip(out).all(|(x, o)| {
+            let b = &after.tokens()[o];
+            b.kind == x.kind
+                && after.token_text(TokenIndex(o as u32)) == x.text
+                && x.glued == b.glued
+        });
+    if !exact {
+        return fail("After: the output is not the canonical writing of the run");
+    }
+    Ok(())
+}
+
+/// The Pattern, the range and the anchor of `edit` in `step`, and, when
+/// they hold, W(R) for its run.
+fn writing(step: &CdsStep, edit: &Edit) -> Result<Vec<Tok>, Violation> {
+    let fail = |m: &str| Err(violation(m));
     if !matches!(step.lang, Language::Ddls | Language::Ddlx) {
         return fail("File kinds: the rule takes DDLS and DDLX files only");
     }
@@ -88,22 +110,7 @@ pub fn check(t: &CdsTransition, edit: &Edit) -> Result<(), Violation> {
     if same {
         return fail("Pattern 3: the run is written canonically already");
     }
-    // After: the output is exactly W(R).
-    let out = t
-        .output(edit)
-        .ok_or_else(|| violation("After: the output of the edit is not found"))?;
-    let after = t.after;
-    let exact = out.len() == w.len()
-        && w.iter().zip(out).all(|(x, o)| {
-            let b = &after.tokens()[o];
-            b.kind == x.kind
-                && after.token_text(TokenIndex(o as u32)) == x.text
-                && x.glued == b.glued
-        });
-    if !exact {
-        return fail("After: the output is not the canonical writing of the run");
-    }
-    Ok(())
+    Ok(w)
 }
 
 fn violation(message: &str) -> Violation {
@@ -576,5 +583,82 @@ fn path(step: &CdsStep, ids: &[usize], glued: bool, out: &mut Vec<Tok>) {
             out.push(tok(DOT, ".", true));
         }
         out.push(tok(IDENT, text(step, i), k > 0 || glued));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VIEW: &str = "define view entity Z as select from t { key k }\n";
+
+    /// The check alone on an edit of the tokens of `part` in `src` (DDLS),
+    /// anchored at its first token, before any output: the generic checker
+    /// refuses these scopes first, so the pipeline never asks the check.
+    fn alone(src: &str, part: &str) -> String {
+        let step = CdsStep::new(src.to_string(), Language::Ddls).expect("a valid source");
+        let from = step.text.find(part).expect("the part") as u32;
+        let to = from + part.len() as u32;
+        let inside: Vec<usize> = (0..step.tokens().len())
+            .filter(|&i| step.tokens()[i].start >= from && step.tokens()[i].end <= to)
+            .collect();
+        let range = inside[0]..inside[inside.len() - 1] + 1;
+        let edit = Edit {
+            rule: "CDS-FIX-001",
+            anchor: TokenIndex(range.start as u32),
+            range,
+            with: Vec::new(),
+        };
+        match writing(&step, &edit) {
+            Ok(_) => panic!("accepted: {src:?}"),
+            Err(v) => v.message,
+        }
+    }
+
+    #[test]
+    fn the_check_alone_leaves_scopes_the_generic_checker_cannot_read() {
+        let two = "@A.b.c: 1\n@A.b.d: 2";
+        let mut cases: Vec<(String, &str)> = Vec::new();
+        for rest in [
+            "@X: { }",
+            "@X.y: [ ]",
+            "@X: foo",
+            "@X: { y: }",
+            "@X: [ 1, ]",
+        ] {
+            cases.push((format!("{two}\n{rest}\n{VIEW}"), two));
+            cases.push((format!("{rest}\n{two}\n{VIEW}"), two));
+        }
+        for v in ["1E5", "#X.Y", "1E+5", "1e-5"] {
+            cases.push((format!("@A.b.c: 2\n@A.b.d: {v}\n{VIEW}"), "@A.b.c: 2"));
+        }
+        cases.extend([
+            (
+                format!("{two}\n// split\n@X: {{ y: 1, // inside\n z: 2 }}\n{VIEW}"),
+                two,
+            ),
+            (
+                format!("{two}\n// split\n@X: {{ y: 1, /* inside */ z: 2 }}\n{VIEW}"),
+                two,
+            ),
+            (format!("@X: [ ] {two}\n{VIEW}"), two),
+            (
+                format!("@A.b.c: 1E5 @A.b.d: 2 @A.b.e: 3\n{VIEW}"),
+                "@A.b.d: 2 @A.b.e: 3",
+            ),
+            (
+                format!(
+                    "{two}\n// a comment between the runs\n\
+                     @E.f.g: 'x' @E.f.h: /* inside */ 'y'\n{VIEW}"
+                ),
+                two,
+            ),
+            (format!("@X-y {two}\n{VIEW}"), two),
+            (format!("@X: foo {two}\n{VIEW}"), two),
+        ]);
+        for (src, part) in &cases {
+            let m = alone(src, part);
+            assert!(m.starts_with("Pattern 1"), "{src:?}: {m}");
+        }
     }
 }
