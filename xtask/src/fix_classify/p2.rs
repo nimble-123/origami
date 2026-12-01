@@ -187,8 +187,23 @@ impl Ctx {
         })
     }
 
+    /// The closer of the block that statement `k` opens.
+    pub(crate) fn closer_of(&self, k: usize) -> Option<usize> {
+        self.closer[k]
+    }
+
+    /// The opener of the block that statement `k` closes.
+    pub(crate) fn opener_of(&self, k: usize) -> Option<usize> {
+        self.closer.iter().position(|c| *c == Some(k))
+    }
+
+    /// The opener of the innermost block statement `k` lies in.
+    pub(super) fn parent_of(&self, k: usize) -> Option<usize> {
+        self.parent[k]
+    }
+
     /// The openers of the blocks statement `k` lies in, innermost first.
-    fn enclosing(&self, k: usize) -> impl Iterator<Item = usize> + '_ {
+    pub(super) fn enclosing(&self, k: usize) -> impl Iterator<Item = usize> + '_ {
         std::iter::successors(self.parent[k], |&p| self.parent[p])
     }
 
@@ -198,7 +213,7 @@ impl Ctx {
             .find(|&b| matches!(lead(&stmts[b]), Some((_, "METHOD" | "FORM" | "FUNCTION"))))
     }
 
-    fn lies_in(&self, stmts: &[Stmt], k: usize, openers: &[&str]) -> bool {
+    pub(super) fn lies_in(&self, stmts: &[Stmt], k: usize, openers: &[&str]) -> bool {
         self.enclosing(k)
             .any(|b| lead(&stmts[b]).is_some_and(|(_, w)| openers.contains(&w)))
     }

@@ -36,9 +36,13 @@ CLASS lcl_demo IMPLEMENTATION.
       lv_count = 3.
     ENDIF.
 
-    CHECK lv_count = 1.
+    IF lv_count <> 1.
+      RETURN.
+    ENDIF.
     ASSERT <ls_item> IS NOT ASSIGNED.
-    CHECK lv_other IS NOT INITIAL.
+    IF lv_other IS INITIAL.
+      RETURN.
+    ENDIF.
     CHECK: lv_count = 1, NOT lv_other IS INITIAL.
     rv_ok = xsdbool( lv_count IS NOT INITIAL AND lv_other >= p_max ).
     lv_other = lv_count.
@@ -78,7 +82,9 @@ CLASS lcl_demo IMPLEMENTATION.
     IF lv_count = 1 AND lv_other IS NOT INITIAL.
       lv_count = 8.
     ENDIF.
-    CHECK lv_count = 3.
+    IF lv_count <> 3.
+      RETURN.
+    ENDIF.
     rv_ok = xsdbool( lv_count = 3 ).
     rv_ok = io_object->check( iv_a = lv_count ).
     io_object->check( EXPORTING iv_a = lv_count
@@ -204,5 +210,75 @@ CLASS ltcl_all IMPLEMENTATION.
                                         act = lv_text ).
     cl_abap_unit_assert=>assert_equals( exp = 2
                                         act = lv_count ).
+  ENDMETHOD.
+ENDCLASS.
+
+
+CLASS lcl_flow DEFINITION.
+  PUBLIC SECTION.
+    METHODS run
+      IMPORTING it_items TYPE STANDARD TABLE
+                iv_a     TYPE i.
+
+    METHODS finish
+      IMPORTING iv_a TYPE i.
+ENDCLASS.
+
+
+CLASS lcl_flow IMPLEMENTATION.
+  METHOD run.
+    DATA lv_count TYPE i.
+    DATA a        TYPE i.
+    DATA b        TYPE i.
+    DATA c        TYPE i.
+    DATA d        TYPE i.
+    DATA e        TYPE i.
+    DATA f        TYPE i.
+    DATA g        TYPE i.
+    DATA h        TYPE i.
+    FIELD-SYMBOLS <ls_item> TYPE any.
+
+    " ABAP-FIX-027: next to ABAP-FIX-002, ABAP-FIX-030 counts what it wrote
+    LOOP AT it_items ASSIGNING <ls_item>.
+      IF <ls_item> IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      IF iv_a <> 1.
+        CONTINUE.
+      ENDIF.
+      a = 1.
+      b = 2.
+      c = 3.
+      d = 4.
+      e = 5.
+      f = 6.
+      g = 7.
+      h = 8.
+    ENDLOOP.
+
+    " ABAP-FIX-028, ABAP-FIX-029
+    lv_count = lines( it_items ).
+    IF lv_count <= 0.
+      RETURN.
+    ENDIF.
+    IF lv_count = 5.
+      RETURN.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD finish.
+    " ABAP-FIX-031
+    a = iv_a.
+    IF iv_a = 0.
+      RETURN.
+    ENDIF.
+    b = 2.
+    c = 3.
+    d = 4.
+    e = 5.
+    f = 6.
+    g = 7.
+    h = 8.
+    i = 9.
   ENDMETHOD.
 ENDCLASS.

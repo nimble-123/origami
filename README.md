@@ -127,6 +127,11 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-024 | `DATA a TYPE i.` followed by `CLEAR a.` at the start of a procedure loses the `CLEAR` |
 | ABAP-FIX-025 | `DATA: a TYPE i, b TYPE i.` becomes `DATA a TYPE i.` and `DATA b TYPE i.` |
 | ABAP-FIX-026 | `a = b = c.` becomes `b = c.` and `a = b.` |
+| ABAP-FIX-027 | `CHECK a = 1.` in a loop becomes `IF a <> 1.`, `CONTINUE.`, `ENDIF.` |
+| ABAP-FIX-028 | `CHECK a = 1.` in a procedure (not at its start) becomes `IF a <> 1.`, `RETURN.`, `ENDIF.` |
+| ABAP-FIX-029 | `EXIT.` outside loops in a procedure becomes `RETURN.` |
+| ABAP-FIX-030 | a long `IF` block at the end of a loop becomes `IF a <> 1. CONTINUE. ENDIF.` in front of its statements |
+| ABAP-FIX-031 | a long `IF` block at the end of a procedure becomes `IF a <> 1. RETURN. ENDIF.` in front of its statements |
 
 ```toml
 # origami.toml

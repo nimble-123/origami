@@ -320,20 +320,27 @@ const SPLIT: &[(&str, &str, &[&str])] = &[
 
 /// The rules that change how many statements abaplint counts in a statement
 /// without changing origami's count (F.6): ABAP-FIX-024 removes elements of a
-/// chain. A run with one of them is judged per statement group.
-const CHANGES_COUNT: &[&str] = &["ABAP-FIX-024"];
+/// chain; ABAP-FIX-029 changes the type of a statement (`Exit` to `Return`),
+/// which `ADDED` judges. A run with one of them is judged per statement group.
+const CHANGES_COUNT: &[&str] = &["ABAP-FIX-024", "ABAP-FIX-029"];
 
 /// The groups of a statement that gets added statements (E2b), by rule:
 /// the statement type of the input statement and those of its group, in
 /// order, as docs/REWRITES.md lists them for ABAP-FIX-027 to 031 (for
 /// example `("ABAP-FIX-027", "Check", &["If", "Continue", "EndIf"])`). The
 /// rules that add statements add theirs.
-const ADDED: &[(&str, &str, &[&str])] = &[];
+const ADDED: &[(&str, &str, &[&str])] = &[
+    ("ABAP-FIX-027", "Check", &["If", "Continue", "EndIf"]),
+    ("ABAP-FIX-028", "Check", &["If", "Return", "EndIf"]),
+    ("ABAP-FIX-029", "Exit", &["Return"]),
+    ("ABAP-FIX-030", "If", &["If", "Continue", "EndIf"]),
+    ("ABAP-FIX-031", "If", &["If", "Return", "EndIf"]),
+];
 
 /// The rules that re-close an `IF` block (E2b): the `EndIf` they remove, a
 /// group of no statement, is allowed; the group of its `If` is judged by
 /// `ADDED`, where abaplint must pair the `If` with the `EndIf` added to it.
-const RECLOSING: &[&str] = &[];
+const RECLOSING: &[&str] = &["ABAP-FIX-030", "ABAP-FIX-031"];
 
 /// The rules that change only comments (E3): in their run, the output has
 /// the tokens of the input, comments left out (and so the statement types,

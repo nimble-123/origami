@@ -96,6 +96,23 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "ABAP-FIX-026",
         "multiple assignment split into one assignment per statement",
     ),
+    (
+        "ABAP-FIX-027",
+        "CHECK in a loop replaced by IF ... CONTINUE",
+    ),
+    (
+        "ABAP-FIX-028",
+        "CHECK in a procedure replaced by IF ... RETURN",
+    ),
+    ("ABAP-FIX-029", "EXIT outside loops replaced by RETURN"),
+    (
+        "ABAP-FIX-030",
+        "long IF block at the end of a loop replaced by IF ... CONTINUE",
+    ),
+    (
+        "ABAP-FIX-031",
+        "long IF block at the end of a procedure replaced by IF ... RETURN",
+    ),
 ];
 
 /// The note of one rewrite.

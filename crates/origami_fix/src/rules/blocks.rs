@@ -131,6 +131,16 @@ impl<'a> Blocks<'a> {
         self.in_loop[k] || self.in_try[k]
     }
 
+    /// Whether statement `k` lies in a loop.
+    pub fn in_loop(&self, k: usize) -> bool {
+        self.in_loop[k]
+    }
+
+    /// The opener of the innermost block statement `k` lies in.
+    pub fn parent(&self, k: usize) -> Option<usize> {
+        self.parent[k]
+    }
+
     /// Whether statement `k` lies in a block opened by `TRY`.
     pub fn in_try(&self, k: usize) -> bool {
         self.in_try[k]

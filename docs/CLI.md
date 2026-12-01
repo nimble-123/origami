@@ -266,6 +266,11 @@ abap_release = "7.54"
 | [ABAP-FIX-024](REWRITES.md#abap-fix-024-no-clear-of-a-local-variable-at-the-start-of-a-procedure) | no `CLEAR` of a local variable at the start of a procedure | `DATA a TYPE i.` followed by `CLEAR a.` loses the `CLEAR` |
 | [ABAP-FIX-025](REWRITES.md#abap-fix-025-one-declaration-per-statement) | one declaration per statement | `DATA: a TYPE i, b TYPE i.` becomes `DATA a TYPE i.` and `DATA b TYPE i.` |
 | [ABAP-FIX-026](REWRITES.md#abap-fix-026-one-assignment-per-statement) | one assignment per statement | `a = b = c.` becomes `b = c.` and `a = b.` |
+| [ABAP-FIX-027](REWRITES.md#abap-fix-027-if--continue-instead-of-check-in-a-loop) | `IF … CONTINUE` instead of `CHECK` in a loop | `CHECK a = 1.` becomes `IF a <> 1.`, `CONTINUE.`, `ENDIF.` |
+| [ABAP-FIX-028](REWRITES.md#abap-fix-028-if--return-instead-of-check-in-a-procedure) | `IF … RETURN` instead of `CHECK` in a procedure, except at its start | `CHECK a = 1.` becomes `IF a <> 1.`, `RETURN.`, `ENDIF.` |
+| [ABAP-FIX-029](REWRITES.md#abap-fix-029-return-instead-of-exit-outside-loops) | `RETURN` instead of `EXIT` outside loops in a procedure | `EXIT.` becomes `RETURN.` |
+| [ABAP-FIX-030](REWRITES.md#abap-fix-030-if--continue-instead-of-a-long-if-block-at-the-end-of-a-loop) | `IF … CONTINUE` instead of a long `IF` block at the end of a loop | `IF a = 1. …8 statements… ENDIF.` becomes `IF a <> 1. CONTINUE. ENDIF. …8 statements…` |
+| [ABAP-FIX-031](REWRITES.md#abap-fix-031-if--return-instead-of-a-long-if-block-at-the-end-of-a-procedure) | `IF … RETURN` instead of a long `IF` block at the end of a procedure | `IF a = 1. …8 statements… ENDIF.` becomes `IF a <> 1. RETURN. ENDIF. …8 statements…` |
 
 * `rules` is a list of rule IDs; the first version has no per-rule options.
   The order in the list does not matter, and an ID listed twice runs once.
@@ -274,7 +279,7 @@ abap_release = "7.54"
   ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
   ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006,
   ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011,
-  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026``. So is a `rules` value that is not a list of
+  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
 * `abap_release` is the ABAP release the code must compile against:
