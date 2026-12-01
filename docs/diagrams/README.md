@@ -8,6 +8,7 @@ python3 docs/diagrams/build.py          # writes pipeline, benchmark, granularit
 # export the <svg> of each page to docs/assets/<name>.svg, e.g. with the
 # diagram-design skill: scripts/export_svg.py docs/diagrams/pipeline.html docs/assets/pipeline.svg
 python3 docs/demo/terminal.py           # docs/assets/review-demo*.svg (needs target/release/origami)
+python3 docs/demo/gif.py                # editors/vscode/media/review-demo.gif from review-demo-dark.svg (needs agent-browser and ffmpeg)
 ```
 
 `latency` and `threads` read [docs/benchmark-data.json](../benchmark-data.json),

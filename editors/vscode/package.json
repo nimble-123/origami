@@ -1,7 +1,7 @@
 {
   "name": "abap-origami",
   "displayName": "origami – ABAP & CDS formatter",
-  "description": "Formatter for ABAP, CDS views, metadata extensions, access controls, behavior definitions and service definitions. Changes layout only and checks every run token by token. Works on abapGit files and ADT for VS Code documents.",
+  "description": "Formatter for ABAP and CDS (views, metadata extensions, access controls, behavior and service definitions). Changes layout only and checks every run. Previews and applies origami fix, the opt-in rewrite rules of origami.toml, as a diff; never on save.",
   "version": "0.6.0",
   "icon": "icon.png",
   "publisher": "nimble-123",

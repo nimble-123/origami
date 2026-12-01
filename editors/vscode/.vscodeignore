@@ -8,3 +8,4 @@ esbuild.mjs
 **/*.map
 .vscode-test/**
 eslint.config.mjs
+media/**
