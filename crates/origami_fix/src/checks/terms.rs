@@ -847,6 +847,7 @@ mod tests {
                 Item::Kept { token, glued } => (text(&step, token.0 as usize).to_string(), *glued),
                 Item::New { text, glued } => (text.clone(), *glued),
                 Item::Converted { .. } => panic!("a converted comma"),
+                Item::Comment(_) => panic!("a comment edit"),
             };
             if !out.is_empty() && !glued {
                 out.push(' ');
