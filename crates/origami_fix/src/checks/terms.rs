@@ -3,7 +3,7 @@
 //! terms on their own, so that a misreading on one side shows up as a
 //! rejected edit instead of agreeing with itself.
 
-use crate::{Edit, Step, Transition, Violation};
+use crate::{Edit, Item, Step, Transition, Violation};
 use origami_abap::kinds::*;
 use origami_abap::structure::keyword_position;
 use origami_syntax::{TokenIndex, TriviaPosition};
@@ -63,6 +63,13 @@ pub(super) const ENDERS: &[&str] = &[
 const SCOPE: &[&str] = &[
     "IF", "ELSEIF", "WHILE", "CHECK", "ASSERT", "WAIT", "LOOP", "DELETE", "MODIFY", "SELECT",
     "WITH", "OPEN", "UPDATE", "RETURN", "APPEND", "INSERT", "CALL", "RAISE", "READ",
+];
+
+/// First words in keyword position of the expression statements ("Terms").
+const EXPRESSION: &[&str] = &[
+    "APPEND", "ASSERT", "CALL", "CASE", "CHECK", "COLLECT", "CREATE", "DELETE", "ELSEIF", "FIND",
+    "IF", "INSERT", "LOOP", "MESSAGE", "MODIFY", "RAISE", "READ", "REPLACE", "RETURN", "SPLIT",
+    "WHEN", "WHILE", "WRITE",
 ];
 
 pub(super) fn fail(message: impl Into<String>) -> Violation {
@@ -216,6 +223,108 @@ pub(super) fn name(step: &Step, i: usize) -> bool {
         && !text(step, i).starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '-')
 }
 
+/// Whether token `i` is a constant ("Terms", "Constant"): a character or
+/// string literal not followed by a glued `(`, a `TEMPLATE_FULL`, or a
+/// `WORD` that starts with a digit, or with `-` and a digit.
+pub(super) fn constant(step: &Step, i: usize) -> bool {
+    let t = step.tokens();
+    match t[i].kind {
+        CHAR_LITERAL | STRING_LITERAL => !t.get(i + 1).is_some_and(|n| n.kind == LPAREN && n.glued),
+        TEMPLATE_FULL => true,
+        WORD => {
+            let s = text(step, i);
+            let s = s.strip_prefix('-').unwrap_or(s);
+            s.starts_with(|c: char| c.is_ascii_digit())
+        }
+        _ => false,
+    }
+}
+
+/// An operand as a token range: a constant when it is one constant token.
+pub(super) fn constant_operand(step: &Step, r: &Range<usize>) -> bool {
+    r.len() == 1 && constant(step, r.start)
+}
+
+/// Whether the tokens of `r` are exactly one data object.
+pub(super) fn whole_data_object(step: &Step, r: &Range<usize>) -> bool {
+    !r.is_empty() && data_object(step, r.start) == Some(r.end)
+}
+
+/// Whether the data object `r` is fallible ("Terms", "Fallible"): its head
+/// starts with `<`, it contains the selector `->`, or its head is a name
+/// and it contains `+` or ends with a glued bracket. The `+` is looked for
+/// in every word, not only in the head (`zcl=>attr+2` can fail too).
+pub(super) fn fallible(step: &Step, r: &Range<usize>) -> bool {
+    let h = r.start;
+    text(step, h).starts_with('<')
+        || r.clone()
+            .any(|k| kind(step, k) == SELECTOR && text(step, k) == "->")
+        || (name(step, h)
+            && (r
+                .clone()
+                .any(|k| kind(step, k) == WORD && text(step, k).contains('+'))
+                || kind(step, r.end - 1) == RPAREN))
+}
+
+/// Whether two operands commute ("Terms", "Commute").
+pub(super) fn commute(step: &Step, a: &Range<usize>, b: &Range<usize>) -> bool {
+    if constant_operand(step, a) || constant_operand(step, b) {
+        return true;
+    }
+    if !whole_data_object(step, a) || !whole_data_object(step, b) {
+        return false;
+    }
+    if !(fallible(step, a) && fallible(step, b)) {
+        return true;
+    }
+    // Two field symbols with the same variable name, without a selector,
+    // a `+` or a glued bracket.
+    let plain = |r: &Range<usize>| {
+        text(step, r.start).starts_with('<')
+            && !r
+                .clone()
+                .any(|k| matches!(kind(step, k), SELECTOR | LPAREN) || text(step, k).contains('+'))
+    };
+    let var = |r: &Range<usize>| {
+        let w = text(step, r.start);
+        w.split('-').next().unwrap_or(w).to_ascii_lowercase()
+    };
+    plain(a) && plain(b) && var(a) == var(b)
+}
+
+/// Whether `i` opens a call bracket ("Terms", "Call bracket"): a `(` glued
+/// to a `WORD`, followed by a token that is not glued, and closed.
+pub(super) fn call_bracket(st: &Statement, i: usize) -> bool {
+    let step = st.step;
+    i > 0
+        && kind(step, i) == LPAREN
+        && glued(step, i)
+        && kind(step, i - 1) == WORD
+        && i + 1 < st.period()
+        && !glued(step, i + 1)
+        && st.closer(i).is_some()
+}
+
+/// One assignment of an assignment list: its name and its value (the tokens
+/// after its `=`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Assignment {
+    pub name: usize,
+    pub value: Range<usize>,
+}
+
+impl Assignment {
+    /// All its tokens: the name, the `=` and the value.
+    pub fn tokens(&self) -> Range<usize> {
+        self.name..self.value.end
+    }
+}
+
+/// What the `Item`s of an edit's sequence keep, in order.
+pub(super) fn keep_all(step: &Step, r: Range<usize>) -> impl Iterator<Item = Item> + '_ {
+    r.map(move |k| Item::keep(step, k))
+}
+
 /// The kind of item `k` of `edit`'s sequence in the output.
 pub(super) fn output_kind(t: &Transition, edit: &Edit, k: usize) -> Result<u16, Violation> {
     let out = t
@@ -283,6 +392,10 @@ impl<'a> Statement<'a> {
         self.range.clone()
     }
 
+    pub fn step(&self) -> &'a Step {
+        self.step
+    }
+
     /// Whether token `i` stands inside a bracket.
     pub fn in_bracket(&self, i: usize) -> bool {
         self.inside[i - self.range.start].is_some()
@@ -338,6 +451,13 @@ impl<'a> Statement<'a> {
     /// as a whole, each with its depth counted from `from`. Stops at a token
     /// that closes a bracket opened before `from`.
     pub fn walk(&self, from: usize, end: usize) -> Vec<(usize, usize)> {
+        self.walk_to(from, end).0
+    }
+
+    /// As [`Self::walk`], also with the index where the walk stopped and
+    /// the depth there: `end` and 0 when the tokens from `from` to `end`
+    /// are a range of their own, with balanced plain brackets.
+    fn walk_to(&self, from: usize, end: usize) -> (Vec<(usize, usize)>, usize, usize) {
         let mut out = Vec::new();
         let mut depth = 0;
         let mut k = from;
@@ -360,7 +480,7 @@ impl<'a> Statement<'a> {
             }
             k += 1;
         }
-        out
+        (out, k, depth)
     }
 
     /// The first word, upper case, when it is in keyword position.
@@ -368,6 +488,62 @@ impl<'a> Statement<'a> {
         let (s, step) = (self.range.start, self.step);
         (kind(step, s) == WORD && keyword_position(&step.text, step.tokens(), s, self.period()))
             .then(|| text(step, s).to_ascii_uppercase())
+    }
+
+    /// Whether the statement is an expression statement ("Terms"): its
+    /// first token a `WORD` in name position, or in keyword position with
+    /// one of the words of the list. A first token that is no `WORD` (a
+    /// pragma) does not count as name position here.
+    pub fn expression_statement(&self) -> bool {
+        let (s, step) = (self.range.start, self.step);
+        kind(step, s) == WORD
+            && (!keyword_position(&step.text, step.tokens(), s, self.period())
+                || self
+                    .keyword()
+                    .is_some_and(|k| EXPRESSION.contains(&k.as_str())))
+    }
+
+    /// The assignment list `r` ("Terms", "Assignment list"), or `None` when
+    /// `r` is none: its names are the unglued `WORD`s at depth 0 that are
+    /// followed by a free `=` at depth 0; it starts with a name, and each
+    /// value has a token.
+    pub fn assignment_list(&self, r: Range<usize>) -> Option<Vec<Assignment>> {
+        let step = self.step;
+        let (walked, stop, depth) = self.walk_to(r.start, r.end);
+        if stop != r.end || depth != 0 {
+            return None;
+        }
+        let depth0: Vec<usize> = walked
+            .iter()
+            .filter(|&&(_, d)| d == 0)
+            .map(|&(k, _)| k)
+            .collect();
+        let names: Vec<usize> = depth0
+            .iter()
+            .copied()
+            .filter(|&k| {
+                kind(step, k) == WORD
+                    && !glued(step, k)
+                    && k + 1 < r.end
+                    && depth0.contains(&(k + 1))
+                    && free(step, k + 1, &["="])
+            })
+            .collect();
+        if names.first() != Some(&r.start) {
+            return None;
+        }
+        let mut out = Vec::new();
+        for (j, &n) in names.iter().enumerate() {
+            let end = names.get(j + 1).copied().unwrap_or(r.end);
+            if n + 2 >= end {
+                return None;
+            }
+            out.push(Assignment {
+                name: n,
+                value: n + 2..end,
+            });
+        }
+        Some(out)
     }
 
     /// In name position, or in keyword position with a word of the scope
