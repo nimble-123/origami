@@ -206,6 +206,7 @@ fn fix_032_rejects_the_lines_the_specification_does_not_rewrite() {
         ("*&      Form  create_fieldcat", "generated"),
         ("*\"  IMPORTING", "generated"),
         ("*\"     VALUE(IV_NAME) TYPE  STRING", "generated"),
+        ("* call run(", "condition 3"),
     ] {
         let src = format!("{line}\nx = 1.\n");
         let content = line.trim_start_matches('*').trim();
@@ -249,6 +250,38 @@ fn fix_032_rejects_runs_with_a_code_like_line_by_each_condition() {
         });
         rejected_for(&r, R32, &format!("condition {n}"));
     }
+}
+
+#[test]
+fn fix_032_reads_letters_digits_and_upper_case_as_unicode() {
+    // Each line is code-like only by a non-ASCII character of condition 7
+    // (digits of Nd and No, an upper-case letter) or 2: the whole run
+    // converted with the right text is still rejected.
+    for (line, n) in [("* ٣٤.", 7), ("* ²³:", 7), ("* ÄÖ.", 7), ("* ä = b", 2)] {
+        let src = format!("* plain text\n{line}\nx = 1.\n");
+        let content = line.trim_start_matches('*').trim();
+        let new = format!("\" {content}");
+        let r = run(R32, &src, move |step: &Step| {
+            vec![
+                comment_edit(
+                    R32,
+                    comment(step, "* plain text"),
+                    CommentChange::Text("\" plain text".into()),
+                ),
+                comment_edit(R32, comment(step, line), CommentChange::Text(new.clone())),
+            ]
+        });
+        rejected_for(&r, R32, &format!("condition {n}"));
+    }
+    // A near miss: digits without the end punctuation of condition 7.
+    ok32(
+        "* plain text\n* 34 is the count\nx = 1.\n",
+        &[
+            ("* plain text", "\" plain text"),
+            ("* 34 is the count", "\" 34 is the count"),
+        ],
+        "\" plain text\n\" 34 is the count\nx = 1.\n",
+    );
 }
 
 #[test]
@@ -538,6 +571,25 @@ fn fix_033_rejects_comments_that_do_not_repeat_their_opener() {
         &["\" IF a = 'xy'"],
         "Pattern 3",
     );
+    // The section's examples of the two readings: dots apart from each
+    // other (c1 `IFx.`), and a literal with a blank (c1 `IFx='ab'`).
+    no33("IF x.\nENDIF. \" IF x. .\n", &["\" IF x. ."], "Pattern 3");
+    no33(
+        "IF x = 'a b'.\nENDIF. \" IF x = 'a b'\n",
+        &["\" IF x = 'a b'"],
+        "Pattern 3",
+    );
+    // Letter case is ignored for ASCII letters only.
+    no33(
+        "IF ä = 1.\nENDIF. \" IF Ä = 1\n",
+        &["\" IF Ä = 1"],
+        "Pattern 3",
+    );
+    ok33(
+        "IF ä = 1.\nENDIF. \" if ä = 1\n",
+        &["\" if ä = 1"],
+        "IF ä = 1.\nENDIF.\n",
+    );
 }
 
 #[test]
@@ -682,6 +734,11 @@ fn fix_034_examples_pass() {
         unit(".", 0, "##NO_TEXT", to("\" some text")),
         "lv_x = 'abc' ##NO_TEXT. \" some text\n",
     );
+    ok34(
+        "DATA d TYPE string. \"#EC NEEDED .\n",
+        unit(".", 0, "##NEEDED", remove()),
+        "DATA d TYPE string ##NEEDED.\n",
+    );
 }
 
 #[test]
@@ -726,6 +783,28 @@ fn fix_034_rejects_what_the_specification_does_not_rewrite() {
     // pragma of E3).
     let src = "DATA: \"#EC NEEDED\n  c TYPE string.\n";
     no34(src, removals(R34, &["\"#EC NEEDED"]), "Pattern 1");
+    // The section's other examples: a SQL column list without a colon, two
+    // blanks behind the ID, the same code in lower case.
+    no34(
+        "SELECT carrid, \"#EC NEEDED\n       connid FROM spfli INTO TABLE @lt.\n",
+        unit(",", 0, "##NEEDED", remove()),
+        "Pattern 1",
+    );
+    no34(
+        "lv_x = 'abc'. \"#EC NOTEXT  some text\n",
+        unit(".", 0, "##NO_TEXT", to("\" some text")),
+        "Pattern 2",
+    );
+    no34(
+        "DATA e TYPE string ##needed. \"#EC NEEDED\n",
+        unit(".", 0, "##NEEDED", remove()),
+        "Pattern 4",
+    );
+    no34(
+        "DATA e TYPE string ##NEEDED[x]. \"#EC NEEDED\n",
+        unit(".", 0, "##NEEDED", remove()),
+        "Pattern 4",
+    );
     // Code Inspector, mid-statement.
     no34(
         "CALL METHOD lo_x->m \"#EC CI_SUBRC\n  EXPORTING a = 1.\n",

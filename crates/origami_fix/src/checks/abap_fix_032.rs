@@ -123,7 +123,7 @@ const CODE_WORDS: &[&str] = &[
 ];
 
 /// The starts of a generated line, read on its whole text.
-const GENERATED: &[&str] = &["*\"", "*&", "* <SIGNATURE>", "* +-"];
+const GENERATED: &[&str] = &["*\"", "*&", "* <SIGNATURE>", "* | ", "* +-"];
 
 pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     let step = t.before;
@@ -247,16 +247,16 @@ fn blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
-/// A letter, a digit or `_`.
+/// A letter, a digit or `_`: a letter is Alphabetic, a digit of the general
+/// categories Nd, Nl or No (Rust's `is_alphanumeric`).
 fn word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Whether line `l` is generated.
+/// Whether line `l` is generated: one of the starts, or exactly `* |` (the
+/// line `* | ` with its trailing blank lost).
 fn generated(l: &str) -> bool {
-    GENERATED.iter().any(|g| l.starts_with(g))
-        || l.strip_prefix("* |")
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(blank))
+    GENERATED.iter().any(|g| l.starts_with(g)) || l == "* |"
 }
 
 /// The first condition by which line `l` is code-like, or `None`.
@@ -328,7 +328,7 @@ fn code_like(l: &str) -> Option<u8> {
     let shaped = chars.len() >= 2
         && chars
             .iter()
-            .all(|&c| c.is_uppercase() || c.is_ascii_digit() || c == '_' || c == '-');
+            .all(|&c| c.is_uppercase() || c.is_numeric() || c == '_' || c == '-');
     if ends && shaped {
         return Some(7);
     }
@@ -447,6 +447,12 @@ mod tests {
             ("* TODO: rework.", 7),
             ("* LV_X.", 7),
             ("* ZCL_X-COMP, the field,", 7),
+            // Unicode: upper-case letters, digits of Nd and No.
+            ("* ÄÖ_1.", 7),
+            ("* ٣٤.", 7),
+            ("* ²³:", 7),
+            ("* ä = b", 2),
+            ("* über( x", 3),
         ] {
             assert_eq!(code_like(l), Some(n), "{l}");
         }
