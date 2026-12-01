@@ -173,14 +173,13 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     // The rows read only the start of the rest, so a pragma in front of a
     // `TYPE`, `LENGTH` or `DECIMALS` hides it (`DATA lv ##P LENGTH 5.`). A
     // row must not add a word the element already has at depth 0 outside
-    // the range.
+    // the range. The words it adds are its `TYPE`, `LENGTH` and `DECIMALS`
+    // after N, a `TYPE` written anew from the range included, in any letter
+    // case.
     let row = first..=last;
+    let after_n = &sequence[usize::from(first == n)..];
     for w in ["TYPE", "LENGTH", "DECIMALS"] {
-        let adds = sequence
-            .iter()
-            .filter(|x| x.eq_ignore_ascii_case(w))
-            .count()
-            > row.clone().filter(|&k| word_in(step, k, &[w])).count();
+        let adds = after_n.iter().any(|x| x.eq_ignore_ascii_case(w));
         if adds
             && top
                 .iter()

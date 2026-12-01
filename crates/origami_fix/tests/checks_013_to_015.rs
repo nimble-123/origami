@@ -920,6 +920,46 @@ fn fix_015_rejects_a_free_structure_at_depth_0() {
 }
 
 #[test]
+fn fix_015_rejects_a_rewritten_type_the_element_has_again() {
+    type Row = (&'static str, usize, usize, &'static [&'static str]);
+    // The element the stress run found: the row writes the range's `type`
+    // anew, and the element has another `TYPE` behind it. Letter case does
+    // not matter, on either side.
+    let cases: [(&str, Row); 2] = [
+        (
+            "DATA lv_b(2) type c VALUE 'y' !lv_c TYPE string.\n",
+            ("lv_b", 0, 6, &["lv_b", "type", "c", "LENGTH", "2"]),
+        ),
+        (
+            "DATA lv_b(2) TYPE c VALUE 'y' !lv_c TYPE string.\n",
+            ("lv_b", 0, 6, &["lv_b", "TYPE", "c", "LENGTH", "2"]),
+        ),
+    ];
+    for (src, row) in cases {
+        rejected_for(&run(R15, src, rows(&[row])), R15, "Pattern 5");
+    }
+    // A `LENGTH` the row adds, in lower case behind a pragma.
+    rejected_for(
+        &run(
+            R15,
+            "DATA lv ##P length 5.\n",
+            rows(&[("lv", 0, 1, &["lv", "TYPE", "c", "LENGTH", "1"])]),
+        ),
+        R15,
+        "Pattern 5",
+    );
+    // Without the second `TYPE` the element is rewritten.
+    accepted(
+        &run(
+            R15,
+            "DATA lv_b(2) type c VALUE 'y'.\n",
+            rows(&[("lv_b", 0, 6, &["lv_b", "type", "c", "LENGTH", "2"])]),
+        ),
+        "DATA lv_b type c LENGTH 2 VALUE 'y'.\n",
+    );
+}
+
+#[test]
 fn fix_015_chains_pass_with_glued_and_spaced_commas() {
     type Row = (&'static str, usize, usize, &'static [&'static str]);
     let cases: Vec<(&str, Vec<Row>, &str)> = vec![

@@ -157,6 +157,30 @@ fn fix_022_rejects_what_the_specification_does_not_rewrite() {
 }
 
 #[test]
+fn fix_022_needs_a_real_statement_behind_leading_comments() {
+    // The comment leads the first period; the empty statements behind it
+    // may go in the same step, so they keep no token behind it.
+    // The three without a comment go; the first period alone is asked of
+    // the check directly in its unit test (removing it from `....` changes
+    // the glue of the next one, F.2).
+    let src = "INCLUDE zx.\n* note\n....\n";
+    ok22(src, &[2, 3, 4], "INCLUDE zx.\n* note\n.\n");
+    // The first alone, with blanks between the periods: tokens of the file
+    // stand behind it, but only empty statements.
+    rejected_for(
+        &run(R22, "INCLUDE zx.\n* note\n. . . .\n", removing(R22, &[1])),
+        R22,
+        "Pattern 2",
+    );
+    // A statement condition 1 does not take behind them keeps a token.
+    ok22(
+        "INCLUDE zx.\n* note\n....\ny = 1.\n",
+        &[1, 2, 3, 4],
+        "INCLUDE zx.\n* note\ny = 1.\n",
+    );
+}
+
+#[test]
 fn fix_022_rejects_wrong_reports() {
     let src = "x = 1.\n:,.\ny = 2.\n";
     // Part of the statement: the colon alone, the colon and the comma.
