@@ -227,6 +227,13 @@ mod tests {
             "IF a = 1.\n{}ELSEIF b = 1.\n  z = 1.\nENDIF.\n",
             stmts("h", 8)
         )));
+        // any other statement of the block itself that stands in it
+        for w in ["WHEN 2.", "CATCH cx_root.", "CLEANUP."] {
+            none(&looped(&format!(
+                "IF a = 1.\n{}{w}\nENDIF.\n",
+                stmts("h", 8)
+            )));
+        }
         // an ELSE of an IF block inside belongs to that one
         case(
             &looped(&format!(

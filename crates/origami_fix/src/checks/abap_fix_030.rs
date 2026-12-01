@@ -8,6 +8,7 @@ use super::terms::{
     new_tokens_lex, text,
 };
 use crate::{Edit, Item, Step, Transition, Violation};
+use origami_abap::block_pairs::Role;
 use origami_abap::kinds::{COLON, COMMA, PRAGMA};
 use origami_syntax::TokenIndex;
 
@@ -173,10 +174,13 @@ fn qualifies(
             text(step, k)
         )));
     }
+    // A statement of the block itself: one that lies directly in it and
+    // that the structural pass reads as a block's intermediate statement
+    // (`ELSE`, `ELSEIF`, also a `WHEN` or `CATCH` standing there).
     let own = |k: &usize| blocks.innermost(*k) == Some((f, d));
     if let Some(k) = (f + 1..d)
         .filter(own)
-        .find(|&k| matches!(blocks.lead(k).as_deref(), Some("ELSE" | "ELSEIF")))
+        .find(|&k| step.block_role(k) == Some(Role::Intermediate))
     {
         return Err(fail(format!(
             "Pattern 1: `{}` belongs to the block",
@@ -268,6 +272,12 @@ mod tests {
         ] {
             let message = why(&src, 10).unwrap_or_default();
             assert!(message.starts_with(reason), "{src}: {message}");
+        }
+        // Any other statement of the block itself that stands in it.
+        for w in ["WHEN 2.", "CATCH cx_root.", "CLEANUP."] {
+            let src = format!("IF a = 1.\n{b}{w}\nENDIF.\n");
+            let message = why(&src, 10).unwrap_or_default();
+            assert!(message.starts_with("Pattern 1"), "{src}: {message}");
         }
         // An `ELSE` of a nested block is not the block's own.
         let nested = format!("IF a = 1.\n{b}  IF c = 1.\n  ELSE.\n  ENDIF.\nENDIF.\n");

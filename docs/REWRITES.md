@@ -5761,8 +5761,10 @@ opener and E, in the step's input. An `IF` block I, with opener F and
 closer D (section "Terms", "Blocks"), **qualifies** when:
 
 1. F's first token is the `WORD` `IF` in keyword position, F holds no
-   `PRAGMA`, `COLON` or `COMMA`, and no `ELSE` or `ELSEIF` statement
-   belongs to I.
+   `PRAGMA`, `COLON` or `COMMA`, and no statement that lies directly in I
+   is one the structural pass reads as a block's intermediate statement (`ELSE`, `ELSEIF`, and also a `WHEN`,
+   `CATCH` or `CLEANUP` that stands there), which the generic checker
+   refuses between a re-closed opener and its closer.
 2. B, the number of statements between F and D (nested ones included), is
    at least 8 and at least A / 2, compared exactly as 2 · B ≥ A, without
    rounding: with A = 17, a block of 8 statements does not qualify, one of
@@ -5912,7 +5914,9 @@ does. Minimum release: none. The rule needs engine stage E2b.
 `FUNCTION`) in the place of L, its closer in the place of E, and the added
 statements `RETURN.` and `ENDIF.`. A is the number of statements between
 the procedure's opener and its closer; condition 2 compares exactly as
-there, 2 · B ≥ A.
+there, 2 · B ≥ A. Condition 1 holds as there: no statement of I itself
+(`ELSE`, `ELSEIF`, or a `WHEN`, `CATCH` or `CLEANUP` standing in I) lies
+between F and D.
 
 **After.** As ABAP-FIX-030, with `RETURN` in the place of `CONTINUE`: the
 kept `IF` with its `glued` flag, the removed `ENDIF` statement anchored at
@@ -6028,6 +6032,9 @@ Minimum release: none. The rule needs engine stage E3 (comment changes).
 **Pattern.** A **run** is a maximal sequence of `*` comment lines on
 consecutive lines of the file, with no other line between them, all
 leading the first token of the same statement (or the end of the file).
+Lines that lead a statement's period count as well: `format` puts a period
+in front of the comments that precede it (ABAP-SPACE-001), so they then
+lead the next statement (or the end of the file).
 For a line L, its **content** K is the text after its leading run of `*`,
 without blanks at both ends. L is **code-like** when one of these holds:
 
@@ -6080,8 +6087,9 @@ L is **generated** when its text starts with `*"`, `*&`, `* <SIGNATURE>`,
 blank lost).
 
 A run is rewritten when none of its lines is code-like or generated, no
-line holds a tab character, and it lies in no verbatim region (the lexer
-reads none there). A run with a tab in any line is left as written.
+line holds a tab, a carriage return or any other control character, and it
+lies in no verbatim region (the lexer reads none there). A run with such a
+character in any line is left as written.
 
 **After.** One comment edit (a change) per line of the run, for every line
 of the run in the same step: a run is converted as a whole or not at all,
@@ -6133,8 +6141,11 @@ line (GEN-COMMENT-001).
 * Runs with a code-like line: commented-out code, conditions 1 to 7.
 * Runs with a generated line: tool-read.
 * Runs with a tab in a line: the pattern (the leading blanks that "After"
-  removes are counted, and a tab has no fixed width).
-* `*` lines inside a statement, and lines in verbatim regions: the pattern.
+  removes are counted, and a tab has no fixed width). Runs with another
+  control character in a line, such as a lone carriage return: the pattern
+  (the engine refuses a changed comment that holds a line break, F.4).
+* `*` lines inside a statement (other than in front of its period), and
+  lines in verbatim regions: the pattern.
 * `"` comments, ABAP Doc, pseudo comments: not `*` lines.
 
 **Examples.**

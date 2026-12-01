@@ -213,3 +213,27 @@ fn spared_comment_next_to_a_quarantined_unit() {
     assert!(r.has(Code::W001), "{:?}", r.diagnostics);
     assert_eq!(w002_lines(&r, "Comment line"), [3], "{:?}", r.diagnostics);
 }
+
+/// A unit left as written because formatting would make a line too long,
+/// whose re-indented text formats within 255 characters: the output is
+/// formatted again until it is stable, and that output is compared with the
+/// input as the first pass reads it, so the keywords of the unit may change
+/// their case (stress seed 599).
+#[test]
+fn unit_left_as_written_settles_with_its_keywords_in_their_case() {
+    let comment = "\"Storage account namespace should already exist in Azure as prerequisite         \
+                   iv_container_name  = lv_container  \"Blob container name should already exist \
+                   in your storage account as prerequisite";
+    let src = format!(
+        "TRY.\n    CALL METHOD r_obj1->set_storage_account_container\n      EXPORTING\n        \
+         iv_storage_account = lv_st_acc      {comment}\n        \
+         iv_folder          = lv_folder.     \"Folder name (Optional)\n  CATCH cx_root.\nENDTRY.\n"
+    );
+    let mut opts = Options::default();
+    opts.lang.line_width = 55;
+    opts.lang.indent_width = 4;
+    opts.lang.abap_keyword_case = origami_core::Case::Lower;
+    opts.lang.style = Style::Aligned;
+    let out = output(&run_with(&src, &opts)).to_string();
+    assert!(out.contains("call method"), "{out}");
+}

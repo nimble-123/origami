@@ -7,7 +7,7 @@
 
 use super::terms::{fail, kind};
 use crate::{CommentChange, Edit, Transition, Violation};
-use origami_abap::kinds::OPAQUE;
+use origami_abap::kinds::{OPAQUE, PERIOD};
 use origami_syntax::{CommentSyntax, Placement, Trivia, TriviaKind, TriviaPosition};
 
 /// The first words of condition 6, compared in all upper or all lower case.
@@ -140,14 +140,17 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
             "Pattern: the comment trails its token; a run leads a statement",
         ));
     }
-    // The run leads the first token of a statement, or the end of the file.
+    // The run leads the first token of a statement, the end of the file,
+    // or a statement's period (`format` puts the lines behind it, where
+    // they lead the next statement).
     let eof = c.token == step.stream.eof_anchor();
     if !eof {
         let i = c.token.0 as usize;
         let s = step
             .statement_of(c.token)
             .ok_or_else(|| fail("Pattern: the comment's token is in no statement"))?;
-        if step.statements[s].start != i {
+        let period = i + 1 == step.statements[s].end && kind(step, i) == PERIOD;
+        if step.statements[s].start != i && !period {
             return Err(fail(
                 "Pattern: a `*` line inside a statement is in no run (it leads no first token of a statement)",
             ));
@@ -343,11 +346,12 @@ fn code_like(l: &str) -> Option<u8> {
 fn after_texts(run: &[&str]) -> Result<Vec<String>, Violation> {
     let mut ts = Vec::with_capacity(run.len());
     for l in run {
-        // A tab is a blank to one reading and not to another; the run is
-        // left to neither.
-        if l.contains('\t') {
+        // A tab is a blank to one reading and not to another, and no
+        // control character is taken into a new text; the run is left.
+        if l.chars().any(char::is_control) {
             return Err(fail(format!(
-                "After: the line `{l}` holds a tab, whose indentation the specification does not settle"
+                "Pattern: the line `{}` holds a control character (a tab, a carriage return or another)",
+                l.escape_debug()
             )));
         }
         let mut t = l[1..].to_string();
@@ -414,6 +418,51 @@ mod tests {
             .unwrap_err()
             .message;
         assert!(m.starts_with("After"), "{m}");
+    }
+
+    /// The check asked directly about edits that change the leading `*`
+    /// lines of the token `token` of `src` into `texts`.
+    fn asked(src: &str, token: u32, texts: &[&str]) -> Result<(), String> {
+        let texts: Vec<String> = texts.iter().map(|t| t.to_string()).collect();
+        let edits = |_: &Step| {
+            texts
+                .iter()
+                .enumerate()
+                .map(|(index, text)| {
+                    Edit::comment(
+                        "ABAP-FIX-032",
+                        CommentEdit {
+                            token: TokenIndex(token),
+                            position: TriviaPosition::Leading,
+                            index,
+                            change: CommentChange::Text(text.clone()),
+                        },
+                    )
+                })
+                .collect()
+        };
+        check_directly(src, edits, super::check).map_err(|v| v.message)
+    }
+
+    #[test]
+    fn accepts_a_run_in_front_of_a_period() {
+        // The lines lead the period (token 3); `format` puts the period in
+        // front of them, where they lead the next statement.
+        assert_eq!(asked("x = 1\n* note\n.\ny = 2.\n", 3, &["\" note"]), Ok(()));
+        assert_eq!(asked("x = 1\n* a\n* b\n.\n", 3, &["\" a", "\" b"]), Ok(()));
+        // Any other token inside a statement still leads no run.
+        let m = asked("x = 1\n* note\n+ 2.\n", 3, &["\" note"]).unwrap_err();
+        assert!(m.starts_with("Pattern"), "{m}");
+    }
+
+    #[test]
+    fn rejects_a_run_with_a_control_character() {
+        for c in ['\t', '\r', '\u{b}', '\u{c}', '\u{1}'] {
+            let src = format!("* abc{c}def\nx = 1.\n");
+            let new = format!("\" abc{c}def");
+            let m = asked(&src, 0, &[&new]).unwrap_err();
+            assert!(m.starts_with("Pattern"), "{c:?}: {m}");
+        }
     }
 
     #[test]

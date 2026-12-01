@@ -80,9 +80,8 @@ fn qualifies(
         || fs
             .clone()
             .any(|i| matches!(terms.kind(i), PRAGMA | COLON | COMMA | OPAQUE))
-        || (f + 1..d).any(|j| {
-            blocks.parent(j) == Some(f) && matches!(blocks.lead(j), Some("ELSE" | "ELSEIF"))
-        })
+        || (f + 1..d)
+            .any(|j| blocks.parent(j) == Some(f) && step.block_role(j) == Some(Role::Intermediate))
     {
         return None;
     }
