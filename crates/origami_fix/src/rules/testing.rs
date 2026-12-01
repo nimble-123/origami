@@ -14,6 +14,7 @@ fn describe(step: &Step, e: &Edit) -> String {
             Item::Kept { token, .. } => text(token.0 as usize).to_string(),
             Item::New { text, .. } => format!("+{text}"),
             Item::Converted { .. } => "+.".to_string(),
+            Item::Comment(c) => format!("+{c:?}"),
         })
         .collect();
     format!("{} → {}", range.join(" "), with.join(" "))

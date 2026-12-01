@@ -26,7 +26,7 @@
 //! know) is skipped and counted.
 
 use crate::corpus::{files, manifest};
-use crate::oracle::{Lexed, Statement, lex_all};
+use crate::oracle::{Lexed, Statement, created_pragmas, lex_all, same_code};
 use crate::{parallel, root, threads};
 use origami_core::{AbapRelease, Code, FixRule, Fixed, LanguageHint, Options, fix};
 use origami_syntax::SourceText;
@@ -253,6 +253,7 @@ pub fn run() -> Result<(), String> {
                     }
                 }
             }
+            judge.comments(b, a);
         }
     }
     for p in &problems {
@@ -331,6 +332,17 @@ const ADDED: &[(&str, &str, &[&str])] = &[];
 /// group of no statement, is allowed; the group of its `If` is judged by
 /// `ADDED`, where abaplint must pair the `If` with the `EndIf` added to it.
 const RECLOSING: &[&str] = &[];
+
+/// The rules that change only comments (E3): in their run, the output has
+/// the tokens of the input, comments left out (and so the statement types,
+/// compared one by one).
+const COMMENTS_ONLY: &[&str] = &[];
+
+/// The rules that create pragmas for pseudo comments (E3): in their run, the
+/// output has the tokens of the input and new pragmas, each directly in
+/// front of the `.` or `,` that a `"#EC` comment followed, and as many
+/// `"#EC` comments fewer.
+const CREATED_PRAGMAS: &[&str] = &[];
 
 fn of_run(run: &str, rule: &str) -> bool {
     run == rule || run == "all"
@@ -481,6 +493,27 @@ impl Judge<'_> {
             }
         }
         true
+    }
+
+    /// The tokens of a run of a comment rule (E3): `COMMENTS_ONLY` and
+    /// `CREATED_PRAGMAS`.
+    fn comments(&mut self, input: &Lexed, output: &Lexed) {
+        let (name, run) = (self.name, self.run);
+        if COMMENTS_ONLY.contains(&run) && !same_code(input, output) {
+            self.problems.push(format!(
+                "{name} [{run}]: a rule that changes only comments changed the tokens"
+            ));
+        }
+        if CREATED_PRAGMAS.contains(&run) {
+            match created_pragmas(input, output) {
+                Ok(n) => {
+                    for _ in 0..n {
+                        self.allow("PseudoComment", "Pragma");
+                    }
+                }
+                Err(e) => self.problems.push(format!("{name} [{run}]: {e}")),
+            }
+        }
     }
 
     /// A statement of the input and the one it became.
