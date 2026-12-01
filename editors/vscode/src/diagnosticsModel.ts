@@ -48,6 +48,14 @@ export function toEditorRange(d: JsonDiagnostic): EditorRange {
   };
 }
 
+/** The entry of the document in the run of a text on stdin, whose path is
+ * `name`. A warning about origami.toml (W101, W102) adds an entry for that
+ * file in front of it, so the document is not always the first entry. */
+export function documentFile(run: JsonRun | undefined, name: string): JsonFile | undefined {
+  const files = run?.files ?? [];
+  return files.find((f) => f.path === name) ?? files[files.length - 1];
+}
+
 /** Parses stderr; returns undefined when it is not a schema-1 document. */
 export function parseRun(stderr: string): JsonRun | undefined {
   const text = stderr.trim();
