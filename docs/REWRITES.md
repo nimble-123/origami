@@ -16,7 +16,9 @@ can be written independently of each other.
 * **Scope of the proof.** Each rule is checked against its specification at
   run time, and its output on the test corpus is compared with ABAP Cleaner
   and parsed by abaplint. Equivalence is shown against these two tools, not
-  against the ABAP compiler.
+  against the ABAP compiler. ABAP-FIX-018 and 019 rest, besides, on
+  properties of a released SAP class, documented or tested on a system
+  (section "Rules that rest on a released SAP class").
 
 Implemented in `crates/origami_fix`: the rules in `src/rules/`, their
 checks, written apart from them, in `src/checks/`. This document is the
@@ -65,7 +67,9 @@ abap_release = "7.54"
   ABAP-FIX-034 (7.02) have one; the others have none. ABAP-FIX-020 and ABAP-FIX-021 write string
   templates and the short form of `VALUE`, but only where the input
   already uses `&&` (which came with string templates) or `VALUE`.
-  ABAP-FIX-018 and ABAP-FIX-019 are not specified (their sections).
+  ABAP-FIX-018 and ABAP-FIX-019 have none; they rest on a released SAP
+  class (section "Rules that rest on a released SAP class") and are not
+  implemented yet, so listing them is E020 until they are.
   ABAP-FIX-022 to 026 have no minimum release; they need engine stage E2
   (section "Edits"). ABAP-FIX-027 to 031 have none either; 027, 028, 030
   and 031 need engine stage E2b. ABAP-FIX-032 and 033 have none, and they
@@ -756,6 +760,188 @@ the opener and the closer above.
 
 W005 is listed in [CLI.md](CLI.md) and defined in
 `crates/origami_syntax/src/diagnostic.rs`.
+
+### Rules that rest on a released SAP class
+
+Most rules of this document are proven from the tokens alone (ADR 0001,
+"Which rules are admitted"). A rule with the **proof basis "released SAP
+class"** replaces the call of one method of a released SAP class by the
+call of another, and that the two calls behave alike rests on that class.
+ADR 0001 admits such rules as a marked category ("Rules that rest on a
+released SAP class" there). For each of them this document:
+
+* names the class and lists every property of it that the rewrite relies
+  on, each marked **documented** (with the documentation it is quoted
+  from) or **undocumented** (seen only in the class's signature or source
+  on a system);
+* restricts the pattern so that the rewrite relies on nothing else;
+* gives, for every undocumented property, a test to be run on a system,
+  with its expected result; the rule ships only when the results are
+  recorded below and agree.
+
+The rule and its check are still written from this document alone, and the
+three proofs of ADR 0001 still apply: the check proves the rewrite against
+this specification, abaplint that the output parses, the comparison with
+ABAP Cleaner that both tools agree. None of them proves the properties of
+the class; the tests do, for the release they ran on.
+
+Such a rule says so in its first line ("**Proof basis: released SAP
+class**"), and every list of rules marks it the same way (the comparison
+page, the configuration reference). It is never switched on by a preset.
+
+ABAP-FIX-018 and ABAP-FIX-019 rest on `CL_ABAP_UNIT_ASSERT`.
+
+#### `CL_ABAP_UNIT_ASSERT`
+
+The class belongs to `SAP_BASIS` (application component `BC-DWB-TOO-UT`);
+its API state is "released", Clean Core level A (SAP's API release state
+repository, `SAP/abap-atc-cr-cv-s4hc`, as served by the documentation
+server of `.mcp.json`). Where its behaviour is documented:
+
+* the ABAP keyword documentation, topic `ABAPMETHODS_TESTING`, names the
+  class and the methods `ASSERT_EQUALS`, `ASSERT_BOUND`, `ASSERT_NOT_BOUND`,
+  `ASSERT_INITIAL`, `ASSERT_NOT_INITIAL`, `ASSERT_SUBRC` and `FAIL`, but no
+  parameter;
+* SAP Help, ABAP platform, "Methods of Class CL_ABAP_UNIT_ASSERT" (2025 FPS02,
+  `help.sap.com/docs/ABAP_PLATFORM_NEW/ba879a6e2ea04d9bb94c7ccd7cdac446/49268dc67b6716b4e10000000a42189d.html`),
+  describes the methods in a sentence each and the parameters `MSG`,
+  `LEVEL`, `QUIT`, `ACT` and `EXP`; it does not list `ASSERT_TRUE` and
+  `ASSERT_FALSE`;
+* SAP's ABAP cheat sheets (SAP-samples, "ABAP Unit Tests") list
+  `ASSERT_TRUE` ("Checks whether boolean is true") and `ASSERT_FALSE`, and
+  refer to the F2 help in ADT for the parameters. They are samples, not
+  documentation.
+
+Neither the signature nor the source of the class was at hand for this
+specification. What is said below about them comes from open-abap's
+reimplementation of the class (`corpus/repos/open-abap/src/unit/
+cl_abap_unit_assert.clas.abap`, which follows SAP's names and parameters)
+and from ABAP Cleaner's comments, and R1 and the tests are to confirm it.
+
+| # | Property | Status and source |
+|---|---|---|
+| U1 | The name `cl_abap_unit_assert` in the file names this global class. | Language: a local class of the same name would hide it. The rules exclude a file that defines one; another include of the same program is not seen. |
+| U2 | Every method has the optional input parameters `MSG`, `LEVEL` and `QUIT` "with the same meaning"; `LEVEL` defaults to "CRITICAL", `QUIT` to "METHOD" ("the test method currently being processed is terminated"). | Documented: SAP Help, "Methods of Class CL_ABAP_UNIT_ASSERT", "Method Parameters". |
+| U3 | `ASSERT_EQUALS` "Checks … if two objects are the same", with `EXP` and `ACT` of type "Any"; it reports a failure exactly when they differ. | Documented in substance, same page; what "the same" means for two values of one elementary type is taken to be equality. `TOL` and `IGNORE_HASH_SEQUENCE` are undocumented (the page names only `RTOL` of `ASSERT_EQUALS_FLOAT`). |
+| U4 | `ASSERT_SUBRC` checks the value `sy-subrc` had in front of the call against `EXP` and reports a failure exactly when they differ; `ACT` may be left out. `EXP` is typed `SYSUBRC` and defaults to 0, `ACT` defaults to `sy-subrc` and is the preferred parameter. | Documented: "Requires a specific value of the return value sy-subrc" (same page), "only used for checking the return value" (`ABAPMETHODS_TESTING`), and SAP's own RAP examples call `assert_subrc( exp = 4 )` and `assert_subrc( exp = 0 )` directly after `COMMIT ENTITIES` (SAP Help, ABAP platform, "Test Scenario Create + Validation"). Undocumented: the defaults, the typing, the preferred parameter (R1, T3 to T5). The same page says that "All assert methods have the non-optional import parameter ACT", which these examples contradict. |
+| U5 | `ASSERT_TRUE` and `ASSERT_FALSE` have `ACT`, non-optional, typed completely as `ABAP_BOOL`, the optional `MSG`, `LEVEL` and `QUIT`, and no other non-optional input parameter. They report a failure exactly when `ACT` is not `abap_true`, respectively not `abap_false`. | Undocumented (R1, T6 to T11). |
+| U6 | `ASSERT_EQUALS` called with `act = sy-subrc` sees the value `sy-subrc` had in front of the call. | Undocumented, and the documentation points the other way: "Each method call sets the system field `sy-subrc` to 0 in the moment the method is called" (`ABAPCALL_METHOD_STATIC_SHORT`), and the passing of system fields is warned against "especially for the `ASSERT` methods of the class `CL_ABAP_UNIT_ASSERT`" (`ABAPMETHODS_TESTING`). T1 and T2. |
+
+**R1: read the signatures.** In ADT on the target system, open
+`CL_ABAP_UNIT_ASSERT` and record, for `ASSERT_EQUALS`, `ASSERT_TRUE`,
+`ASSERT_FALSE` and `ASSERT_SUBRC`, each parameter with `VALUE` or
+reference, its typing, `OPTIONAL` or `DEFAULT`, the `PREFERRED PARAMETER`
+and the `RETURNING` parameter; and the condition with which `ASSERT_TRUE`
+and `ASSERT_FALSE` decide that an assertion fails. Expected, as open-abap
+declares it: `ASSERT_EQUALS` with `ACT` and `EXP` `TYPE any`; `ASSERT_TRUE`
+and `ASSERT_FALSE` with `ACT TYPE abap_bool`; `ASSERT_SUBRC` with `EXP TYPE
+sysubrc DEFAULT 0` (open-abap: `TYPE i`), `ACT … DEFAULT sy-subrc`,
+`PREFERRED PARAMETER act`; each with `MSG`, `LEVEL` and `QUIT` and
+`RETURNING VALUE(assertion_failed) TYPE abap_bool`; the conditions `act <>
+abap_true` and `act <> abap_false`.
+
+**T1 to T11: run on a system.** One local test class, in any program or
+in the test include of a class. Each test method makes one assertion; run
+the class with ABAP Unit and record which methods fail. The expected
+result is the one under which the rules are correct.
+
+```abap
+CLASS ltc_origami_fix_018_019 DEFINITION FINAL FOR TESTING
+  DURATION SHORT RISK LEVEL HARMLESS.
+  PRIVATE SECTION.
+    TYPES ty_ints TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    DATA mt_empty TYPE ty_ints.
+    METHODS t01_equals_sees_4       FOR TESTING. " expected: passes
+    METHODS t02_equals_exp_0        FOR TESTING. " expected: fails
+    METHODS t03_subrc_exp_4         FOR TESTING. " expected: passes
+    METHODS t04_subrc_default_on_4  FOR TESTING. " expected: fails
+    METHODS t05_subrc_default_on_0  FOR TESTING. " expected: passes
+    METHODS t06_true_undefined      FOR TESTING. " expected: fails
+    METHODS t07_false_undefined     FOR TESTING. " expected: fails
+    METHODS t08_true_lower_x        FOR TESTING. " expected: fails
+    METHODS t09_true_x              FOR TESTING. " expected: passes
+    METHODS t10_false_space         FOR TESTING. " expected: passes
+ENDCLASS.
+
+CLASS ltc_origami_fix_018_019 IMPLEMENTATION.
+  METHOD t01_equals_sees_4.
+    READ TABLE mt_empty INDEX 1 TRANSPORTING NO FIELDS. " sy-subrc = 4
+    cl_abap_unit_assert=>assert_equals( exp = 4 act = sy-subrc ).
+  ENDMETHOD.
+
+  METHOD t02_equals_exp_0.
+    READ TABLE mt_empty INDEX 1 TRANSPORTING NO FIELDS. " sy-subrc = 4
+    cl_abap_unit_assert=>assert_equals( exp = 0 act = sy-subrc ).
+  ENDMETHOD.
+
+  METHOD t03_subrc_exp_4.
+    READ TABLE mt_empty INDEX 1 TRANSPORTING NO FIELDS. " sy-subrc = 4
+    cl_abap_unit_assert=>assert_subrc( exp = 4 ).
+  ENDMETHOD.
+
+  METHOD t04_subrc_default_on_4.
+    READ TABLE mt_empty INDEX 1 TRANSPORTING NO FIELDS. " sy-subrc = 4
+    cl_abap_unit_assert=>assert_subrc( ).
+  ENDMETHOD.
+
+  METHOD t05_subrc_default_on_0.
+    DATA(lt_one) = VALUE ty_ints( ( 1 ) ).
+    READ TABLE lt_one INDEX 1 TRANSPORTING NO FIELDS.  " sy-subrc = 0
+    cl_abap_unit_assert=>assert_subrc( ).
+  ENDMETHOD.
+
+  METHOD t06_true_undefined.
+    DATA lv_flag TYPE abap_bool VALUE '-'.             " abap_undefined
+    cl_abap_unit_assert=>assert_true( lv_flag ).
+  ENDMETHOD.
+
+  METHOD t07_false_undefined.
+    DATA lv_flag TYPE abap_bool VALUE '-'.
+    cl_abap_unit_assert=>assert_false( lv_flag ).
+  ENDMETHOD.
+
+  METHOD t08_true_lower_x.
+    DATA lv_flag TYPE abap_bool VALUE 'x'.
+    cl_abap_unit_assert=>assert_true( lv_flag ).
+  ENDMETHOD.
+
+  METHOD t09_true_x.
+    DATA lv_flag TYPE abap_bool VALUE 'X'.
+    cl_abap_unit_assert=>assert_true( lv_flag ).
+  ENDMETHOD.
+
+  METHOD t10_false_space.
+    DATA lv_flag TYPE abap_bool VALUE ' '.
+    cl_abap_unit_assert=>assert_false( lv_flag ).
+  ENDMETHOD.
+ENDCLASS.
+```
+
+T1 and T2 decide U6: if T1 fails and T2 passes, `assert_equals` saw 0, and
+ABAP-FIX-019 is not safe. T3 to T5 decide U4, T6 to T10 U5. T6 to T8 are
+the cases where `assert_equals( exp = abap_true … )` and `assert_true( … )`
+would differ if `ASSERT_TRUE` tested anything else than `act = abap_true`
+(`IS NOT INITIAL`, for example, would pass T6 and T8).
+
+**T11: activation.** Add this method to the class (with `METHODS
+t11_typing.` in the definition), activate, record the message, and remove
+it again:
+
+```abap
+  METHOD t11_typing.
+    DATA lv_text TYPE string VALUE `X`.
+    cl_abap_unit_assert=>assert_true( lv_text ).
+  ENDMETHOD.
+```
+
+Expected: a syntax error, `LV_TEXT` not type-compatible with `ACT`. It
+confirms that `ACT` is typed completely, so that a data object of another
+type than `c LENGTH 1` makes the output of ABAP-FIX-018 fail the syntax
+check instead of changing what the test checks.
+
+**Results.** Not run yet. To be recorded here with the system's
+`SAP_BASIS` release and support package, the date, R1's signatures and the
+methods that failed.
 
 ## ABAP
 
@@ -4026,8 +4212,8 @@ cl_abap_unit_assert=>assert_equals EXPORTING act = a exp = 1.` into a call
 with brackets that this rule takes in the same pass. ABAP-FIX-020 turns a
 concatenation in an actual parameter into a template with embedded
 expressions; neither is a constant or a data object, so whether the
-parameter commutes does not change. ABAP-FIX-018 and ABAP-FIX-019 are not
-specified (their sections).
+parameter commutes does not change. ABAP-FIX-018 and ABAP-FIX-019 run after
+this rule and take `exp` and `act` in either order.
 
 **Differences from ABAP Cleaner 1.29.2:**
 
@@ -4049,104 +4235,505 @@ specified (their sections).
   parameter. Left by both: calls already in order, `CALL METHOD` without
   brackets, `assert_subrc( )` without parameters.
 
-### ABAP-FIX-018: `assert_true` and `assert_false` instead of `assert_equals` (not planned)
+### ABAP-FIX-018: `assert_true` and `assert_false` instead of `assert_equals`
+
+**Proof basis: released SAP class** (`CL_ABAP_UNIT_ASSERT`; section "Rules
+that rest on a released SAP class"). The rule ships only after R1 and
+tests T6 to T11 of that section have been run on a system with the
+results stated there.
 
 ABAP Cleaner rule: `ASSERT_EQUALS_BOOLEAN` ("Use assert_true and
-assert_false"), option `RemoveActIfOnlyParameter` (on by default,
-`AssertEqualsBooleanRule.java`, line 60). ADR 0001 lists the rule as
-planned; this section records why it does not meet the admission bar. The
-ID is reserved and has no pattern: listed in `rules`, it is a configuration
-error (E020), as every ID this document does not specify.
+assert_false"), option `RemoveActIfOnlyParameter` ("Remove 'act =' if only
+this parameter is passed", on by default, `AssertEqualsBooleanRule.java`,
+line 60). origami does what the default does, in a restricted form.
+Configuration: the ID in `rules`; the rule has no options. Minimum
+release: none, as in ABAP Cleaner (see "Not verified" in "ABAP-FIX-018 and
+ABAP-FIX-019: ABAP Cleaner side").
 
-**What ABAP Cleaner does.** In a standalone call
-`cl_abap_unit_assert=>assert_equals( … )` that passes `exp = abap_true`, it
-writes `assert_true` for `assert_equals` and removes `exp = abap_true`;
-likewise `abap_false` and `assert_false` (line 74,
-`AssertEqualsRuleBase.changeAssert`, lines 24 to 72). When `act` is the
-only parameter left, it removes `act =` too (lines 78 to 99). It keeps
-every other parameter. On the corpus it changes 324 statements in 61
-files; in 179 of them `act` is a method call.
+**Pattern.** A statement is rewritten when all of these hold:
+
+1. Its first token is the `WORD` `cl_abap_unit_assert` (any letter case),
+   followed by a glued `SELECTOR` `=>`, a glued `WORD` M `assert_equals`
+   (any letter case) and the `(` of a call bracket B (section "Terms")
+   glued to M. After the `)` of B follow only the tail and the period: the
+   statement is a standalone call.
+2. The statement contains no `COLON` and no `COMMA` token.
+3. Inside B stand, optionally, a free `WORD` `EXPORTING` as the first token,
+   then an assignment list (section "Terms") up to the `)` of B: the
+   parameters. No name occurs twice, and no other free `EXPORTING`,
+   `IMPORTING`, `CHANGING`, `RECEIVING` or `EXCEPTIONS` stands in B at
+   depth 0 (as condition 3 of ABAP-FIX-017).
+4. Every parameter name is one of `exp`, `act`, `msg`, `level` and `quit`
+   (letter case ignored, a leading `!` ignored), and the call passes `exp`
+   and `act`.
+5. The value of `exp` is one token, the free `WORD` `abap_true` or
+   `abap_false` (any letter case).
+6. The value of `act` is a data object (section "Terms") whose head is a
+   name that does not start with `<`, that contains no selector `->*`, that
+   does not end in a glued bracket, and whose variable name is neither `sy`
+   nor `syst`.
+7. No comment leads or trails a token that the edit removes (below), and
+   the token after each run of removed tokens is not glued.
+8. No statement of the file starts with the words `CLASS` and
+   `cl_abap_unit_assert` (any letter case): the file defines no class of
+   that name.
+
+**After.** One edit; its anchor is M. N is `assert_true` when the value of
+`exp` is `abap_true` and `assert_false` when it is `abap_false`, written in
+upper case when M has no lower-case letter and in lower case otherwise. The
+removed tokens are M; the name of `exp`, its `=` and its value; and, when
+after that no `EXPORTING` stands in B and `act` is the only parameter left,
+the name of `act` and its `=` (the default of `RemoveActIfOnlyParameter`).
+The range runs from M to the last removed token. Its sequence is N, a new
+`WORD`, glued, followed by the tokens of the range that are not removed,
+kept, in their input order and with their own `glued` flags.
 
 ```abap
 cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv_is_json ).
 cl_abap_unit_assert=>assert_true( lv_is_json ).
 ```
 
-**Why it is not planned.** The rewrite replaces the call of one method by
-the call of another method of the class `CL_ABAP_UNIT_ASSERT`. Whether the
-two calls test the same thing is a property of that class, its parameters
-and their typing, and its implementation: knowledge about another object,
-which ADR 0001 excludes ("without knowing types, visibility or other
-objects"). The keyword documentation names the class and some of its
-methods (`ABAPMETHODS_TESTING`: `ASSERT_EQUALS`, `ASSERT_BOUND`,
-`ASSERT_NOT_BOUND`, `ASSERT_INITIAL`, `ASSERT_NOT_INITIAL`, `ASSERT_SUBRC`,
-`FAIL`), but documents neither their parameters nor what they compare;
-`ASSERT_TRUE` is not among them. Two consequences the tokens cannot rule
-out:
+M carries no comment: the tokens around it are glued. The comments of the
+other removed tokens are excluded by condition 7, so every comment of the
+statement stays on its token.
 
-* A conversion. `assert_equals` compares `act` with `exp`. When `act` is a
-  method call or another expression, its result is "converted, if
-  necessary, to the type of the input parameter" (`ABENTYPING_ARITH_EXPR`)
-  of `assert_true`, whose type the file does not show. A method that
-  returns `'Y'`, a string or a number fails `assert_equals( exp = abap_true
-  … )`; whether it fails `assert_true( … )` depends on that type and on how
-  `assert_true` tests its parameter.
-* Parameters the other method may not have. ABAP Cleaner keeps them
-  unchecked: run on `cl_abap_unit_assert=>assert_equals( exp = abap_true
-  act = lv_flag tol = 1 ).` it writes `cl_abap_unit_assert=>assert_true(
-  act = lv_flag tol = 1 ).`, and likewise with `ignore_hash_sequence`.
-  Whether this compiles depends on the signature of `assert_true`.
+**Check (F.3).** The check does not use the edit's range. From the input
+statement it reads the call of condition 1, whether `EXPORTING` stands in
+B, and the parameters as pairs of a name and the tokens of its value, and
+it tests conditions 2 to 8 on them. From the output statement it reads the
+same: the tokens up to the method name, the method name, whether
+`EXPORTING` stands in the bracket, and either the parameters or, when the
+bracket holds no assignment list, its tokens as one positional value. It
+accepts the edit when all of these hold:
 
-A restricted form (only data objects as `act`, only `msg`, `level` and
-`quit` besides) would still rest on the class doing what its method names
-suggest. ABAP Cleaner stays the tool for this rule.
+* the tokens in front of the method name, and the tokens from the closing
+  bracket to the period, are those of the input;
+* the method name is `assert_true` if the input's `exp` is `abap_true`, and
+  `assert_false` if it is `abap_false`, compared without letter case, and
+  it has no lower-case letter exactly when the input's method name has
+  none;
+* `EXPORTING` stands in the output exactly when it stands in the input;
+* either the output's parameters are the input's without `exp`, in the
+  input's order, each with the same value tokens (kind and text); or the
+  input passes exactly `exp` and `act` and no `EXPORTING`, and the output's
+  positional value is the input's value of `act`, token for token.
 
-### ABAP-FIX-019: `assert_subrc` instead of `assert_equals` (not planned)
+**What the rewrite assumes.** The old call is
+`assert_equals( exp = k act = v [msg = m] [level = l] [quit = q] )`, with k
+the constant `abap_true` or `abap_false` and v a named data object; the new
+call is `assert_true( v … )` or `assert_false( v … )` with the same `msg`,
+`level` and `quit`. The two give the same test result, and both log a
+failure with the same severity and the same flow control, when these
+properties of `CL_ABAP_UNIT_ASSERT` hold (section "Rules that rest on a
+released SAP class", where each is marked as documented or undocumented):
+
+* U1: `cl_abap_unit_assert` names SAP's global class. Condition 8 excludes
+  a local class of that name in the file.
+* U2: `MSG`, `LEVEL` and `QUIT` mean the same in both methods and have the
+  same defaults (documented).
+* U3: `ASSERT_EQUALS` reports a failure exactly when `act` and `exp` differ
+  (documented in substance: "Checks … if two objects are the same").
+* U5: `ASSERT_TRUE` and `ASSERT_FALSE` have the input parameter `ACT`,
+  non-optional, typed completely as `ABAP_BOOL`, and the optional `MSG`,
+  `LEVEL` and `QUIT`, and no other non-optional input parameter; they
+  report a failure exactly when `ACT` is not `abap_true`, or not
+  `abap_false` (undocumented; R1, tests T6 to T11).
+
+**Why the conditions.** The argument, with the topics it rests on:
+
+* The type of `act`. The tokens do not show it. Topic
+  `ABENTYPING_CHECK_GENERAL`: the typing check applies to "The binding of
+  named data objects to input … parameters"; "In assignments to completely
+  typed … formal parameters, the technical properties of the data type of
+  the assigned data object must correspond exactly to the typing"; the
+  result "is independent of the pass by type"; and "In the case of
+  completely typed field symbols and formal parameters of methods, the
+  check is performed by the syntax check". With `ACT` typed `ABAP_BOOL`
+  (U5), a `c LENGTH 1`, there are two cases. Either v has the technical
+  type `c LENGTH 1` (`abap_bool`, `boolean`, `flag`, `xfeld`, `char1`, …),
+  and the new call compiles and passes v unconverted; or it has another
+  type, and the new call does not compile: the activation fails with a
+  syntax error, a loud change, never a silent one. Condition 6 keeps the
+  first case for every data object whose type is known statically: a field
+  symbol (`<…>`) or a dereference (`->*`) can be typed generically, and
+  "In the case of generically typed field symbols … the typing is only
+  checked at the time of the assignment, that is, at runtime", which would
+  turn a failing comparison into a runtime error. A literal is excluded too
+  (it follows the rules for literals as actual parameters,
+  `ABENTYPING_LITERALS`, not those for named data objects); so is a call or
+  an expression, whose result "is converted, if necessary, to the type of
+  the input parameter" (`ABENTYPING_ARITH_EXPR`): a method that returns
+  `'XY'` as a `string` fails `assert_equals( exp = abap_true … )`, and,
+  converted to `'X'`, passes `assert_true( … )`. The type of the result is
+  not in the file.
+* The value. For v of type `c LENGTH 1` the old call fails exactly when v
+  is not the value of k (U3), the new one exactly when v is not
+  `abap_true`, or not `abap_false` (U5). These agree for every value of v,
+  `abap_undefined` (`'-'`) and any other character included, if and only if
+  U5 holds as stated: an `ASSERT_TRUE` that tested `IS NOT INITIAL` would
+  pass `'-'`, which `assert_equals( exp = abap_true … )` fails. Tests T6 to
+  T8 settle this; it is the property the rule most depends on.
+* The constants. `abap_true` and `abap_false` are taken to be the constants
+  of the type group `ABAP` (`'X'` and `' '`) that the class compares with.
+  A data object of the same name declared in the program would hide them;
+  the corpus declares none, and the tokens of other includes are not seen.
+  `space`, `' '`, `'X'` and `abap_undefined` are not taken (condition 5),
+  as ABAP Cleaner does not take them: only the two words name the values
+  the two methods test.
+* System fields (condition 6). Topic `ABENUSE_ACTUAL_PARAMETERS_GUIDL`: "If
+  the value of a system field changes implicitly within a procedure, the
+  value of the parameter passed by reference, which refers to this system
+  field, also changes." Whether the two methods take `ACT` by value or by
+  reference is not documented, so a system field may be seen differently by
+  the two calls.
+* The other parameters. SAP Help, "Methods of Class CL_ABAP_UNIT_ASSERT":
+  "All methods have the optional import
+  parameters MSG, LEVEL, and QUIT with the same meaning", with the same
+  defaults (`LEVEL` "CRITICAL", `QUIT` "METHOD"), so a failure is logged
+  with the same severity and ends the same unit (U2). `TOL` and
+  `IGNORE_HASH_SEQUENCE` are parameters of `ASSERT_EQUALS` that SAP Help
+  does not list and that `ASSERT_TRUE` lacks in open-abap's
+  reimplementation (R1 is to confirm it for SAP's class); ABAP Cleaner
+  keeps them and writes a call that does not compile (`assert_true( act =
+  lv_flag tol = 1 )`). Condition 4 admits only the five names.
+* The order of evaluation. The rewrite removes `exp = abap_true`, whose
+  evaluation does nothing (a constant), and keeps every other actual
+  parameter in its place, so the parameters are evaluated in the same order
+  as before (`ABENTYPING_ARITH_EXPR`: "The parameters are evaluated from
+  left to right").
+* `act` without its name. Topic `ABAPCALL_METHOD_STATIC_SHORT`: in `meth(
+  a )`, "The value of `a` is passed to the non-optional input parameter or
+  to the preferred parameter", for a method with "exactly one non-optional
+  input parameter `p` and any number of optional input parameters". By U5
+  that parameter of `ASSERT_TRUE` and `ASSERT_FALSE` is `ACT`. With
+  `EXPORTING` the short form does not exist (`meth( EXPORTING p = a )` is
+  the long form), so `act =` stays.
+* Standalone calls only (condition 1). The methods return a value
+  (`assertion_failed` in the signature, R1); whether `ASSERT_TRUE` returns
+  the same is not documented, and a call with `RECEIVING` or in an operand
+  position is not rewritten. `CALL METHOD … EXPORTING` without brackets
+  gets them from ABAP-FIX-012 first.
+* Condition 7 keeps every comment on its token and every glued token
+  glued to what it was glued to. Condition 8: a local class named
+  `cl_abap_unit_assert` would hide the global one (U1); a local class in
+  another include of the same program (a class pool's local types) is not
+  seen.
+
+What changes, by design: the text that ABAP Unit logs for a failure without
+`msg`. `ASSERT_EQUALS` reports the two values, `ASSERT_TRUE` and
+`ASSERT_FALSE` a text of their own (undocumented). This is the purpose of
+the rule (Clean ABAP, "Use the right assert type").
+
+**Excluded, and why:**
+
+* `act` a method call, a functional expression, a table expression or a
+  constructor expression: the conversion of its result, condition 6.
+* `act` a field symbol, a dereference or an offset and length: a typing
+  check at run time, condition 6. A literal: condition 6.
+* `act` a system field: condition 6.
+* `exp` any other value (`space`, `' '`, `'X'`, `abap_undefined`, a
+  variable): condition 5.
+* Parameters other than `exp`, `act`, `msg`, `level`, `quit`: condition 4.
+* A comment or comment line on a removed token: condition 7.
+* Chains, calls in expressions, `RECEIVING`: conditions 1 and 2.
+* A file that defines a class `cl_abap_unit_assert`: condition 8.
+* Calls of a project's own assert class or of a wrapper: condition 1.
+* Macro bodies: verbatim (F.5).
+
+What the rule cannot see: `act` named after a formal parameter of the
+enclosing method that is typed generically (`TYPE any`, `TYPE simple`, …)
+is checked at run time like a field symbol; a test method has no
+parameters, a helper method may. On a value of another type than `c LENGTH
+1`, such a call ends with a runtime error instead of a failed assertion.
+
+**Examples.**
+
+```abap
+before: cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv_is_json ).
+after:  cl_abap_unit_assert=>assert_true( lv_is_json ).
+
+before: cl_abap_unit_assert=>assert_equals( act = ls_result-valid exp = abap_false msg = 'must be invalid' ).
+after:  cl_abap_unit_assert=>assert_false( act = ls_result-valid msg = 'must be invalid' ).
+
+before: cl_abap_unit_assert=>assert_equals( EXPORTING exp = abap_true act = lv_flag ).
+after:  cl_abap_unit_assert=>assert_true( EXPORTING act = lv_flag ).
+
+before: CL_ABAP_UNIT_ASSERT=>ASSERT_EQUALS( EXP = ABAP_FALSE ACT = LV_FLAG QUIT = IF_ABAP_UNIT_CONSTANT=>QUIT-NO ).
+after:  CL_ABAP_UNIT_ASSERT=>ASSERT_FALSE( ACT = LV_FLAG QUIT = IF_ABAP_UNIT_CONSTANT=>QUIT-NO ).
+
+before: cl_abap_unit_assert=>assert_equals( act = lo_cut->mv_done " after run
+                                            exp = abap_true ).
+after:  cl_abap_unit_assert=>assert_true( lo_cut->mv_done " after run
+                                            ).
+```
+
+The comment of the last pair trails `lo_cut->mv_done`, which stays; the
+line breaks are for `format` to settle.
+
+Not rewritten:
+
+```abap
+cl_abap_unit_assert=>assert_equals( exp = abap_true act = lo_cut->is_valid( ) ).
+                                                    " a call: condition 6
+cl_abap_unit_assert=>assert_equals( exp = abap_true act = <lv_flag> ).
+                                                    " a field symbol: condition 6
+cl_abap_unit_assert=>assert_equals( exp = abap_true act = sy-batch ).
+                                                    " a system field: condition 6
+cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv_flag tol = 1 ).
+                                                    " tol: condition 4
+cl_abap_unit_assert=>assert_equals( exp = abap_undefined act = lv_flag ).
+                                                    " condition 5
+lv_failed = cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv_flag ).
+                                                    " not standalone: condition 1
+cl_abap_unit_assert=>assert_equals(
+*   act = lv_old
+    exp = abap_true act = lv_flag ).                " a comment line on exp: condition 7
+```
+
+**Interaction.** ABAP-FIX-008 runs first and may remove `EXPORTING`, so
+that `act =` can go as well. ABAP-FIX-012 turns `CALL METHOD
+cl_abap_unit_assert=>assert_equals EXPORTING …` into a call with brackets
+that this rule takes in the same pass. ABAP-FIX-017 runs first and may put
+`exp` in front of `act`; the rule takes either order and keeps the order it
+finds. ABAP-FIX-019 never takes a statement this rule takes (its `exp` is a
+number) and the other way round (`act = sy-subrc` is a system field). After
+the rewrite no rule of this document matches the statement again: the
+method is no longer `assert_equals`.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `act-expression`: ABAP Cleaner rewrites calls whose `act` is not a data
+  object (condition 6). On the corpus 172 statements: 171 with a method
+  call as `act` (`lo_cut->is_valid( )`, mostly predicate methods), 1 with a
+  table expression.
+* `act-generic`: `act` is a field symbol, a dereference or an offset and
+  length. 3 statements, field symbols.
+* `act-literal`, `act-system-field`: a literal or a system field as `act`.
+  Expected: 0.
+* `parameter`: ABAP Cleaner keeps any other parameter (`tol`,
+  `ignore_hash_sequence`) and writes a call that does not compile.
+  Expected: 0.
+* `comment`: ABAP Cleaner also rewrites when a comment is attached to the
+  removed tokens; it moves an end-of-line comment behind the previous token
+  and keeps comment lines (`AssertEqualsRuleBase.changeAssert`, lines 42 to
+  59). Expected: 0.
+* `local-class`: the file defines a class `cl_abap_unit_assert`. Expected: 0.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5). Expected: 0.
+* Letter case: ABAP Cleaner writes `cl_abap_unit_assert=>assert_true(` in
+  lower case, the class name included; origami changes only the method name,
+  in the case of M. The comparison does not see letter case.
+* Same in both: 149 statements in 35 files, all with a named data object
+  as `act`; 127 pass only `exp` and `act` (then `act =` goes as well), 22
+  also `msg`, `level` or `quit`; none uses `EXPORTING`.
+
+### ABAP-FIX-019: `assert_subrc` instead of `assert_equals`
+
+**Proof basis: released SAP class** (`CL_ABAP_UNIT_ASSERT`; section "Rules
+that rest on a released SAP class"). The rule ships only after R1 and
+tests T1 to T5 of that section have been run on a system. If T1 or T2
+shows that `assert_equals( … act = sy-subrc )` sees the 0 that the call
+itself sets, the rewrite changes test results and the rule goes back to
+"not planned" (ADR 0001).
 
 ABAP Cleaner rule: `ASSERT_EQUALS_SUBRC` ("Use assert_subrc instead of
-assert_equals"), option `RemoveExpEqualsZero` (on by default,
-`AssertEqualsSubrcRule.java`, line 58). Planned in ADR 0001, not specified
-here, for the reasons below; the ID is reserved and listing it is E020.
+assert_equals"), option `RemoveExpEqualsZero` ("Remove 'exp = 0'", on by
+default, `AssertEqualsSubrcRule.java`, line 58). origami does what the
+default does, in a restricted form. Configuration: the ID in `rules`; the
+rule has no options. Minimum release: none, as in ABAP Cleaner.
 
-**What ABAP Cleaner does.** In a standalone call
-`cl_abap_unit_assert=>assert_equals( … )` that passes `act = sy-subrc`, it
-writes `assert_subrc` and removes `act = sy-subrc` (line 72), and it
-removes `exp = 0`, "because 0 is the default value for exp" (lines 76 to
-109, the quote from line 80). It keeps every other parameter (`tol = 1`
-included). On the corpus it changes 55 statements in 8 files, all with
-`act = sy-subrc`, most with `exp = 0`.
+**Pattern.** A statement is rewritten when all of these hold:
+
+1. to 3. Conditions 1 to 3 of ABAP-FIX-018.
+4. Every parameter name is one of `exp`, `act`, `msg`, `level` and `quit`
+   (letter case ignored, a leading `!` ignored), and the call passes `exp`
+   and `act`.
+5. The value of `act` is one token, the `WORD` `sy-subrc` (any letter
+   case).
+6. The value of `exp` is one token, a `WORD` of digits only (`0`, `4`,
+   `16`).
+7. The value of `msg`, `level` and `quit`, where passed, is a constant or a
+   data object (section "Terms").
+8. No comment leads or trails a token that the edit removes, and the token
+   after each run of removed tokens is not glued.
+9. No statement of the file starts with the words `CLASS` and
+   `cl_abap_unit_assert` (any letter case).
+
+**After.** One edit; its anchor is M. N is `assert_subrc`, written in upper
+case when M has no lower-case letter and in lower case otherwise. The
+removed tokens are M; the name of `act`, its `=` and its value; when the
+value of `exp` is the `WORD` `0`, the name of `exp`, its `=` and its value
+(the default of `RemoveExpEqualsZero`); and, when then no parameter is
+left, the `EXPORTING` of condition 3, if it stands. The range runs from M to
+the last removed token, the sequence is N, a new `WORD`, glued, followed by
+the tokens of the range that are not removed, kept, in their input order
+and with their own `glued` flags.
 
 ```abap
 cl_abap_unit_assert=>assert_equals( exp = 0 act = sy-subrc ).
 cl_abap_unit_assert=>assert_subrc( ).
+
+cl_abap_unit_assert=>assert_equals( act = sy-subrc exp = 4 ).
+cl_abap_unit_assert=>assert_subrc( exp = 4 ).
 ```
 
-**Why it is not planned.** The same as for ABAP-FIX-018: the rewrite rests
-on `assert_subrc` reading `sy-subrc` itself and on the default values of its
-parameters, properties of another object. And the documentation shows that
-the two calls can test different things:
+The rule never writes the short form `assert_subrc( 4 )`: in the class's
+signature (R1) `ACT` is the preferred parameter of `ASSERT_SUBRC`, so the
+short form would pass 4 as `act` (ABAP Cleaner says the same,
+`AssertEqualsSubrcRule.java`, lines 80 to 82).
 
-* Topic `ABAPCALL_METHOD_STATIC_SHORT`: "Each method call sets the system
-  field `sy-subrc` to 0 in the moment the method is called."
-* Topic `ABENUSE_ACTUAL_PARAMETERS_GUIDL`: "Never use system fields as
-  actual parameters - especially not for passing by reference." "If the
-  value of a system field changes implicitly within a procedure, the value
-  of the parameter passed by reference, which refers to this system field,
-  also changes."
-* Topic `ABAPMETHODS_TESTING`: "To prevent inaccurate test results, the rule
-  that no system fields are passed as actual parameters must be observed,
-  especially for the `ASSERT` methods of the class `CL_ABAP_UNIT_ASSERT`.
-  The special method `ASSERT_SUBRC` is only used for checking the return
-  value."
+**Check (F.3).** As for ABAP-FIX-018, without the edit's range: from the
+input statement the check reads the call, `EXPORTING` and the parameters,
+and tests conditions 2 to 9; from the output statement the tokens up to the
+method name, the method name, `EXPORTING` and the parameters. It accepts
+the edit when the tokens in front of the method name and from the closing
+bracket to the period are those of the input; the method name is
+`assert_subrc`, compared without letter case, with no lower-case letter
+exactly when the input's method name has none; the output's parameters are
+the input's without `act`, and without `exp` exactly when its value is `0`,
+in the input's order, each with the same value tokens; and `EXPORTING`
+stands in the output exactly when it stands in the input and the output
+passes a parameter. The output bracket never holds a positional value.
 
-If `assert_equals` takes `act` by reference, `assert_equals( exp = 0 act =
-sy-subrc )` can see the 0 its own call set and pass whatever `sy-subrc` was
-before; `assert_subrc` may then fail where the old call passed. Whether
-`act` is passed by reference is again a property of the class. The rewrite
-may change the outcome of a test (by correcting a test the documentation
-calls inaccurate), so it is no rewrite that keeps behaviour, and no form of
-it can be checked from the tokens. ABAP Cleaner stays the tool for this
-rule.
+**What the rewrite assumes.** The old call is
+`assert_equals( exp = n act = sy-subrc [msg = m] [level = l] [quit = q] )`
+with n a number; the new one is `assert_subrc( [exp = n] [msg = m] [level
+= l] [quit = q] )`. They give the same test result, and log a failure with
+the same severity and flow control, when these hold (section "Rules that
+rest on a released SAP class"):
+
+* U1, U2 and U3 as for ABAP-FIX-018.
+* U4: `ASSERT_SUBRC` checks the value that `sy-subrc` had in front of the
+  call, against `EXP`, and reports a failure exactly when they differ;
+  `ACT` is optional and defaults to that `sy-subrc`; `EXP` defaults to 0
+  and is typed `SYSUBRC`. Documented: that the method checks `sy-subrc` and
+  that `act` may be left out (SAP's own examples); undocumented: the
+  defaults and the typing (R1, tests T3 to T5).
+* U6: `ASSERT_EQUALS` called with `act = sy-subrc` sees the value that
+  `sy-subrc` had in front of the call, not the 0 the call sets. Not
+  documented, and doubtful (below); tests T1 and T2.
+
+**Why the conditions.**
+
+* What the old call compares (U6). Topic `ABAPCALL_METHOD_STATIC_SHORT`:
+  "Each method call sets the system field `sy-subrc` to 0 in the moment the
+  method is called." Topic `ABENUSE_ACTUAL_PARAMETERS_GUIDL`: "Never use
+  system fields as actual parameters - especially not for passing by
+  reference", and topic `ABAPMETHODS_TESTING`: "To prevent inaccurate test
+  results, the rule that no system fields are passed as actual parameters
+  must be observed, especially for the `ASSERT` methods of the class
+  `CL_ABAP_UNIT_ASSERT`. The special method `ASSERT_SUBRC` is only used for
+  checking the return value." Whether `ASSERT_EQUALS` takes `ACT` by
+  reference, and whether a value is copied before `sy-subrc` is set to 0,
+  is not documented. If the old call sees 0, `assert_equals( exp = 0 act =
+  sy-subrc )` passes whatever `sy-subrc` was and `assert_equals( exp = 4
+  act = sy-subrc )` always fails; `assert_subrc` tests the real value, and
+  the rewrite changes the result of the test. This is why T1 and T2 decide
+  whether the rule exists. The corpus hints that U6 holds: 15 of the 55
+  statements expect 1, 4 or 16 (13 in open-abap, 2 in abapGit), and a test
+  written so would always fail if `assert_equals` saw 0. That is a hint,
+  not a proof.
+* What the new call compares (U4). SAP Help, "Methods of Class
+  CL_ABAP_UNIT_ASSERT": `ASSERT_SUBRC` "Requires a specific value of the
+  return value sy-subrc". SAP Help, ABAP RAP, "Test Scenario Create +
+  Validation": `COMMIT ENTITIES …` followed by
+  `cl_abap_unit_assert=>assert_subrc( exp = 4 )`, "the method asserts that
+  the system field sy-subrc contains the return value 4". So `ACT` can be
+  left out and the method then tests `sy-subrc` as the statement before the
+  call left it. That `EXP` defaults to 0, which lets `exp = 0` go, is seen
+  only in the signature (R1, T4 and T5); the same page says that "All
+  assert methods have the non-optional import parameter ACT (type: Any)",
+  which SAP's own examples contradict for `ASSERT_SUBRC`, so the page is
+  not exact about parameters.
+* The other actual parameters (condition 7). Evaluating a constant or
+  reading a data object does not set `sy-subrc`; a call or an expression in
+  `msg` could (`msg = get_text( )` after a `READ TABLE` in `get_text`). In
+  the old call `act = sy-subrc` has its place among the parameters; in the
+  new one the default of `ACT` is taken at a moment the documentation does
+  not state. With constants and data objects only, the moment does not
+  matter. A fallible data object (a field symbol, a reference) fails while
+  the parameters are passed in both calls, before either method runs.
+* The expected value (condition 6). A number is a literal of type `i`. In
+  its signature (R1) `EXP` of `ASSERT_SUBRC` is typed `SYSUBRC` (an `i`);
+  `EXP` of `ASSERT_EQUALS` is of type "Any" (SAP Help, documented), so a
+  number keeps its type `i` (`ABENTYPING_LITERALS`); `sy-subrc` is an `i`
+  (topic `ABENSYSTEM_FIELDS`). So both calls compare two values of type `i`, equal
+  exactly when the numbers are. A data object as `exp` (`lc_rc`) binds to
+  `SYSUBRC` only with the technical type `i` (`ABENTYPING_CHECK_GENERAL`,
+  see ABAP-FIX-018); of another type it makes the new call fail the syntax
+  check, so it is excluded, and so are `sy-subrc` itself and character
+  literals.
+* `EXPORTING`. The addition is `EXPORTING p1 = a1 p2 = a2 ...`
+  (`ABAPCALL_METHOD_PARAMETERS`), so `EXPORTING` without a parameter is no
+  valid call. ABAP Cleaner leaves it and writes `assert_subrc( EXPORTING
+  )`, which does not compile; the rule removes it with the last parameter.
+* Parameters (condition 4), comments (condition 8), standalone calls
+  (condition 1) and a local class (condition 9): as for ABAP-FIX-018.
+  Which parameters besides `EXP`, `ACT`, `MSG`, `LEVEL` and `QUIT` the two
+  methods have (`tol`, `ignore_hash_sequence`, `symsg`, which ABAP Cleaner
+  keeps) is undocumented; condition 4 admits only these five.
+
+What changes, by design: the text logged for a failure without `msg`.
+
+**Excluded, and why:**
+
+* `exp` not a number (`lc_rc`, `'4'`, `sy-subrc`): condition 6.
+* `msg`, `level` or `quit` a call or an expression: condition 7.
+* Another parameter (`tol`, `ignore_hash_sequence`, `symsg`): condition 4.
+* `act` anything but `sy-subrc`, other system fields included: condition 5.
+* A comment on a removed token: condition 8.
+* Chains, calls in expressions, `RECEIVING`: conditions 1 and 2.
+* A file that defines a class `cl_abap_unit_assert`: condition 9.
+* Macro bodies: verbatim (F.5).
+
+**Examples.**
+
+```abap
+before: cl_abap_unit_assert=>assert_equals( exp = 0 act = sy-subrc ).
+after:  cl_abap_unit_assert=>assert_subrc( ).
+
+before: cl_abap_unit_assert=>assert_equals( act = sy-subrc exp = 4 msg = 'not found' ).
+after:  cl_abap_unit_assert=>assert_subrc( exp = 4 msg = 'not found' ).
+
+before: cl_abap_unit_assert=>assert_equals( EXPORTING act = sy-subrc exp = 0 ).
+after:  cl_abap_unit_assert=>assert_subrc( ).
+
+before: cl_abap_unit_assert=>assert_equals( EXPORTING act = sy-subrc exp = 0 quit = if_abap_unit_constant=>quit-no ).
+after:  cl_abap_unit_assert=>assert_subrc( EXPORTING quit = if_abap_unit_constant=>quit-no ).
+```
+
+Not rewritten:
+
+```abap
+cl_abap_unit_assert=>assert_equals( act = sy-subrc exp = lc_not_found ).
+                                                    " a data object: condition 6
+cl_abap_unit_assert=>assert_equals( act = sy-subrc exp = 0 msg = get_text( ) ).
+                                                    " a call: condition 7
+cl_abap_unit_assert=>assert_equals( act = sy-tabix exp = 1 ).
+                                                    " not sy-subrc: condition 5
+cl_abap_unit_assert=>assert_equals( act = lv_subrc exp = 0 ).
+                                                    " a variable: condition 5
+```
+
+**Interaction.** ABAP-FIX-008, 012 and 017 as for ABAP-FIX-018; ABAP-FIX-017
+also orders `exp` and `act` of the result, which has at most `exp` of the
+two. ABAP-FIX-018 never takes the same statement.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `exp-not-number`: ABAP Cleaner also rewrites when `exp` is a data object
+  or `sy-subrc` (`assert_subrc( exp = sy-subrc )`). Expected: 0.
+* `side-effect`: ABAP Cleaner also rewrites when `msg`, `level` or `quit`
+  holds a call or an expression. Expected: 0.
+* `parameter`: ABAP Cleaner keeps `tol`, `ignore_hash_sequence` and
+  `symsg`. Expected: 0.
+* `exporting`: ABAP Cleaner leaves an `EXPORTING` without parameters
+  (`assert_subrc( EXPORTING )`), a syntax error; origami removes it.
+  Expected: 0.
+* `comment`, `local-class`, `macro-body`: as for ABAP-FIX-018. Expected: 0.
+* Letter case: as for ABAP-FIX-018.
+* Same in both: 55 statements in 8 files, all with a number as `exp` (0 in
+  40, 1 in 10, 4 in 4, 16 in 1) and no other parameter.
 
 ### ABAP-FIX-020: String template instead of a concatenation with `&&`
 
@@ -6558,6 +7145,490 @@ with `VALUE #( ##NO_TEXT` followed by a line break) and a pragma in front
 of a period glued to it. E3 specifies the moved pragma, so that a later
 rule could make such a move without a new engine stage.
 
+### ABAP-FIX-038: Known CDS names in CamelCase
+
+ABAP Cleaner rule: `CAMEL_CASE_NAME` ("Use CamelCase for known CDS names",
+class `CamelCaseNameRule`, package `rules/prettyprinter`). It "changes known
+VDM CDS view names and field names to CamelCase", from two tables it ships
+(below), and "does not distinguish between structures from ABAP or CDS View
+context" (its own hint). Options (`CamelCaseNameRule.java`, lines 142 to
+156): `ProcessViewNames` and `ProcessFieldNames` (on), `ProcessComments`
+(on: commented-out rows of `VALUE` and `NEW`), `MinLengthOfSureMatch` (11),
+`RequireApprovalForSureMatch` (off), `ContextAllKnownAction` ("change all
+known field names in the context"), `ContextWithUnknownAction` ("do not
+change any field names in the context"), `DeviationAction` (correct an
+existing mixed-case name "if it differs from an approved name"), and the
+files of custom view and field names (`CustomViewNames.txt`,
+`CustomFieldNames.txt` in the profile folder; none by default). ABAP Cleaner
+decides per name from its parser's structure information (`StrucElement`:
+whether a token names a structure, a component or a parameter) and groups
+the names of one `VALUE` constructor, one SQL statement, one table key and
+so on into a context, in which a known name is changed only together with
+the others (lines 368 to 441). origami has no such information. It changes
+a name only where the tokens show its role, a component behind `-` or the
+first part of a word, and only when the known spelling is a **sure match**,
+as ABAP Cleaner calls a spelling that ABAP's own style, with underscores
+between words, could not have produced. Minimum release: none; the output
+does not depend on the release.
+
+**Data.** ABAP Cleaner 1.29.2 ships the known names as two resources of its
+plug-in, `camel_case_field_names.txt` (219,442 entries, 3,713,524 bytes) and
+`camel_case_view_names.txt` (159,191 entries, 2,695,632 bytes). They hold no
+names: each line after three header lines (`24`, the technical version
+ABAP Cleaner requires; `28`, the version that wrote the file; the number of
+entries) is one 64-bit value in 16 hexadecimal digits, whose upper 32 bits
+are a hash of the name in upper case and whose lower 32 bits are its **case
+bits** (`CamelCaseNames.java`, lines 287 to 326 and 402 to 419). ABAP
+Cleaner's maintainers derive them from SAP's catalogue of VDM view and
+field names, approved and not yet approved (`preprocessFromGTNC`, lines 176
+to 273; bit 31 of the case bits marks an approved name), and publish them
+under Apache-2.0 with the rest of ABAP Cleaner. The rule and its check
+both read them as committed in
+`crates/origami_fix/data/abap_cleaner_field_names.txt` and
+`abap_cleaner_view_names.txt`: the three header lines replaced by one line
+that starts with `#` (source, tag `v1.29.2`, licence and copyright, and that
+the header was replaced), every other line as in the resource. For a word
+part P (below) of n characters, n at most 30:
+
+* U is P with the letters `a` to `z` in upper case, and **h(P)** is Java's
+  `String.hashCode` of U as an unsigned 32-bit number: h = U(1)·31^(n−1) +
+  U(2)·31^(n−2) + … + U(n), modulo 2^32, with each character's code (all
+  characters of P are ASCII, see "Pattern").
+* P is **known** in a table when an entry's upper 32 bits equal h(P) (they
+  are unique within a file) and its case bits b, with bit 31 (approval)
+  cleared, equal 2^n plus a sum of distinct powers 2^(i−1), 1 ≤ i ≤ n:
+  bit n marks the length, and an entry for a name of another length with
+  the same hash is no match (lines 757 to 760).
+* The **spelling** S(P) of a known P is P with its i-th character in upper
+  case where bit i−1 of b is set and in lower case where it is not; digits,
+  `_` and `/` stay as they are.
+* S is a **sure match** when it holds a lower-case letter directly followed
+  by an upper-case letter (`yN` in `CountryName`), or an upper-case letter
+  or digit followed by an upper-case letter and a lower-case letter (`IDs`,
+  `1Xy`), the three adjacent (lines 716 to 763, `hasUpperAfterLower`).
+
+**Pattern.** A `WORD` token W is a candidate when all of these hold:
+
+1. W is not the first token of its statement in keyword position (section
+   "Terms"), is not glued to a `SELECTOR` in front of it (no `->attr`,
+   `=>attr` or `~comp`), and lies in no verbatim region.
+2. W's text, split at each `-`, gives its **parts**; the first is W's head,
+   the others its components. A part is a **name part** when it is not
+   empty, has 1 to 30 characters, each an ASCII letter, a digit, `_` or
+   `/`, and starts with a letter, `_` or `/` (`/dmo/i_agencytp`,
+   `countryname`; not `<ls_x>`, `%element`, `1`, `2(3)`).
+3. A part is **taken** when it is a name part whose letters are all lower
+   case or all upper case (a part already in mixed case is left), and
+   either it is a component, known in the field table, with a sure-match
+   spelling of 11 or more characters; or it is the head, known in the view
+   table, with a sure-match spelling.
+4. At least one part of W is taken.
+
+**After.** The edit names W; its sequence is one new `WORD`, not glued if W
+is not, glued if W is, whose text is W's text with each taken part replaced
+by its spelling S(P), and, when W's text holds no lower-case letter, every
+other part in lower case (letters `A` to `Z`). W keeps its comments as in
+ABAP-FIX-001. The anchor is W.
+
+```abap
+before: DATA lv_name TYPE i_countrytext-countryname.
+after:  DATA lv_name TYPE I_CountryText-CountryName.
+```
+
+**Why the conditions.** Topic `ABENLOWER_UPPER_CASE_GUIDL`: "ABAP is not
+case-sensitive for ABAP words … nor for operators and names of operands",
+and "case-sensitivity in ABAP source code is not significant in the syntax
+outside of character literals (that is, text field literals in single
+quotes ('), text string literals in backquotes (\`), and string templates
+in vertical bars (|))"; topic `ABENNAMING_CONVENTIONS`: "Since ABAP is not
+case-sensitive, the names of program-internal objects are not case-sensitive
+either". The names that the tables hold are names of the repository, CDS
+entities and their elements: topic `ABENCDS_GENERAL_SYNTAX_RULES`, "Names
+are not case-sensitive" (`MYVIEW`, `myview` and `myView` "all identify the
+same operand"), and topic `ABENCDS_DEFINE_VIEW_ENTITY`, the name of a CDS
+view entity "is not case-sensitive (it is transformed internally into
+uppercase letters)"; topic `ABENBDL_GENERAL_SYNTAX_RULES` says the same of
+the names of a behaviour definition, which EML statements use. A `WORD`
+token is never a literal, a template part or a comment (they are tokens of
+other kinds or no tokens), so the edit changes letter case only where it is
+not significant, whatever W names: a CDS entity, a component of a DDIC
+structure, a local variable, a type that hides a DDIC type of the same name
+(the hiding does not depend on letter case either). The places the
+documentation names as exceptions are not tokens the rule edits:
+"dynamic programming, where the names of operands usually have to be
+specified in uppercase" concerns the content of literals and data objects;
+static names that the runtime passes on as text are converted to upper
+case (topic `ABAPCALL_TRANSFORMATION`: "If specified statically (`b1`,
+`b2`, ...), uppercase is used"); a macro call needs no exclusion, since
+its operands "replace the placeholders literally" and "In addition to the
+content of the literals, the characters are converted to uppercase
+letters" (topic `ABENMACRO_INCLUDE`), so the case of an operand is lost
+even where the macro body places it in a literal (the topic's example
+`write: / 'The result of &1 &2 &3 is', &4.`). Text symbols (`TEXT-a01`)
+and the offsets of `+2(3)` are no name parts of 11 characters with a sure
+spelling (condition 2 and 3). Inside a macro body, `EXEC SQL` and AMDP the
+names are SQL or text of other languages (case may matter in Native SQL
+with quoted names), and origami never changes a verbatim region (F.5).
+
+The conditions beyond letter case decide where the change is wanted, not
+whether it is safe. Condition 3 takes field names only behind a `-`, where
+the token says that a component of a structure is meant, and only sure
+matches of at least 11 characters, ABAP Cleaner's own threshold for a name
+it changes outside a context (`MinLengthOfSureMatch`); a short or
+one-word field name (`price`, `status`, `country`) is as likely a
+component of an ABAP structure. It takes view names wherever they are the
+first part of a word, but only sure matches, so that `i_country` (also a
+common name of an importing parameter) or `/dmo/i_carrier` stays; a view
+name with a sure spelling (`I_CountryText`, `/DMO/I_AgencyTP`) is unlikely
+to be anything else. Words behind `->`, `=>` and `~` are attributes,
+methods, interface components or SQL columns behind an alias; they are left
+(ABAP Cleaner also leaves the words behind `->` and `=>`; behind `~` it
+changes a column of ABAP SQL, `dtab~AnyComponent`, which happens nowhere
+on the corpus). A part in mixed case was spelled on purpose and stays.
+
+Condition 1 keeps the rule off keywords. A keyword in keyword position is
+never a candidate; anywhere else, a keyword would have to be a name part
+taken by condition 3: of the 12,732 words in upper case in ABAP Cleaner's
+grammar resource (`grammar.txt`, its keywords and additions among them)
+and their parts between hyphens, none is known in the view table with a sure
+spelling, and one, `ERRORMESSAGE`, is known in the field table with a
+sure spelling of 11 or more characters (`ErrorMessage`); it is no part
+behind a `-` of any keyword. Checked again when the tables are updated
+(below).
+
+**The tables are hash tables.** A name not in SAP's lists whose upper-case
+hash and length equal those of a listed name gets that name's case bits
+(the table cannot tell them apart; ABAP Cleaner has the same limit). The
+result is still a change of letter case only, so the equivalence above
+holds; the spelling may look arbitrary. The rule and its check use the
+same tables, so they agree.
+
+**Stability (F.8).** Every spelling the rule writes has a lower-case letter
+and an upper-case letter (a sure match has both), so the new token has a
+lower-case letter, and `format` keeps it (ABAP-CASE-002: only a word
+without a lower-case letter is printed in lower case). When W has no
+lower-case letter, `format` would have printed all of it in lower case;
+the rule writes the parts it does not take in lower case for that reason,
+so that `fix` gives the same token in its first run as in a run on its
+own output (`LS_X-COUNTRYNAME` becomes `ls_x-CountryName` at once, not
+`LS_X-CountryName`, nor `ls_x-countryname` and then `ls_x-CountryName`).
+A taken part is no longer in one case after the edit, so a second run
+takes nothing.
+
+**Run-time check (F.3).** For the edit with range W and the new token N,
+written from this section and the tables alone:
+
+* the range is the one token W, a `WORD` that satisfies condition 1, and
+  the sequence one new `WORD` with W's `glued` flag;
+* N and W have the same length and the same text when letters `a` to `z`
+  and `A` to `Z` are compared without regard to case (every other
+  character equal);
+* split both at `-`, at the same places; for each part P of W and the part
+  Q of N at the same place: if P is taken (conditions 2 and 3, with the
+  tables), Q is S(P); otherwise Q is P in lower case when W has no
+  lower-case letter, and Q is P when it has one;
+* at least one part of W is taken.
+
+**Excluded, and why:**
+
+* Field names that are the first part of a word (an ABAP SQL field list or
+  condition, the component names in `VALUE #( ( name = … ) )`,
+  `CORRESPONDING … MAPPING`, `SORT … BY`, a table key): the tokens do not
+  show that a CDS component is meant.
+* Field names shorter than 11 characters or without a sure spelling
+  (`Price`, `Description`, `AgencyID`), view names without a sure spelling
+  (`/DMO/I_Carrier`, `I_Country`): too likely the names of ABAP data
+  objects.
+* Parts in mixed case: written on purpose.
+* Words behind `->`, `=>`, `~`, and the first token in keyword position:
+  condition 1.
+* Literals, string templates' literal text, comments (ABAP Cleaner's
+  commented-out rows of `VALUE`), pragmas: not `WORD` tokens; comments
+  are not changed by this rule (the commented-out code of "Comment rules
+  and the admission bar").
+* Verbatim regions: F.5.
+* Custom names (ABAP Cleaner's `CustomFieldNames.txt`): the first version
+  has no per-rule options.
+
+**Examples.**
+
+```abap
+before: DATA lv_name TYPE i_countrytext-countryname.
+after:  DATA lv_name TYPE I_CountryText-CountryName.
+
+before: SELECT FROM i_countrytext FIELDS country, countryname INTO TABLE @lt_c.
+after:  SELECT FROM I_CountryText FIELDS country, countryname INTO TABLE @lt_c.
+
+before: IF booking-currencycode IS INITIAL.
+after:  IF booking-CurrencyCode IS INITIAL.
+
+before: READ ENTITIES OF /dmo/i_agencytp IN LOCAL MODE
+after:  READ ENTITIES OF /DMO/I_AgencyTP IN LOCAL MODE
+
+before: lv_x = |{ agency-emailaddress }|.
+after:  lv_x = |{ agency-EmailAddress }|.
+
+before: LV_NAME = LS_STRUC-COUNTRYNAME.
+after:  LV_NAME = ls_struc-CountryName.
+```
+
+In the second pair the field names stay: they are heads, not components.
+In the last, `format` then prints `lv_name` (ABAP-CASE-002).
+
+Not rewritten:
+
+```abap
+lv_name = ls_struc-price.              " Price: shorter than 11 characters
+lv_name = ls_struc-CountryNAME.        " a part in mixed case
+lv_name = lo_obj->countryname.         " behind ->
+lv_name = 'countryname'.               " a literal
+SELECT FROM /dmo/i_carrier FIELDS …    " /DMO/I_Carrier: no sure match
+METHODS m IMPORTING i_country TYPE i.  " I_Country: no sure match
+* lv_name = ls_struc-countryname.       " a comment
+```
+
+**Interaction.** None with the rules before it: they keep or copy the
+`WORD` tokens they move, and a copy has the text of the original, which
+this rule then changes like any other. ABAP-FIX-039 changes comments only.
+
+**Differences from ABAP Cleaner 1.29.2** (counted per name part; the
+section "ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side"):
+
+* `head-field`: ABAP Cleaner changes a field name that is the first part
+  of a word, where its parser sees a component (SQL field lists and
+  conditions, component names in `VALUE` and `CORRESPONDING`, `SORT … BY`,
+  table keys, parameter names of exception classes). On the corpus 377.
+* `short`: ABAP Cleaner changes a component whose spelling is no sure
+  match or has fewer than 11 characters, because all names of its context
+  are known and one is a sure match. On the corpus 106.
+* `view-not-sure`: ABAP Cleaner changes a view name without a sure
+  spelling (`/DMO/I_Carrier`). On the corpus 43.
+* `deviation`: ABAP Cleaner corrects a part already in mixed case to an
+  approved spelling (`agency-Phonenumber`). On the corpus 1.
+* `comment`: ABAP Cleaner changes names in commented-out rows of `VALUE`
+  and `NEW` (`ProcessComments`). Expected: 0 (the corpus gives the same
+  output with the option off).
+* `no-context`: origami changes a name that ABAP Cleaner leaves, because
+  its context holds an unknown name or its parser has no structure
+  information there (`READ ENTITIES OF /dmo/i_agencytp`, `FOR BEHAVIOR OF`,
+  `FROM i_timezone` in the cheat sheets, which ABAP Cleaner leaves). On the
+  corpus 74; the only key of names only origami changes.
+* `custom-names`: names from ABAP Cleaner's custom files. Expected: 0 (none
+  by default).
+* Same in both: 263 of the 790 name parts ABAP Cleaner changes (in 39
+  files); origami changes 337 (in 41 files).
+
+### ABAP-FIX-039: Typos in comments
+
+ABAP Cleaner rule: `TYPO` ("Correct frequent typos", class `TypoRule`,
+package `rules/syntax`). It "corrects frequent typos in textual comments,
+ABAP documentation, and literals. Only considers typos with unambiguous
+correction." Options (`TypoRule.java`, lines 146 to 152): `CorrectTypos`
+(on), `ConvertBritishToAmerican` (on: "Change from British English to
+American English"), `ProcessAbapDoc` (on), `ProcessShorttexts` (on:
+synchronized short texts in ABAP Doc), `ProcessComments` (on),
+`AddTodoBeforeMessage` (on: a comment directly in front of `MESSAGE` gets a
+`TODO` comment line instead of the correction, since it likely holds the
+message text, which the message class holds too) and `MeasureForLiterals`
+("add TODO comment": a literal with a typo gets a comment line `" TODO:
+check spelling: … (ABAP cleaner)` above its line). A comment that is no
+ABAP Doc is processed only when ABAP Cleaner's dictionary heuristic
+(`CommentIdentifier.identifyComment`) takes it as English text (lines 276
+to 293). origami corrects typos in comments of text only: no literals, no
+ABAP Doc, no British English, no `TODO` lines, and instead of the
+dictionary heuristic the test for code-like lines of ABAP-FIX-032.
+Minimum release: none. The rule needs engine stage E3 (comment changes).
+
+**Data.** ABAP Cleaner 1.29.2 ships its typos as the resource
+`frequent_typos_english.txt` of the plug-in: 723 lines, 12,946 bytes, each
+a typo, a tab and its correction; 106 typos have an empty correction ("a
+word is sure to be wrong, but possible corrections are ambiguous",
+`CommentIdentifier.java`, lines 238 and 239). origami commits the 617 lines
+with a correction, in their order, as
+`crates/origami_fix/data/abap_cleaner_typos.tsv` with one line in front
+that starts with `#` (source, tag `v1.29.2`, licence and copyright, and that
+the lines without a correction were left out), which the rule and its
+check both read. Two corrections hold a blank (`atleast` to `at least`,
+`doesnot` to `does not`); five typos hold a `'` or `-` (`doen't`,
+`does'nt`, `dont't`, `havn't`, `non-existant`); all 617 typos start with a
+lower-case letter. The **table** is these pairs and, for each pair whose
+typo and correction have two or more characters and no blank, the pair of
+both with their first letter in upper case, unless the typo so formed is
+already a key or the two are equal (`Adress` to `Address`, but not
+`French` to `French`; `CommentIdentifier.java`, lines 241 to 266): 600
+more, 1,217 keys. A word is looked up as written, in its letter case:
+`ADRESS` is not a key. 15 corrections change only the letter case
+(`french` to `French`, `monday` to `Monday`).
+`frequent_british_english.txt` (34 pairs) is not taken (see "Excluded").
+
+**Words.** As ABAP Cleaner's `TextReader` reads a comment (lines 55 to 98):
+a **word** starts at a character that is a letter (Unicode general category
+Lu, Ll, Lt, Lm or Lo), a decimal digit (Nd), `-`, `_` or `/`, and runs
+while the characters are such characters or `'`; a `'` at its end is not
+part of it. Every other character separates words. So `lv_adress`,
+`/dmo/adress` and `ls_x-adress` are one word each, and none is a key.
+
+**Pattern.** A comment C (section "Terms"; comments are not tokens) is
+taken when all of these hold:
+
+1. C lies in no verbatim region (the lexer reads none there) and holds no
+   control character other than a tab.
+2. C's text does not start with `"!` (ABAP Doc) or `"#` (pseudo comments
+   `"#EC`, `"#AU`, and any other `"#`), and C is not generated: its text
+   does not start with `*"`, `*&`, `* <SIGNATURE>`, `* | ` or `* +-` and is
+   not exactly `* |` (ABAP-FIX-032).
+3. C is not code-like. Its content K is its text after its leading run of
+   `*` (a comment line in column 1) or after its first `"`, without blanks
+   and tabs at both ends. K is code-like when one of the conditions 1 to 7
+   of ABAP-FIX-032 holds for it (a tab counts as a blank), or when
+   8. K holds one of the words `TYPE` `LIKE` `VALUE` `TO` `INTO` `FROM`
+      `WHERE` `AND` `OR` `EQ` `NE` `IS`, in upper case, with a blank or the
+      start of K in front of it and a blank or the end of K behind it.
+4. C is not a comment line that leads the first token of a statement whose
+   first token is the free word `MESSAGE` in keyword position.
+5. A word of C is a key of the table (a typo).
+
+**After.** One comment edit (a change, E3) per taken comment: its new text
+is its text with every word that is a key replaced by the key's
+correction, every other character unchanged. The first character (`*` or
+`"`) is never part of a word, so the new text starts as the old one, keeps
+its placement and is no ABAP Doc, pseudo comment or generated line.
+
+**Why the conditions.** Topic `ABENCOMMENT`: a comment "is ignored when the
+program is generated by the ABAP Compiler", so no comment change alters
+what a program does; the admission bar for comment rules (section "Comment
+rules and the admission bar") is that a rule leaves every comment a tool
+reads. Condition 2 leaves ABAP Doc. Topic `ABENDOCCOMMENT`: it is
+evaluated by ADT and the syntax check; after `@parameter` "the name … of
+an existing parameter or an exception must be specified", so a corrected
+word there (`@parameter adress |`) breaks the link and "produces a syntax
+check warning"; and "When an ABAP Doc short text is created or modified in
+the source code, the corresponding short text of the repository object is
+used when the source code is saved", so a correction of a synchronized
+short text changes a text outside the file. Condition 2 also leaves pseudo
+comments (`ABENPSEUDO_COMMENT`) and the lines the ABAP Workbench
+generates. Condition 1 leaves verbatim
+regions (F.5) and texts the engine cannot change (a changed comment holds
+no line break). Conditions 3 and 4 leave commented-out code, which a
+developer or the editor's "uncomment" turns back into code: there a word
+that looks like a typo may be a name (`" lv_x = adress.`, which ABAP
+Cleaner changes, makes `adress` a different variable after uncommenting).
+The test is that of ABAP-FIX-032, one-sided towards leaving a comment;
+condition 8 adds the upper-case words with which a statement continues
+(`*   adress TYPE string,` in a commented-out chain, which conditions 1 to 7
+take as text). Condition 4 follows ABAP Cleaner's `AddTodoBeforeMessage`
+without adding a line: a comment line in front of `MESSAGE` often quotes
+the message text, whose typo is in the message class; changing only the
+comment would hide it (ABAP Cleaner adds a `TODO` comment instead, origami
+adds no comment).
+
+What changes is prose, under E3's change of a comment's text (F.4: the
+comment keeps its token, side, index and placement and gets exactly the
+new text). Each replacement is ABAP Cleaner's own correction of a word that
+is "sure to be wrong" and whose correction is "unambiguous" (its
+description; pairs without a correction are left out). The words of a
+comment are read in their letter case and only whole words are replaced,
+so identifiers with `_`, `-` or `/` and upper-case names (`ADRESS`, a DDIC
+field) stay. The comment's language is not identified, unlike in ABAP
+Cleaner: no key with a correction is one of the 2,147 words of ABAP
+Cleaner's German word list (`frequent_words_german.txt`, umlauts also as
+`ae`, `oe`, `ue`, `ss`) nor of its 5,000 English words
+(`frequent_words_english.txt`), so a key is a misspelling in any comment
+these lists cover. British spellings are no typos: changing them is a
+choice of dialect, not a correction, and needs an option (open: section
+"ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side").
+
+**Stability (F.8).** No correction is itself a key of the table, neither
+whole nor, for the two with a blank, word by word (`at`, `least`, `does`,
+`not` are no keys), and a replacement keeps the characters around the
+word, which separate words, so the words of a changed comment are its
+old words that are no keys and the corrections: a second run finds no key
+in it (condition 5) and makes no edit, whatever conditions 1 to 4 then
+say. `format` changes no comment text other than the indentation of `"`
+lines and the blank after a `"` (ABAP-COMMENT-003), which create no word.
+
+**Run-time check (F.3).** For each comment edit, from this section and the
+table alone: the edit is a change (not a removal or addition) of a comment
+C that satisfies conditions 1 to 5 in the step's input, and its new text is
+the text that results from C's old text when every word that is a key of
+the table (read as in "Words") is replaced by its correction and nothing
+else changes. The check reads the words of the old text itself and builds
+the expected text; it does not take the positions of the replacements
+from the rule. No comment that this rule does not name changes (F.4).
+
+**Excluded, and why:**
+
+* Literals and string templates: their text is a value the program
+  processes; a corrected literal changes what the program outputs or
+  compares. ABAP Cleaner by default only adds a `TODO` line there.
+* ABAP Doc, synchronized short texts included; pseudo comments; generated
+  lines: condition 2.
+* Comments that look like code: condition 3.
+* Comment lines in front of `MESSAGE`: condition 4.
+* British spellings (`behaviour`, `initialise`): not typos; ABAP Cleaner's
+  default changes them.
+* Typos without an unambiguous correction (`activ`, `adhoc`): not in the
+  committed table.
+* Verbatim regions, comments with a control character: condition 1.
+
+**Examples.**
+
+```abap
+before: " the adress is seperate
+after:  " the address is separate
+
+before: * Fetch xml contents atleast for 1 time
+after:  * Fetch xml contents at least for 1 time
+
+before: lv_name = lv_name. " recieved the lenght
+after:  lv_name = lv_name. " received the length
+
+before: CATCH cx_static_check. " cx_x doesnt exist on 740sp05
+after:  CATCH cx_static_check. " cx_x doesn't exist on 740sp05
+```
+
+In the second pair the `*` stays: ABAP-FIX-032 converts the line, if it
+is enabled.
+
+Not rewritten:
+
+```abap
+" lv_x = adress.                   (code-like: condition 3, `=`)
+*   adress TYPE string,            (code-like: condition 3, `TYPE`)
+"! the adress is seperate          (ABAP Doc: condition 2)
+" the behaviour of the module      (British English, not a typo)
+lv_name = 'the adress is seperate'. (a literal)
+" the adress for the message      (in front of MESSAGE: condition 4)
+MESSAGE e001(zz).
+" lv_adress, ADRESS                (no word is a key)
+```
+
+**Interaction.** ABAP-FIX-032 runs before it and may turn a `*` line into a
+`"` line, whose content K is the same text, so condition 3 decides alike.
+ABAP-FIX-033 may remove an end-of comment first; ABAP-FIX-034 may have
+changed a pseudo comment to `" ` and its text R, which this rule then
+reads as any other comment.
+
+**Differences from ABAP Cleaner 1.29.2** (counted per word; the section
+"ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side"):
+
+* `code-like`: ABAP Cleaner corrects a word in a comment that condition 3
+  takes as code (`" Regular lenght is 15 … (%2e)`, `* if non-existant,
+  create it`). On the corpus 9.
+* `british`: ABAP Cleaner changes British spellings
+  (`ConvertBritishToAmerican`). On the corpus 6.
+* `literal-todo`: ABAP Cleaner adds a `TODO` comment line in front of a
+  literal with a typo. On the corpus 23 lines.
+* `message-todo`: ABAP Cleaner adds a `TODO` comment line in front of a
+  comment line that precedes `MESSAGE`. Expected: 0.
+* `abap-doc`: ABAP Cleaner corrects ABAP Doc. Expected: 0 (none on the
+  corpus).
+* `not-english`: origami corrects a word in a comment that ABAP Cleaner's
+  heuristic does not take as English. Expected: 0; the only key of words
+  only origami corrects.
+* Same in both: 91 of the 106 words ABAP Cleaner corrects in comments (in
+  59 files); origami corrects 91 words in 91 comments (in 51 files).
+
 ### Warnings without a change
 
 ABAP-FIX-043 and ABAP-FIX-044 are **warning rules**: they report a warning
@@ -7843,8 +8914,9 @@ Not verified:
 
 ABAP-FIX-016, 017, 020 and 021 are implemented, their origami side is in the
 sections above and in the table at the top of this section;
-ABAP-FIX-018 and 019 are not planned (their sections). What was run on
-2026-11-30, for the specification:
+ABAP-FIX-018 and 019 were not planned then and are specified since
+2026-12-02 ("ABAP-FIX-018 and ABAP-FIX-019: ABAP Cleaner side"). What was
+run on 2026-11-30, for the specification:
 
 * ABAP Cleaner 1.29.2, each of the six rules alone with its default options
   and no release restriction, on the 1,964 `.abap` files of the corpus, as
@@ -7897,8 +8969,8 @@ ABAP-FIX-018 and 019 are not planned (their sections). What was run on
 |---|---|---:|---:|---:|---|
 | ABAP-FIX-016 | `CLASS_DEFINITION` | 286 / 272 | 403 | 403 | none |
 | ABAP-FIX-017 | `ASSERT_PARAMETER_ORDER` | 225 / 215 | 4,636 | 3,804 | `side-effect` 832 |
-| ABAP-FIX-018 | `ASSERT_EQUALS_BOOLEAN` | 63 / 61 | 324 | not planned | |
-| ABAP-FIX-019 | `ASSERT_EQUALS_SUBRC` | 8 / 8 | 55 | not planned | |
+| ABAP-FIX-018 | `ASSERT_EQUALS_BOOLEAN` | 63 / 61 | 324 | see below | |
+| ABAP-FIX-019 | `ASSERT_EQUALS_SUBRC` | 8 / 8 | 55 | see below | |
 | ABAP-FIX-020 | `STRING_TEMPLATE` | 207 / 199 | 828 | 461 | `text-only` 183, `call` 105, `long` 40, `multi-line` 17 (and 71 statements only origami rewrites), `can-fail` 16, `comment` 2, `embedded` 2, `out-of-scope` 1, `macro-body` 1 |
 | ABAP-FIX-021 | `VALUE_STATEMENT` | 28 / 28 | 127 | 110 | `call` 9, `expression-value` 7, `comment` 1 |
 
@@ -7925,9 +8997,70 @@ Not verified:
   the rule follows ABAP Cleaner, which requires none. Whether a data object
   after an outside `=` is read once or for each row; the rule rests on the
   documented "same semantics" for data objects and excludes code.
-* ABAP-FIX-018 and 019: the signatures and the behaviour of
-  `CL_ABAP_UNIT_ASSERT`, which the keyword documentation does not describe;
-  this is the reason they are not planned.
+* ABAP-FIX-018 and 019: see "ABAP-FIX-018 and ABAP-FIX-019: ABAP Cleaner
+  side".
+
+### ABAP-FIX-018 and ABAP-FIX-019: ABAP Cleaner side
+
+ABAP-FIX-018 and 019 are specified, not implemented; `fix-compare` and
+`fix-oracle` will count again once they are. They rest on
+`CL_ABAP_UNIT_ASSERT` (section "Rules that rest on a released SAP class");
+R1 and T1 to T11 there have not been run yet. What was run on 2026-12-02,
+for the specification:
+
+* ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through its Java
+  API, `Compare rule` of `scripts/abap-cleaner-compare/Compare.java`), each
+  of the two rules alone with its default options, on the 1,920 files of
+  `corpus/manifest.toml`; it fails on 29 of them, as for the other rules.
+* The two patterns, reimplemented on tokens for this experiment (outside
+  the repository, with an approximation of origami's lexer and
+  statements), over the same files, compared statement by statement with
+  ABAP Cleaner's output, comments and letter case ignored. Every statement
+  ABAP Cleaner changes is one of these two rules' calls, and ABAP Cleaner
+  changes no statement in a macro body on the corpus. The counts are
+  simulation numbers.
+* The cases the two sections attribute to ABAP Cleaner, as snippets through
+  ABAP Cleaner (each rule alone): `EXPORTING` before the parameters (it
+  writes `assert_subrc( EXPORTING )` when no parameter is left), a comment
+  line and an end-of-line comment on `exp`, a pragma among the parameters,
+  `ignore_hash_sequence` and `symsg` (kept), `msg = get_msg( )` (kept, the
+  call rewritten), `exp = lc_rc` and `exp = sy-subrc` (rewritten), `abap_undefined`,
+  `space` and `'X'` as `exp` (left), a call with a result, `CALL METHOD`
+  and a chain (left), upper case (written in lower case), a macro body
+  (`ASSERT_EQUALS_BOOLEAN` rewrites it).
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/commands/AssertEqualsRuleBase.java`, `changeAssert`, lines 24 to
+  73; `AssertEqualsBooleanRule.java`, lines 60 and 72 to 99;
+  `AssertEqualsSubrcRule.java`, lines 58 and 70 to 109): the token pattern
+  `cl_abap_unit_assert=>assert_equals(`, any tokens, `exp = abap_true` (or
+  `abap_false`, or `act = sy-subrc`) on the first token of a statement, and
+  no other condition.
+* The documentation the sections rest on: the ABAP keyword documentation
+  of the latest release, topics `ABAPMETHODS_TESTING`,
+  `ABAPCALL_METHOD_STATIC_SHORT`, `ABAPCALL_METHOD_PARAMETERS`,
+  `ABAPMETHODS_PARAMETERS`, `ABENTYPING_CHECK_GENERAL`,
+  `ABENTYPING_LITERALS`, `ABENTYPING_ARITH_EXPR`,
+  `ABENUSE_ACTUAL_PARAMETERS_GUIDL`, `ABENSYSTEM_FIELDS`; SAP Help, ABAP
+  platform 2025 FPS02, "Methods of Class CL_ABAP_UNIT_ASSERT" and "Test
+  Scenario Create + Validation"; the API release state of the class.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Statements it changes (1,920) | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| ABAP-FIX-018 | `ASSERT_EQUALS_BOOLEAN` | 63 / 61 | 324 | 149 (35 files) | `act-expression` 172, `act-generic` 3 |
+| ABAP-FIX-019 | `ASSERT_EQUALS_SUBRC` | 8 / 8 | 55 | 55 (8 files) | none |
+
+The keys not listed are expected at 0. Every difference is a statement
+only ABAP Cleaner changes. The 1,964 files are those of `rules.tsv`.
+
+Not verified:
+
+* Everything section "Rules that rest on a released SAP class" marks as
+  undocumented, until R1 and T1 to T11 have been run.
+* From which release `ASSERT_TRUE`, `ASSERT_FALSE` and `ASSERT_SUBRC`
+  exist. The keyword documentation does not date them; the rules follow
+  ABAP Cleaner, which requires no release.
+* That a class's later release keeps the properties U2 to U6; the tests
+  hold for the release they ran on.
 
 ### ABAP-FIX-022 to ABAP-FIX-026: ABAP Cleaner side
 
@@ -8191,6 +9324,166 @@ Not verified:
 * ABAP-FIX-032: whether the ABAP Workbench or ADT regenerates or reads
   other `*` lines than the generated ones the section names; the test for
   code-like lines is a heuristic, one-sided towards leaving lines.
+
+### ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side
+
+ABAP-FIX-038 and 039 are specified, not implemented. ADR 0001 listed
+`CAMEL_CASE_NAME` and `TYPO` as "not planned: scope, not proof"; the owner
+ordered both on 2026-12-02. What was run on 2026-12-02, for the
+specification:
+
+* ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through its Java
+  API, a harness like `Compare rule` that keeps letter case), each rule
+  alone with its default options and no release restriction, on the 1,964
+  `.abap` files of the corpus; it cannot parse 29 of them, as for the
+  other rules. Also `CAMEL_CASE_NAME` with `ProcessComments` off
+  (the same output), `TYPO` with `ConvertBritishToAmerican` off, and `TYPO`
+  with literals kept, no `TODO` lines and no ABAP Doc. `rules.tsv` cannot
+  show `CAMEL_CASE_NAME`: it counts letter case as layout (0 files with
+  other changes). Changes were counted per name part (038) and per
+  corrected word (039), by a line diff of input and output.
+* The patterns of ABAP-FIX-038 and 039, reimplemented for this experiment
+  (outside the repository, with an approximation of origami's lexer,
+  comments and statements, the hash lookup of the tables and the test for
+  code-like lines of ABAP-FIX-032), over the 1,891 of the 1,920 files of
+  `corpus/manifest.toml` that ABAP Cleaner parses, compared name by name and
+  word by word with ABAP Cleaner's output. For ABAP-FIX-038 several
+  variants were measured: field names also as heads, of any length (5,345
+  names, 4,644 of them only origami, most of them `textid`, `filename`,
+  `fieldname` of ABAP structures), field names of any length as components
+  (2,089, 1,786 only origami), view names without the sure-match condition
+  (561, 255 only origami: `i_country`, `p_url`, `test1`), with `~` columns
+  (339, 2 more only origami, none more the same), and the specified one
+  (337, 74 only origami). For ABAP-FIX-039 condition 8 was added after
+  the measurement of conditions 1 to 7; it leaves no word of the corpus
+  that they take.
+  The counts are simulation numbers; `fix-compare` will count again.
+* The cases the sections attribute to ABAP Cleaner, as a snippet through
+  ABAP Cleaner (each rule alone): `TYPE i_countrytext-countryname`, `TABLE
+  OF i_countrytext`, `SELECT FROM i_countrytext FIELDS country, countryname
+  WHERE language = …`, components in lower case, upper case and mixed case
+  (`CountryNAME` becomes `CountryName`: `deviation`), `lo_obj->countryname`
+  (left), a literal (left), a component in a string template, a variable
+  declared as `emailaddress` (left); typos in a `"` line, a `*` line, an
+  end-of-line comment, ABAP Doc (corrected), a commented-out assignment `"
+  lv_x = adress.` (corrected), a British spelling (corrected), a comment line
+  in front of `MESSAGE` and a literal (each a `TODO` line, the text left).
+* The rule classes of ABAP Cleaner at tag `v1.29.2`
+  (`rules/prettyprinter/CamelCaseNameRule.java`,
+  `CamelCaseContextAllKnownAction.java`,
+  `CamelCaseContextWithUnknownAction.java`, `CamelCaseDeviationAction.java`,
+  `rulehelpers/CamelCaseNames.java`, `rules/syntax/TypoRule.java`,
+  `TypoAction.java`, `rulehelpers/CommentIdentifier.java`,
+  `TextReader.java`) and the resources `camel_case_field_names.txt`,
+  `camel_case_view_names.txt`, `frequent_typos_english.txt`,
+  `frequent_british_english.txt`, `frequent_words_english.txt`,
+  `frequent_words_german.txt` and `grammar.txt`, for the options, their
+  defaults, the lookup and the word lists.
+* The statements the sections rest on, in the ABAP keyword documentation
+  of the latest release: `ABENLOWER_UPPER_CASE_GUIDL`,
+  `ABENNAMING_CONVENTIONS`, `ABENCDS_GENERAL_SYNTAX_RULES`,
+  `ABENCDS_DEFINE_VIEW_ENTITY`, `ABENBDL_GENERAL_SYNTAX_RULES`,
+  `ABAPCALL_TRANSFORMATION`, `ABAPDEFINE`, `ABENMACRO_INCLUDE`,
+  `ABENCOMMENT`, `ABENDOCCOMMENT`, `ABENPSEUDO_COMMENT`.
+
+| Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | What it changes (1,891 files) | Same in origami | Expected differences |
+|---|---|---:|---:|---:|---|
+| ABAP-FIX-038 | `CAMEL_CASE_NAME` | 39 / 39 | 790 name parts | 263 (origami 337, in 41 files) | `head-field` 377, `short` 106, `view-not-sure` 43, `deviation` 1; `no-context` 74 (only origami) |
+| ABAP-FIX-039 | `TYPO` | 75 / 73 | 106 words in comments (59 files), 23 `TODO` lines | 91 (origami 91, in 91 comments in 51 files) | `code-like` 9, `british` 6, `literal-todo` 23 lines |
+
+The keys not listed are 0. ABAP-FIX-039 corrects no word that ABAP Cleaner
+leaves; ABAP Cleaner's language test took every comment origami corrects
+as English. ABAP Cleaner corrects no ABAP Doc on the corpus and adds no
+`TODO` line in front of `MESSAGE`; all 23 `TODO` lines are for literals
+(`'A problem occured when reading the file'(001)`, and `french` in
+`'quail_with_french_salad…'`, where `_` separates words in a literal).
+
+**Data taken from ABAP Cleaner.** Three resources of the plug-in at tag
+`v1.29.2`, committed to `crates/origami_fix/data/` next to
+`abap_slin_pragmas.tsv`, each with one first line that starts with `#` and
+names the source (repository, tag, path), `SPDX-License-Identifier:
+Apache-2.0`, the copyright line of ABAP Cleaner ("2023 SAP SE or an SAP
+affiliate company and ABAP cleaner contributors", `REUSE.toml`) and what
+was changed:
+
+| File | Source | Lines | Size | Changed |
+|---|---|---:|---:|---|
+| `abap_cleaner_field_names.txt` | `camel_case_field_names.txt` | 219,442 + 1 | about 3.7 MB (1.6 MB compressed) | the three header lines replaced by the `#` line |
+| `abap_cleaner_view_names.txt` | `camel_case_view_names.txt` | 159,191 + 1 | about 2.7 MB (1.2 MB compressed) | the same |
+| `abap_cleaner_typos.tsv` | `frequent_typos_english.txt` | 617 + 1 | about 11 kB | the 106 lines without a correction left out |
+
+The name tables cannot be stored more readably: they hold hashes, not
+names. A file per table keeps an update a copy and a replacement of the
+header. Apache-2.0 (section 4) requires a copy of the licence, the
+copyright notice and a note on modified files: `LICENSE-APACHE` is in the
+repository, the `#` lines carry the notice and the note, and
+`THIRD_PARTY_NOTICES.md` gets a section for the three files, which also
+corrects its sentence "No source code was copied" (data is taken over;
+code is not). The files are under Apache-2.0 only, while origami is "MIT
+OR Apache-2.0" (open question below).
+
+**Keeping the data current.** The files belong to the version of ABAP
+Cleaner that `fix-compare` runs (now 1.29.2). When that version changes,
+the three files are taken from the new tag by an `xtask` step (to be
+written with the rules), which also checks what this document relies on:
+the header numbers (technical version at most what the reader supports,
+entry count equal to the lines), 16 hexadecimal digits per line, unique
+hashes, a length bit between 1 and 30; none of the words in upper case in
+`grammar.txt` or their parts between hyphens is known in the view table
+with a sure spelling, or in the field table with a sure spelling of 11 or
+more characters, other than `ERRORMESSAGE` (ABAP-FIX-038, "Why the
+conditions"); no correction is a key of the typo table, whole or word by
+word, and no key is in `frequent_words_german.txt` or
+`frequent_words_english.txt` (ABAP-FIX-039). Then `fix-compare` runs again
+and the counts above are updated. ABAP Cleaner's names are refreshed by its
+maintainers from SAP's catalogue; nothing else updates them.
+
+What `cargo xtask fix-oracle` can verify: ABAP-FIX-038 changes the letter
+case of `WORD` tokens only, so the tokens of input and output are equal
+when compared without regard to case and abaplint reads the same statement
+types, one to one (a class `CASE_ONLY` next to `COMMENTS_ONLY`);
+ABAP-FIX-039 changes no token (`COMMENTS_ONLY`, as ABAP-FIX-032 and 033).
+`fix-compare` needs two additions: for ABAP-FIX-038 a comparison that keeps
+letter case, by name part (the comparison of the other rules removes
+letter case), and for ABAP-FIX-039 a comparison by comment and word, as
+`fix_compare_comments.rs` does for ABAP-FIX-032 to 034, with ABAP Cleaner's
+added `TODO` lines counted as `literal-todo` or `message-todo`.
+
+Open for the owner:
+
+* ABAP-FIX-039 and British spellings: ABAP Cleaner converts them by
+  default. The first version has no per-rule options ("Configuration"); the
+  rule corrects typos only. Converting would need an option (and the 34
+  pairs of `frequent_british_english.txt` committed as a fourth file).
+* The licence of `origami_fix`: with the data, the crate contains files
+  under Apache-2.0 only; its `license` field "MIT OR Apache-2.0" would
+  become `(MIT OR Apache-2.0) AND Apache-2.0`, or the data could live in a
+  crate of its own.
+* Size: the two name tables add about 6.4 MB to the repository, about 2.8
+  MB to the published crate, and to the binary either 6.4 MB (the text
+  included as is) or about 3 MB (378,633 values of 8 bytes, converted when
+  building); the WebAssembly module of the playground's Fix grows by the
+  same. Whether ABAP-FIX-038 belongs in the playground is a choice.
+* ABAP-FIX-038 changes a name wherever the tables know it, also in
+  structures that are not CDS (`outlinelevel` of abap2xlsx becomes
+  `OutlineLevel`; 74 names on the corpus that ABAP Cleaner leaves). Safe,
+  but a matter of taste; ABAP Cleaner warns of the same.
+
+Not verified:
+
+* ABAP-FIX-038: the documentation states that letter case is not
+  significant outside literals and names the exceptions; that no other
+  place of the language (a statement that passes a static name on as text
+  without converting it) exists is taken from that statement, not from a
+  test of every statement. A test on the owner's system (`SAP_BASIS` 816):
+  an RTTI name (`cl_abap_typedescr=>describe_by_data( … )->absolute_name`)
+  and an asJSON serialization of a structure typed with a CDS entity whose
+  type and components are written in lower case and in CamelCase, which
+  should give the same text.
+* ABAP-FIX-039: the test for code-like comments is a heuristic, one-sided
+  towards leaving comments; a commented-out statement it takes as text can
+  have a name corrected. ABAP Cleaner's own language test was not
+  reproduced; on the corpus it changed nothing.
 
 ### ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side
 
