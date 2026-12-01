@@ -93,6 +93,20 @@ fn check_lines(name: &str, data: &[u8]) {
             format_lines(rest, &hint, &opts, &explained),
             "{name}"
         );
+        // Formatting the whole source (no ranges) is idempotent.
+        let whole = format_lines(rest, &hint, &opts, &[]);
+        assert!(
+            !whole.has(Code::X001) && !whole.has(Code::X002),
+            "{name}: {:?}",
+            whole.diagnostics
+        );
+        if let Some(out) = whole.output {
+            let again = format_lines(&out, &hint, &opts, &[]);
+            assert!(
+                again.output.as_deref() == Some(&out[..]),
+                "{name}: not idempotent"
+            );
+        }
     }
 }
 
