@@ -178,3 +178,61 @@ CLASS ltcl_all IMPLEMENTATION.
     CALL METHOD cl_abap_unit_assert=>assert_equals EXPORTING act = lv_count exp = 2.
   ENDMETHOD.
 ENDCLASS.
+
+CLASS lcl_flow DEFINITION.
+  PUBLIC SECTION.
+    METHODS run IMPORTING it_items TYPE STANDARD TABLE iv_a TYPE i.
+    METHODS finish IMPORTING iv_a TYPE i.
+ENDCLASS.
+
+CLASS lcl_flow IMPLEMENTATION.
+  METHOD run.
+    DATA lv_count TYPE i.
+    DATA a TYPE i.
+    DATA b TYPE i.
+    DATA c TYPE i.
+    DATA d TYPE i.
+    DATA e TYPE i.
+    DATA f TYPE i.
+    DATA g TYPE i.
+    DATA h TYPE i.
+    FIELD-SYMBOLS <ls_item> TYPE any.
+
+    " ABAP-FIX-027: next to ABAP-FIX-002, ABAP-FIX-030 counts what it wrote
+    LOOP AT it_items ASSIGNING <ls_item>.
+      CHECK NOT <ls_item> IS INITIAL.
+      IF iv_a EQ 1.
+        a = 1.
+        b = 2.
+        c = 3.
+        d = 4.
+        e = 5.
+        f = 6.
+        g = 7.
+        h = 8.
+      ENDIF.
+    ENDLOOP.
+
+    " ABAP-FIX-028, ABAP-FIX-029
+    lv_count = lines( it_items ).
+    CHECK lv_count > 0.
+    IF lv_count = 5.
+      EXIT.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD finish.
+    " ABAP-FIX-031
+    a = iv_a.
+    IF iv_a NE 0.
+      b = 2.
+      c = 3.
+      d = 4.
+      e = 5.
+      f = 6.
+      g = 7.
+      h = 8.
+      i = 9.
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.
