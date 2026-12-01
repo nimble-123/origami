@@ -3909,7 +3909,10 @@ line 51), so the input already needs it.
     period or comma: the data object is complete. Its first word is no
     reserved word and no constructor operator (`NEW`, `VALUE`, `CONV`,
     `CORRESPONDING`, `CAST`, `REF`, `EXACT`, `REDUCE`, `FILTER`, `COND`,
-    `SWITCH`), in any letter case: `a && COND #( … )` is no chain.
+    `SWITCH`), in any letter case: `a && COND #( … )` is no chain. The
+    constructor operators are compared by the text of the word alone, so
+    a data object named `value` or `ref` (`value-x && 'a'`) is no operand
+    either.
 
   A character or string literal that is not followed by a glued `(` is
   always a text literal, never a data-object operand, although the section
