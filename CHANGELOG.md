@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.0](https://github.com/nimble-123/origami/compare/v0.6.0...v0.7.0) (2026-12-01)
+
+
+### Features
+
+* **cli:** let the GitHub Action run origami fix ([#208](https://github.com/nimble-123/origami/issues/208)) ([1fdd1e3](https://github.com/nimble-123/origami/commit/1fdd1e3acac0f05f1a598138b6f3b874a5ca3b06))
+* **core:** let the playground run origami fix ([#210](https://github.com/nimble-123/origami/issues/210)) ([f34656f](https://github.com/nimble-123/origami/commit/f34656f1354abc948abc2a78002a13760eac44ff))
+* **vscode:** preview and apply origami fix from the editor ([#206](https://github.com/nimble-123/origami/issues/206)) ([7b46017](https://github.com/nimble-123/origami/commit/7b4601738cec46541402f7d23a0bd82eb04044fe))
+
+
+### Fixes
+
+* **vscode:** format a document when origami.toml has a warning ([#207](https://github.com/nimble-123/origami/issues/207)) ([c5b499a](https://github.com/nimble-123/origami/commit/c5b499ac8d0ec423db5439f7fa9342f549b0aeea))
+
 ## [0.6.0](https://github.com/nimble-123/origami/compare/v0.5.0...v0.6.0) (2026-12-01)
 
 
