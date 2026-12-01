@@ -30,9 +30,15 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
             text(step, k)
         )));
     }
-    if has_leading_comment(step, range.start) && range.end >= step.tokens().len() {
+    // The empty statements behind it may go in the same step; only one
+    // that condition 1 does not take is sure to keep a token behind it.
+    let empty = |r: &std::ops::Range<usize>| {
+        r.clone()
+            .all(|k| matches!(kind(step, k), PERIOD | COLON | COMMA))
+    };
+    if has_leading_comment(step, range.start) && step.statements[s + 1..].iter().all(empty) {
         return Err(fail(
-            "Pattern 2: comments lead the statement and no token of the file stands after it",
+            "Pattern 2: comments lead the statement and no statement that condition 1 does not take stands after it",
         ));
     }
 
@@ -87,6 +93,9 @@ mod tests {
             ("x = 1.\n:\n\" inside\n,.\n", 1, "Pattern 2"),
             ("x = 1.\n\" c\n.\n", 1, "Pattern 2"),
             ("x = 1.\n##NEEDED.\n", 1, "Pattern 1"),
+            // Behind the comment only empty statements, which the same
+            // step may remove.
+            ("INCLUDE zx.\n* note\n....\n", 1, "Pattern 2"),
         ];
         for (src, nth, why) in cases {
             let message = removed(src, nth);
