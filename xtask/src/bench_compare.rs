@@ -330,7 +330,7 @@ fn available_gb() -> Option<f64> {
     Some((pages("Pages free")? + pages("Pages inactive")?) * page / 1_073_741_824.0)
 }
 
-fn ensure_memory(step: &str) -> Result<(), String> {
+pub(crate) fn ensure_memory(step: &str) -> Result<(), String> {
     match available_gb() {
         Some(gb) if gb < MIN_FREE_GB => Err(format!(
             "only {gb:.1} GB of memory available before {step} (free + inactive pages); \
@@ -387,18 +387,18 @@ fn java(cp: &str, xmx: &str, profile: &str, list: &Path, passes: usize) -> Comma
 }
 
 /// One ABAP Cleaner JVM run.
-struct JvmRun {
+pub(crate) struct JvmRun {
     /// Time in ms from the start of the process to each "pass N:" line.
-    wall: Vec<f64>,
+    pub(crate) wall: Vec<f64>,
     /// The pass times in ms that ABAP Cleaner reported.
-    reported: Vec<f64>,
+    pub(crate) reported: Vec<f64>,
     /// Peak memory in MB.
-    rss: Option<f64>,
+    pub(crate) rss: Option<f64>,
 }
 
 /// Runs `cmd` under `/usr/bin/time -l`, timing each "pass N:" line of its
 /// output from the start of the process.
-fn timed_jvm(cmd: &Command) -> Result<JvmRun, String> {
+pub(crate) fn timed_jvm(cmd: &Command) -> Result<JvmRun, String> {
     let t = Instant::now();
     let mut child = Command::new("/usr/bin/time")
         .arg("-l")
@@ -445,7 +445,7 @@ fn timed_jvm(cmd: &Command) -> Result<JvmRun, String> {
 
 /// Per-input times (µs) and the inputs with errors in the last pass, from
 /// Bench's per-file output.
-fn per_input(out: &Path) -> Result<(Vec<f64>, Vec<String>), String> {
+pub(crate) fn per_input(out: &Path) -> Result<(Vec<f64>, Vec<String>), String> {
     let text = std::fs::read_to_string(out).map_err(|e| e.to_string())?;
     let mut times = Vec::new();
     let mut errors = Vec::new();
@@ -513,7 +513,7 @@ fn cleaner_project(cp: &str, profile: &str, list: &Path) -> Result<Value, String
     Err(format!("ABAP Cleaner {profile}: out of memory with -Xmx3g"))
 }
 
-fn command_line(cmd: &str, args: &[&str]) -> String {
+pub(crate) fn command_line(cmd: &str, args: &[&str]) -> String {
     Command::new(cmd)
         .args(args)
         .output()

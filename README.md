@@ -37,7 +37,7 @@ A formatter for ABAP and CDS that changes nothing you didn't ask for: layout onl
 - **Layout only by default.** Whitespace, line breaks, indentation and letter case in ABAP: keywords in upper case, identifiers without a lower-case letter in lower case, and aligned assignments, test methods, aliases, ABAP Doc, `COND` branches and `SELECT` lists, as ABAP Cleaner does. The formatter never renames, reorders or rewrites a statement, so a formatted diff is easy to review. Rewriting code is a separate, opt-in command: [`origami fix`](#origami-fix-experimental).
 - **Checked, every time.** After formatting, origami lexes its own output and compares every token and comment with your file. If anything but layout differs, that statement is left as written. A file with a structural error is never touched, and very deep nesting (over 100 levels) or a file over 8 MB is left as written too (W004), so time and memory stay bounded.
 - **Explained.** `origami --review` shows the changes before anything is written, with a note on every line break origami adds: which rule, and at which column the line would have ended.
-- **Fast.** A median file takes 0.08 ms in process and 2.2 ms as a new process, start-up included; 99 % of files take under 5 ms. The whole 2,100-file test corpus takes 0.2 s. Fast enough for format-on-save, pre-commit hooks and agents ([benchmark](docs/benchmark.md)).
+- **Fast.** A median file takes 0.08 ms in process and 2.2 ms as a new process, start-up included; 99 % of files take under 5 ms. The whole 2,100-file test corpus takes 0.2 s. Fast enough for format-on-save, pre-commit hooks and agents ([benchmark](docs/benchmark.md)). `origami fix` with all 33 rules takes 0.34 ms in process and 2.3 ms as a new process for a median file, and 0.85 s for the 1,920 ABAP files of the corpus with one thread per core ([benchmark of fix](docs/benchmark-fix.md)).
 - **Fits how SAP teams work.** abapGit repositories, ADT for VS Code documents, `--changed` for brownfield code, a GitHub Action, and an MCP server for AI agents.
 
 ## Features
@@ -293,6 +293,7 @@ by origami, and every ABAP Cleaner rule next to origami's:
 - [Releasing](docs/releasing.md): how a release is built, signed and published, and how to verify a download
 - [Security policy](SECURITY.md) and [contributing](CONTRIBUTING.md)
 - [Performance](docs/benchmark.md): per-file latencies, cold and warm starts, agents, threads, ABAP Cleaner
+- [Performance of `origami fix`](docs/benchmark-fix.md): next to `format`, per file and for the whole corpus, cost per rule, passes, memory, ABAP Cleaner with the corresponding rules
 - [origami and ABAP Cleaner](https://nimble-123.github.io/origami/abap-cleaner.html): the same code formatted by both, and every ABAP Cleaner rule next to origami's ([how it is built](scripts/abap-cleaner-compare/README.md))
 - [Design](docs/designs/origami.md) and [line-break explanations](docs/designs/origami-explain-review.md)
 - [Visual design](docs/brand.md)

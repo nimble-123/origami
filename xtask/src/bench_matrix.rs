@@ -612,6 +612,7 @@ fn report(d: &Value) -> String {
             f(&a["corpus_warm_ms"]),
         ));
     }
+    s.push_str("\n## `origami fix`\n\nThe cost of `origami fix` next to `format`, per file, for the whole corpus and per rule, and against ABAP Cleaner with the rules that correspond to origami's: [benchmark-fix.md](benchmark-fix.md).\n");
     s.push_str("\n## Reproduce\n\n```sh\ncargo xtask corpus fetch\ncargo build --release -p abap-origami\ncargo build --release -p origami_wasm --target wasm32-unknown-unknown   # optional\nABAP_CLEANER_PLUGINS=…/abapcleaner.app/Contents/Eclipse/plugins \\\n  cargo xtask bench-matrix                                            # ABAP Cleaner optional\npython3 docs/diagrams/build.py                                        # charts\n```\n");
     s
 }
