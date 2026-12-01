@@ -1,6 +1,7 @@
 //! ABAP-FIX-005: calculation assignment instead of `ADD`, `SUBTRACT`,
 //! `MULTIPLY`, `DIVIDE` (docs/REWRITES.md).
 
+use super::shared::{chain_elements, only_chain_comments};
 use super::terms::Terms;
 use crate::{Edit, Item, Release, Step};
 use origami_abap::kinds::*;
@@ -30,51 +31,105 @@ fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
         "DIVIDE" => ("BY", "/", true),
         _ => return None,
     };
+    let kind = Kind {
+        word,
+        op,
+        target_is_first,
+    };
     let k = stmt.start;
     let period = stmt.end - 1;
-    // 2; a verbatim token never belongs to a rewritten statement
-    if stmt
-        .clone()
-        .any(|i| matches!(terms.kind(i), COLON | COMMA | OPAQUE))
-    {
+    // a verbatim token never belongs to a rewritten statement
+    if stmt.clone().any(|i| terms.kind(i) == OPAQUE) {
         return None;
     }
-    // 3
-    let a_start = k + 1;
-    let a_end = terms.data_object(a_start)?;
-    let j = a_end;
-    if !terms.free_is(j, word) {
+    // "Chains"
+    if terms.kind(k + 1) == COLON {
+        return chain(step, terms, stmt, &kind);
+    }
+    // 2
+    if stmt.clone().any(|i| matches!(terms.kind(i), COLON | COMMA)) {
         return None;
     }
-    let b_start = j + 1;
-    let b_end = terms.data_object(b_start)?;
-    if !(b_end..period).all(|i| terms.kind(i) == PRAGMA) {
-        return None;
-    }
-    // 4
-    let (d, s) = if target_is_first {
-        (a_start..a_end, b_start..b_end)
-    } else {
-        (b_start..b_end, a_start..a_end)
-    };
-    if !terms.is_name(d.start) {
-        return None;
-    }
+    // 3, 4
+    let p = parts(terms, &kind, k + 1..period)?;
     // 5
     if terms.has_trailing_comment(k) {
         return None;
     }
     let (last_a, trailing_j) = (
-        terms.has_trailing_comment(a_end - 1),
-        terms.has_trailing_comment(j),
+        terms.has_trailing_comment(p.a.end - 1),
+        terms.has_trailing_comment(p.a.end),
     );
     if trailing_j && last_a {
         return None;
     }
-    if !target_is_first && terms.glued(b_end) && (last_a || trailing_j) {
+    if !target_is_first && terms.glued(p.b.end) && (last_a || trailing_j) {
         return None;
     }
+    Some(Edit {
+        rule: ID,
+        anchor: TokenIndex(k as u32),
+        range: k..p.b.end,
+        with: assignment(step, terms, &kind, &p, terms.glued(k)),
+    })
+}
 
+/// What distinguishes the four statements.
+struct Kind {
+    /// The joining word.
+    word: &'static str,
+    /// The operator of the long form.
+    op: &'static str,
+    /// Whether the target comes first (`MULTIPLY`, `DIVIDE`).
+    target_is_first: bool,
+}
+
+/// The operands of one `ADD a TO b`: the data objects A and B.
+struct Parts {
+    a: Range<usize>,
+    b: Range<usize>,
+}
+
+impl Parts {
+    /// The target D and the source S.
+    fn target_and_source(&self, kind: &Kind) -> (Range<usize>, Range<usize>) {
+        if kind.target_is_first {
+            (self.a.clone(), self.b.clone())
+        } else {
+            (self.b.clone(), self.a.clone())
+        }
+    }
+}
+
+/// Conditions 3 and 4 for the tokens `range` in the place of those after
+/// the keyword. The joining word J stands at the end of A.
+fn parts(terms: &Terms, kind: &Kind, range: Range<usize>) -> Option<Parts> {
+    // 3
+    let a_end = terms.data_object(range.start)?;
+    if a_end >= range.end || !terms.free_is(a_end, kind.word) {
+        return None;
+    }
+    let b_start = a_end + 1;
+    if b_start >= range.end {
+        return None;
+    }
+    let b_end = terms.data_object(b_start)?;
+    if b_end > range.end || !(b_end..range.end).all(|i| terms.kind(i) == PRAGMA) {
+        return None;
+    }
+    let p = Parts {
+        a: range.start..a_end,
+        b: b_start..b_end,
+    };
+    // 4
+    let (d, _) = p.target_and_source(kind);
+    terms.is_name(d.start).then_some(p)
+}
+
+/// The sequence of one statement or chain element. The first item takes
+/// `first_glued`.
+fn assignment(step: &Step, terms: &Terms, kind: &Kind, p: &Parts, first_glued: bool) -> Vec<Item> {
+    let (d, s) = p.target_and_source(kind);
     let at = |i: usize| TokenIndex(i as u32);
     let new = |text: &str, glued: bool| Item::New {
         text: text.to_string(),
@@ -88,22 +143,42 @@ fn edit(step: &Step, terms: &Terms, stmt: &Range<usize>) -> Option<Edit> {
         let others = (range.start + 1..range.end).map(|i| Item::keep(step, i));
         std::iter::once(first).chain(others).collect()
     };
-    let mut with = kept(&d, terms.glued(k));
+    let mut with = kept(&d, first_glued);
     if step.release.is_some_and(|r| r >= CALCULATION_ASSIGNMENT) {
-        with.push(new(&format!("{op}="), false));
+        with.push(new(&format!("{}=", kind.op), false));
     } else {
         with.push(new("=", false));
         with.extend(
             d.clone()
                 .map(|i| new(terms.text(i), i != d.start && terms.glued(i))),
         );
-        with.push(new(op, false));
+        with.push(new(kind.op, false));
     }
     with.extend(kept(&s, false));
+    with
+}
+
+/// "Chains (E2)": `ADD: e1, e2, … en.`
+fn chain(step: &Step, terms: &Terms, stmt: &Range<usize>, kind: &Kind) -> Option<Edit> {
+    let k = stmt.start;
+    let elements = chain_elements(terms, stmt)?;
+    if !only_chain_comments(terms, stmt) || stmt.clone().any(|i| terms.kind(i) == PRAGMA) {
+        return None;
+    }
+    let mut with = Vec::new();
+    let mut last = k;
+    for (n, e) in elements.iter().enumerate() {
+        let p = parts(terms, kind, e.clone())?;
+        with.extend(assignment(step, terms, kind, &p, n == 0 && terms.glued(k)));
+        if n + 1 < elements.len() {
+            with.push(Item::converted(step, e.end));
+        }
+        last = p.b.end;
+    }
     Some(Edit {
         rule: ID,
-        anchor: at(k),
-        range: k..b_end,
+        anchor: TokenIndex(k as u32),
+        range: k..last,
         with,
     })
 }
@@ -233,7 +308,6 @@ mod tests {
 
     #[test]
     fn the_not_rewritten_examples_of_the_specification() {
-        none("ADD: retcode TO rc, 1 TO count.\n");
         none("ADD n1 THEN n2 UNTIL nz GIVING m.\n");
         none("ADD a + b TO c.\n");
         none("ADD 1 \" one more\n  TO x.\n");
@@ -400,11 +474,59 @@ mod tests {
     }
 
     #[test]
+    fn chains() {
+        case(
+            "ADD: retcode TO rc, 1 TO count.\n",
+            "rc += retcode. count += 1.\n",
+            &["ADD : retcode TO rc , 1 TO count → rc ++= retcode +. count ++= 1"],
+        );
+        long(
+            "ADD: retcode TO rc, 1 TO count.\n",
+            "rc = rc + retcode. count = count + 1.\n",
+            &["ADD : retcode TO rc , 1 TO count → rc += +rc ++ retcode +. count += +count ++ 1"],
+        );
+        case(
+            "MULTIPLY: a BY 2, b BY 3.\n",
+            "a *= 2. b *= 3.\n",
+            &["MULTIPLY : a BY 2 , b BY 3 → a +*= 2 +. b +*= 3"],
+        );
+        case(
+            "x = 1.SUBTRACT: 1 FROM a, 2 FROM b.\n",
+            "x = 1.a -= 1. b -= 2.\n",
+            &["SUBTRACT : 1 FROM a , 2 FROM b → a +-= 1 +. b +-= 2"],
+        );
+        case(
+            "\" k\nDIVIDE: a BY 2, \" one\n  b BY 3. \" end\n",
+            "\" k\na /= 2. \" one\n  b /= 3. \" end\n",
+            &["DIVIDE : a BY 2 , b BY 3 → a +/= 2 +. b +/= 3"],
+        );
+    }
+
+    #[test]
+    fn chains_left_as_written() {
+        none("ADD: 1 TO a.\n");
+        none("ADD 10 TO: a, b.\n");
+        none("ADD: 1 TO a, get( ) TO b.\n");
+        none("ADD: 1 TO a, 2 TO.\n");
+        none("ADD: 1 TO a, , 2 TO b.\n");
+        none("ADD: 1 TO a, : 2 TO b.\n");
+        none("ADD: 1 TO a ##P, 2 TO b.\n");
+        none("ADD: 1 TO a \" c\n  , 2 TO b.\n");
+        none("ADD: \" c\n  1 TO a, 2 TO b.\n");
+        none("ADD: 1 TO a,\n  \" two\n  2 TO b.\n");
+        none("ADD: 1 TO a, 2 TO b, 3 THEN 4 UNTIL 5 GIVING m.\n");
+    }
+
+    #[test]
     fn several_statements() {
         case(
             "ADD 1 TO a.\nADD: 2 TO b, 3 TO c.\nSUBTRACT x FROM d.\nADD 1 THEN 2 UNTIL 3 GIVING m.\n",
-            "a += 1.\nADD: 2 TO b, 3 TO c.\nd -= x.\nADD 1 THEN 2 UNTIL 3 GIVING m.\n",
-            &["ADD 1 TO a → a ++= 1", "SUBTRACT x FROM d → d +-= x"],
+            "a += 1.\nb += 2. c += 3.\nd -= x.\nADD 1 THEN 2 UNTIL 3 GIVING m.\n",
+            &[
+                "ADD 1 TO a → a ++= 1",
+                "ADD : 2 TO b , 3 TO c → b ++= 2 +. c ++= 3",
+                "SUBTRACT x FROM d → d +-= x",
+            ],
         );
     }
 

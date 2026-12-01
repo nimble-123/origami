@@ -17,7 +17,9 @@ use std::ops::Range;
 
 mod p2;
 mod p3;
+mod p4;
 pub(crate) use p2::{Ctx, File};
+pub(crate) use p4::align;
 
 impl Stmt {
     fn n(&self) -> usize {
@@ -697,6 +699,11 @@ pub(crate) fn classify(
         "ABAP-FIX-017" => p3::classify_017(i, o, c),
         "ABAP-FIX-020" => p3::classify_020(i, o, c),
         "ABAP-FIX-021" => p3::classify_021(i, o, c),
+        "ABAP-FIX-022" => p4::classify_022(i, o, c),
+        "ABAP-FIX-023" => p4::classify_023(i, o, c, f),
+        "ABAP-FIX-024" => p4::classify_024(i, o, c, f),
+        "ABAP-FIX-025" => p4::classify_025(i, o, c),
+        "ABAP-FIX-026" => p4::classify_026(i, o, c),
         "ABAP-FIX-004" => classify_004(i, o, c, group),
         "ABAP-FIX-005" => classify_005(i, o, c, group),
         "ABAP-FIX-007" => classify_007(i, o, c),

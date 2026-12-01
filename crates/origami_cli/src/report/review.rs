@@ -85,6 +85,17 @@ const REWRITE_NOTES: &[(&str, &str)] = &[
         "ABAP-FIX-021",
         "component values common to all rows of VALUE moved in front of the rows",
     ),
+    ("ABAP-FIX-022", "empty statement removed"),
+    ("ABAP-FIX-023", "empty visibility section removed"),
+    ("ABAP-FIX-024", "needless CLEAR of a local variable removed"),
+    (
+        "ABAP-FIX-025",
+        "chained declaration split into one statement per declaration",
+    ),
+    (
+        "ABAP-FIX-026",
+        "multiple assignment split into one assignment per statement",
+    ),
 ];
 
 /// The note of one rewrite.

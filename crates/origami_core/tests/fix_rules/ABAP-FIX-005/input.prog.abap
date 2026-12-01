@@ -54,6 +54,12 @@ CLASS lcl_calc IMPLEMENTATION.
     DIVIDE ls_struc-component BY lv_count.
     ADD:
       1 TO lv_count.
+    " chains whose colon follows the keyword
+    ADD: 1 TO lv_count, 2 TO lv_length.
+    SUBTRACT: lv_length FROM lv_count, 1 FROM lv_value.
+    MULTIPLY: lv_count BY 2, lv_value BY lv_length.
+    DIVIDE: lv_count BY 2, " the comment behind a comma stays behind the period
+            lv_value BY 3.
 
     " pragmas and comments near the anchors
     ADD 1 TO lv_count ##NEEDED.
@@ -68,8 +74,13 @@ CLASS lcl_calc IMPLEMENTATION.
       TO lv_count.
 
     " forms that stay as written
-    ADD: 1 TO lv_count, 2 TO lv_length.
     ADD 10 TO: lv_count, lv_length.
+    ADD: 1 TO lv_count, get_count( ) TO lv_length.
+    ADD: 1 TO lv_count, lv_length THEN lv_value UNTIL lv_off GIVING lv_len.
+    ADD: 1 TO lv_count, 2 TO lv_length ##NEEDED.
+    ADD: 1 TO lv_count, " the comment
+      2 " of the source
+      TO lv_length.
     ADD lv_count THEN lv_length UNTIL lv_value GIVING lv_off.
     ADD lv_count THEN lv_length UNTIL lv_value TO lv_off.
     ADD lv_count + 1 TO lv_length.

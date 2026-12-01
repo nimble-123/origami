@@ -2,8 +2,8 @@ REPORT zfix_all.
 
 PARAMETERS p_max TYPE i DEFAULT 10.
 DATA gv_flag TYPE abap_bool.
-DATA: gv_a TYPE i,
-      gv_b TYPE i.
+DATA gv_a    TYPE i.
+DATA gv_b    TYPE i.
 
 CLASS lcl_demo DEFINITION.
   PUBLIC SECTION.
@@ -42,6 +42,7 @@ CLASS lcl_demo IMPLEMENTATION.
     CHECK: lv_count = 1, NOT lv_other IS INITIAL.
     rv_ok = xsdbool( lv_count IS NOT INITIAL AND lv_other >= p_max ).
     lv_other = lv_count.
+    lv_other = 1.
 
     LOOP AT lt_items ASSIGNING <ls_item> WHERE table_line > p_max AND table_line IS NOT INITIAL.
       lv_count += 1.
@@ -65,7 +66,8 @@ CLASS lcl_demo IMPLEMENTATION.
     lv_count = lv_other.
     lv_other = lv_count ##NEEDED.
     MOVE EXACT lv_count TO lv_other.
-    MOVE: lv_count TO lv_other, lv_other TO lv_count.
+    lv_other = lv_count.
+    lv_count = lv_other.
     rv_ok = io_object->check( iv_a = 1 ).
     lv_count += 1.
     lv_count += 2.
@@ -90,8 +92,8 @@ CLASS lcl_demo IMPLEMENTATION.
       lv_count = 7.
     ENDIF.
     DATA ##NEEDED: lv_p TYPE i.
-    DATA: lv_c TYPE i,
-          lv_d TYPE i.
+    DATA lv_c      TYPE i.
+    DATA lv_d      TYPE i.
     SUBMIT zreport WITH p_flag EQ abap_true AND RETURN.
   ENDMETHOD.
 ENDCLASS.
@@ -143,7 +145,12 @@ CLASS lcl_more IMPLEMENTATION.
     DATA lv_flag  TYPE c LENGTH 1.
     DATA lv_text  TYPE c LENGTH 20.
 
+    " ABAP-FIX-024, then ABAP-FIX-003
+    CLEAR io_peer.
+
     " ABAP-FIX-006: next to ABAP-FIX-005
+    lv_value += 1.
+    lv_sum = lv_value.
     lv_sum += lv_value * 2.
     lv_sum = lv_sum + lv_value - 1.
     lv_sum -= 1.

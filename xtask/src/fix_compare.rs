@@ -244,6 +244,33 @@ const RULES: &[(&str, &str, &[&str])] = &[
             "macro-body",
         ],
     ),
+    ("ABAP-FIX-022", "EMPTY_COMMAND", &["comment", "macro-body"]),
+    (
+        "ABAP-FIX-023",
+        "EMPTY_SECTIONS",
+        &["include-warning", "macro-body"],
+    ),
+    (
+        "ABAP-FIX-024",
+        "NEEDLESS_CLEAR",
+        &["end-of-procedure", "assert-before", "comment", "macro-body"],
+    ),
+    (
+        "ABAP-FIX-025",
+        "DECLARATION_CHAIN",
+        &[
+            "structure",
+            "complex",
+            "pragma",
+            "colon-comment",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-026",
+        "EQUALS_SIGN_CHAIN",
+        &["comment", "pragma", "macro-body"],
+    ),
 ];
 
 /// The comparison operators among the reserved words.
@@ -386,6 +413,30 @@ pub(crate) struct Stmt {
 }
 
 impl Stmt {
+    /// A statement that holds nothing: what an input statement became when it
+    /// was removed.
+    pub(crate) fn empty(line: usize) -> Stmt {
+        Stmt {
+            line,
+            text: String::new(),
+            tokens: Vec::new(),
+            kinds: Vec::new(),
+            leading: Vec::new(),
+            trailing: Vec::new(),
+            lines: Vec::new(),
+            comments: Vec::new(),
+            lead: None,
+        }
+    }
+
+    /// Whether the two statements have the same token texts.
+    pub(crate) fn same_tokens(&self, other: &Stmt) -> bool {
+        self.tokens
+            .iter()
+            .map(|t| &t.0)
+            .eq(other.tokens.iter().map(|t| &t.0))
+    }
+
     /// The statement made of the tokens `idx` of this one.
     pub(crate) fn slice(&self, idx: &[usize]) -> Stmt {
         Stmt {
@@ -666,7 +717,8 @@ fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
         }
         "ABAP-FIX-002" => not_moves(&a, &b).is_some(),
         // the body, rewritten as a source of its own, is what ABAP Cleaner wrote
-        "ABAP-FIX-004" | "ABAP-FIX-005" | "ABAP-FIX-007" | "ABAP-FIX-008" | "ABAP-FIX-009" => {
+        "ABAP-FIX-004" | "ABAP-FIX-005" | "ABAP-FIX-007" | "ABAP-FIX-008" | "ABAP-FIX-009"
+        | "ABAP-FIX-022" | "ABAP-FIX-025" | "ABAP-FIX-026" => {
             x != y
                 && origami_fix::rule(id)
                     .and_then(|r| origami_fix::rewrite(x, &[r], crate::fix_oracle::RELEASE).text)
@@ -708,6 +760,9 @@ fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
             a != b && x == z
         }
         "ABAP-FIX-020" => words(&b, "&&") < words(&a, "&&") && y.contains('|'),
+        // fewer sections, fewer `CLEAR`s
+        "ABAP-FIX-023" => words(&b, "SECTION.") < words(&a, "SECTION."),
+        "ABAP-FIX-024" => b.len() < a.len() && a.iter().any(|w| w.trim_end_matches(':') == "CLEAR"),
         "ABAP-FIX-021" => b.len() < a.len() && words(&a, "VALUE") == words(&b, "VALUE"),
         "ABAP-FIX-015" => {
             let written = |w: &[&str]| words(w, "TYPE") + words(w, "LENGTH");
@@ -878,6 +933,11 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
     };
     let ours = text(&ours);
     let theirs = text(&format(&cleaned, &hint, &opts).output.unwrap_or(cleaned));
+    let theirs = if id == "ABAP-FIX-025" {
+        restore_comment_quotes(&input_text, &theirs)
+    } else {
+        theirs
+    };
     if norm(&ours) == norm(&theirs) {
         r.identical = true;
         return r;
@@ -906,9 +966,33 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         return r;
     };
     // ABAP Cleaner splits the chains of ABAP-FIX-004 and 005 into statements
-    // (`ProcessChains`): `sizes` says how many it made of each input statement.
-    let sizes: Vec<usize> = si.iter().map(|s| split_into(id, s)).collect();
-    if si.len() != so.len() || sizes.iter().sum::<usize>() != sc.len() {
+    // (`ProcessChains`) and removes or splits statements in the rules of
+    // ABAP-FIX-022 to 026: `sizes` says how many it made of each input
+    // statement, `own` how many origami made (F.6).
+    let sizes: Option<Vec<usize>> = if matches!(
+        id,
+        "ABAP-FIX-022" | "ABAP-FIX-023" | "ABAP-FIX-024" | "ABAP-FIX-025" | "ABAP-FIX-026"
+    ) {
+        crate::fix_classify::align(id, &si, &sc)
+    } else {
+        Some(si.iter().map(|s| split_into(id, s)).collect())
+    };
+    let own: Vec<usize> = {
+        let rule = origami_fix::rule(id).expect("registered rule");
+        let groups = origami_fix::rewrite(&input_text, &[rule], crate::fix_oracle::RELEASE).groups;
+        if groups.is_empty() {
+            vec![1; si.len()]
+        } else {
+            groups
+        }
+    };
+    let Some(sizes) = sizes.filter(|s| s.len() == si.len() && s.iter().sum::<usize>() == sc.len())
+    else {
+        let counts = format!("{} / {} / {} statements", si.len(), so.len(), sc.len());
+        r.diffs.push(diff(UNEXPLAINED, 0, "(file)", &counts, ""));
+        return r;
+    };
+    if own.len() != si.len() || own.iter().sum::<usize>() != so.len() {
         let counts = format!("{} / {} / {} statements", si.len(), so.len(), sc.len());
         r.diffs.push(diff(UNEXPLAINED, 0, "(file)", &counts, ""));
         return r;
@@ -919,26 +1003,43 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
             .push(diff(UNEXPLAINED, 0, "(file)", "(no block structure)", ""));
         return r;
     };
-    // ABAP Cleaner's statements of each input statement, as one
-    let cs: Vec<Stmt> = {
+    // the statements of each input statement, as one
+    let grouped = |stmts: &[Stmt], sizes: &[usize]| -> Vec<Stmt> {
         let mut at = 0;
         sizes
             .iter()
-            .map(|&n| {
+            .zip(&si)
+            .map(|(&n, i)| {
                 at += n;
-                Stmt::merge(&sc[at - n..at])
+                if n == 0 {
+                    Stmt::empty(i.line)
+                } else {
+                    Stmt::merge(&stmts[at - n..at])
+                }
             })
             .collect()
     };
-    for (k, (i, o)) in si.iter().zip(&so).enumerate() {
+    let (cs, os) = (grouped(&sc, &sizes), grouped(&so, &own));
+    // a comment that ABAP Cleaner or origami left in another place than the
+    // other removes or splits the statement it stands in front of: the
+    // statement after a differing one with the same tokens is not another
+    // difference
+    let mut after_comment = false;
+    for (k, (i, o)) in si.iter().zip(&os).enumerate() {
         let c = &cs[k];
         if norm(&o.text) == norm(&c.text) {
+            // a statement both removed does not end the comment's reach
+            after_comment &= o.tokens.is_empty() && c.tokens.is_empty();
+            continue;
+        }
+        if after_comment && o.same_tokens(c) {
+            after_comment = false;
             continue;
         }
         // ABAP-FIX-002's `not-case` and `realign` are letter case and
         // layout, which the comparison does not see.
         let key = match id {
-            _ if macro_body(&so, k) => classify_macro(id, o, c),
+            _ if macro_body(&os, k) => classify_macro(id, o, c),
             "ABAP-FIX-001" => classify_001(o, c),
             "ABAP-FIX-002" => classify_002(o, c),
             "ABAP-FIX-003" => classify_003(i, o, c, macro_structure[k]),
@@ -947,12 +1048,14 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
                     stmts: &si,
                     k,
                     ctx: &ctx,
-                    origami: &so,
+                    origami: &os,
                     cleaner: &cs,
                 };
                 classify(id, i, o, c, sizes[k], &file)
             }
         };
+        after_comment =
+            matches!(key, "comment" | "include-warning") && (sizes[k] == 0 || own[k] == 0);
         r.diffs.push(diff(key, i.line, &i.text, &o.text, &c.text));
     }
     if r.diffs.is_empty() {
@@ -960,6 +1063,35 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         r.diffs.push(diff(UNEXPLAINED, 0, "(end of file)", "", ""));
     }
     r
+}
+
+/// ABAP Cleaner's `DECLARATION_CHAIN` drops the `"` of comment lines that
+/// stand between the colon and the first element (`METHODS:` followed by ABAP
+/// Doc lines), which leaves them as code. Every line of `output` that is no
+/// comment and that is a comment line of `input` without its first character
+/// gets the character back, so that the comparison reads the comments as
+/// comments (the key `colon-comment`).
+fn restore_comment_quotes(input: &str, output: &str) -> String {
+    let comments: std::collections::HashSet<&str> = input
+        .lines()
+        .map(str::trim)
+        .filter_map(|l| l.strip_prefix('"'))
+        .collect();
+    let mut out: Vec<String> = output
+        .lines()
+        .map(|l| {
+            let t = l.trim();
+            if !t.is_empty() && !t.starts_with(['"', '*']) && comments.contains(t) {
+                format!("{}\"{t}", &l[..l.len() - l.trim_start().len()])
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    if output.ends_with('\n') {
+        out.push(String::new());
+    }
+    out.join("\n")
 }
 
 /// A statement for one TSV cell: lines trimmed, line breaks as `\n`.
@@ -1165,6 +1297,19 @@ mod tests {
                 "cl_abap_unit_assert=>assert_equals( exp = &2 act = &1 ).",
             ),
             ("ABAP-FIX-020", "&1 = &2 && 'a'.", "&1 = |{ &2 }a|."),
+            ("ABAP-FIX-022", "&1 = 1..", "&1 = 1."),
+            (
+                "ABAP-FIX-023",
+                "PUBLIC SECTION.\n  PRIVATE SECTION.",
+                "PUBLIC SECTION.",
+            ),
+            ("ABAP-FIX-024", "CLEAR: &1, &2.", "CLEAR: &2."),
+            (
+                "ABAP-FIX-025",
+                "DATA: &1 TYPE i, &2 TYPE i.",
+                "DATA &1 TYPE i. DATA &2 TYPE i.",
+            ),
+            ("ABAP-FIX-026", "&1 = &2 = &3.", "&2 = &3. &1 = &2."),
             (
                 "ABAP-FIX-021",
                 "&1 = VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) ).",
@@ -1175,6 +1320,19 @@ mod tests {
             // the same text on both sides is no change of the rule
             assert_eq!(body(rule, before, before), UNEXPLAINED, "{rule}");
         }
+    }
+
+    #[test]
+    fn comment_quotes_ABAP_Cleaner_dropped_come_back() {
+        let input = "METHODS:\n  \"! Convert it\n  \"! @parameter a | x\n  m,\n  \"! other\n  n.\n";
+        let output = "  ! Convert it\n  \"! @parameter a | x\nMETHODS m.\n  x = 1.\n";
+        assert_eq!(
+            restore_comment_quotes(input, output),
+            "  \"! Convert it\n  \"! @parameter a | x\nMETHODS m.\n  x = 1.\n"
+        );
+        // code that is no comment of the input stays, so do comments
+        assert_eq!(restore_comment_quotes(input, "x = 1.\n"), "x = 1.\n");
+        assert_eq!(restore_comment_quotes(input, "* other\n"), "* other\n");
     }
 
     #[test]

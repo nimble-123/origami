@@ -33,6 +33,7 @@ CLASS lcl_demo IMPLEMENTATION.
     CHECK: lv_count EQ 1, NOT lv_other IS INITIAL.
     rv_ok = xsdbool( NOT lv_count IS INITIAL AND lv_other GE p_max ).
     lv_other := lv_count.
+    lv_other = 1..
 
     LOOP AT lt_items ASSIGNING <ls_item> WHERE table_line GT p_max AND NOT table_line IS INITIAL.
       lv_count = lv_count + 1.
@@ -98,6 +99,7 @@ CLASS lcl_more DEFINITION.
     METHODS compute IMPORTING io_peer TYPE REF TO lcl_more.
     METHODS get RETURNING VALUE(rv_value) TYPE i.
     METHODS get_into IMPORTING iv_a TYPE i RETURNING VALUE(rv_value) TYPE i.
+  PROTECTED SECTION.
 ENDCLASS.
 
 CLASS lcl_more IMPLEMENTATION.
@@ -122,7 +124,11 @@ CLASS lcl_more IMPLEMENTATION.
     DATA lv_flag.
     DATA lv_text(20).
 
+    " ABAP-FIX-024, then ABAP-FIX-003
+    CLEAR: io_peer, lv_rows.
+
     " ABAP-FIX-006: next to ABAP-FIX-005
+    lv_sum = lv_value = lv_value + 1.
     lv_sum = lv_sum + lv_value * 2.
     lv_sum = lv_sum + lv_value - 1.
     SUBTRACT 1 FROM lv_sum.
