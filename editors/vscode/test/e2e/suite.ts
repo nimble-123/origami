@@ -9,10 +9,10 @@ import * as vscode from "vscode";
 
 type Test = [name: string, body: () => Promise<void>];
 
-async function openAndFormat(name: string, text: string): Promise<vscode.TextDocument> {
+async function openAndFormat(name: string, text: string, folder?: string): Promise<vscode.TextDocument> {
   const dir = process.env.ORIGAMI_E2E_WORKSPACE;
   assert.ok(dir, "ORIGAMI_E2E_WORKSPACE not set");
-  const file = path.join(dir, name);
+  const file = path.join(dir, folder ?? "", name);
   fs.writeFileSync(file, text);
   const doc = await vscode.workspace.openTextDocument(file);
   await vscode.window.showTextDocument(doc);
@@ -43,10 +43,10 @@ async function waitFor<T>(get: () => T | undefined, ms = 5000): Promise<T> {
   }
 }
 
-async function openFile(name: string, text: string): Promise<vscode.TextDocument> {
+async function openFile(name: string, text: string, folder?: string): Promise<vscode.TextDocument> {
   const dir = process.env.ORIGAMI_E2E_WORKSPACE;
   assert.ok(dir, "ORIGAMI_E2E_WORKSPACE not set");
-  const file = path.join(dir, name);
+  const file = path.join(dir, folder ?? "", name);
   fs.writeFileSync(file, text);
   const doc = await vscode.workspace.openTextDocument(file);
   await vscode.window.showTextDocument(doc);
@@ -66,6 +66,19 @@ function previewTabs(): number {
     .filter((t) => t.input instanceof vscode.TabInputTextDiff && t.input.modified.scheme === "origami-preview")
     .length;
 }
+
+/** A folder with an origami.toml; its documents get that configuration. */
+function folderWith(name: string, toml: string): string {
+  const dir = process.env.ORIGAMI_E2E_WORKSPACE;
+  assert.ok(dir, "ORIGAMI_E2E_WORKSPACE not set");
+  fs.mkdirSync(path.join(dir, name), { recursive: true });
+  fs.writeFileSync(path.join(dir, name, "origami.toml"), toml);
+  return name;
+}
+
+const FIX_SOURCE = "IF a EQ b.\nENDIF.\nCHECK NOT a IS INITIAL.\n";
+const FIX_RESULT = "IF a = b.\nENDIF.\nCHECK a IS NOT INITIAL.\n";
+const FIX_RULES = '[fix]\nrules = ["ABAP-FIX-001", "ABAP-FIX-002"]\n';
 
 const tests: Test[] = [
   [
@@ -193,6 +206,92 @@ const tests: Test[] = [
       await openFile("z_e2e_prev_ok.prog.abap", "lv_a = 1.\n");
       assert.equal(await vscode.commands.executeCommand<string>("origami.previewChanges"), "unchanged");
       assert.equal(activeDiff(), undefined);
+    },
+  ],
+  [
+    "Preview Fix shows the rewritten text, Apply makes the document equal to it",
+    async () => {
+      const folder = folderWith("fix_on", FIX_RULES);
+      const doc = await openFile("z_fix.prog.abap", FIX_SOURCE, folder);
+      assert.equal(await vscode.commands.executeCommand<string>("origami.previewFix"), "opened");
+      const diff = await waitFor(activeDiff);
+      const left = await vscode.workspace.openTextDocument(diff.original);
+      const right = await vscode.workspace.openTextDocument(diff.modified);
+      assert.equal(left.getText(), FIX_SOURCE);
+      assert.equal(right.getText(), FIX_RESULT);
+      assert.equal(doc.getText(), FIX_SOURCE, "preview changed the document");
+      assert.equal(await vscode.commands.executeCommand<string>("origami.applyPreview"), "applied");
+      assert.equal(doc.getText(), FIX_RESULT);
+      assert.ok(doc.isDirty, "document should stay unsaved");
+      await waitFor(() => (previewTabs() === 0 ? true : undefined));
+    },
+  ],
+  [
+    "formatting never runs fix",
+    async () => {
+      const folder = folderWith("fix_on", FIX_RULES);
+      const doc = await openAndFormat("z_fix_format.prog.abap", "if a EQ b.\nendif.\n", folder);
+      assert.equal(doc.getText(), "IF a EQ b.\nENDIF.\n");
+    },
+  ],
+  [
+    "Apply refuses when the document changed after Preview Fix",
+    async () => {
+      const folder = folderWith("fix_on", FIX_RULES);
+      const doc = await openFile("z_fix_stale.prog.abap", FIX_SOURCE, folder);
+      assert.equal(await vscode.commands.executeCommand<string>("origami.previewFix"), "opened");
+      const diff = await waitFor(activeDiff);
+      const we = new vscode.WorkspaceEdit();
+      we.insert(doc.uri, new vscode.Position(0, 0), "* edited\n");
+      assert.ok(await vscode.workspace.applyEdit(we));
+      assert.equal(await vscode.commands.executeCommand<string>("origami.applyPreview", diff.modified), "stale");
+      assert.equal(doc.getText(), "* edited\n" + FIX_SOURCE);
+    },
+  ],
+  [
+    "Preview Fix without a rule in origami.toml opens no diff",
+    async () => {
+      const folder = folderWith("fix_off", "line_width = 100\n");
+      const doc = await openFile("z_fix_off.prog.abap", FIX_SOURCE, folder);
+      assert.equal(await vscode.commands.executeCommand<string>("origami.previewFix"), "no-rewrite");
+      assert.equal(activeDiff(), undefined);
+      assert.equal(doc.getText(), FIX_SOURCE);
+    },
+  ],
+  [
+    "Preview Fix with a rule that needs abap_release warns (W102) and opens no diff",
+    async () => {
+      const folder = folderWith("fix_rel", '[fix]\nrules = ["ABAP-FIX-006"]\n');
+      const doc = await openFile("z_fix_rel.prog.abap", "a = a + 1.\n", folder);
+      assert.equal(await vscode.commands.executeCommand<string>("origami.previewFix"), "no-rewrite");
+      const diags = await waitFor(() => {
+        const d = vscode.languages.getDiagnostics(doc.uri);
+        return d.length > 0 ? d : undefined;
+      });
+      assert.equal(String(diags[0].code), "W102");
+    },
+  ],
+  [
+    "Preview Fix with an unknown rule in origami.toml reports it and opens no diff",
+    async () => {
+      const folder = folderWith("fix_bad", '[fix]\nrules = ["ABAP-FIX-099"]\n');
+      await openFile("z_fix_bad.prog.abap", FIX_SOURCE, folder);
+      assert.equal(await vscode.commands.executeCommand<string>("origami.previewFix"), "failed");
+      assert.equal(activeDiff(), undefined);
+    },
+  ],
+  [
+    "Preview Fix of a structural error opens no diff and reports it",
+    async () => {
+      const folder = folderWith("fix_on", FIX_RULES);
+      const doc = await openFile("z_fix_err.prog.abap", "lv_a   =   2\n", folder);
+      assert.equal(await vscode.commands.executeCommand<string>("origami.previewFix"), "error");
+      assert.equal(activeDiff(), undefined);
+      const diags = await waitFor(() => {
+        const d = vscode.languages.getDiagnostics(doc.uri);
+        return d.length > 0 ? d : undefined;
+      });
+      assert.equal(String(diags[0].code), "E003");
     },
   ],
 ];
