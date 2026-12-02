@@ -13,11 +13,22 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[features]
+# ABAP-FIX-038 and the name tables taken from ABAP Cleaner that it reads
+# (data/abap_cleaner_*_names.txt, converted by build.rs; about 3 MB in the
+# binary). The CLI and xtask turn it on; the WebAssembly playground does not.
+cds-names = []
+
 [dependencies]
 origami_syntax.workspace = true
 origami_abap.workspace = true
 origami_cds.workspace = true
 unicode-general-category.workspace = true
+
+[dev-dependencies]
+# The tests of this crate run with every rule and check, ABAP-FIX-038
+# included.
+origami_fix = { path = ".", features = ["cds-names"] }
 
 [lints]
 workspace = true
