@@ -10571,7 +10571,8 @@ Not verified:
 
 ABAP-FIX-038 and ABAP-FIX-039 are implemented; the numbers of ABAP-FIX-039
 below are those of `cargo xtask fix-compare` and `fix-oracle` (2026-12-02,
-"Differences" in its section), those of ABAP-FIX-038 follow its table. ADR 0001 listed
+"Differences" in its section), those of ABAP-FIX-038 are the simulation's in
+the table, and what the rule gave on the corpus follows the table. ADR 0001 listed
 `CAMEL_CASE_NAME` and `TYPO` as "not planned: scope, not proof"; the owner
 ordered both on 2026-12-02. What was run on 2026-12-02, for the
 specification:
@@ -10642,6 +10643,25 @@ as English. ABAP Cleaner corrects no ABAP Doc on the corpus and adds no
 `TODO` line in front of `MESSAGE`; all 23 `TODO` lines are for literals
 (`'A problem occured when reading the file'(001)`, and `french` in
 `'quail_with_french_salad…'`, where `_` separates words in a literal).
+
+**Results of ABAP-FIX-038** (the rule on the corpus, 2026-12-02, ABAP
+Cleaner 1.29.2). `cargo xtask fix-oracle`: 327 rewrites of the rule on the
+1,920 ABAP files, 0 problems (class `CASE_ONLY`); no rewrite of the rule is
+withdrawn (no W005 from ABAP-FIX-038 on the corpus, nor on 21 odd seeds of
+`cargo xtask stress 20000`, 420,000 mutated inputs). `cargo xtask
+fix-compare`: ABAP Cleaner changes 790 name parts in 39 files, origami 328 in
+41 files, 263 parts the same; 0 unexplained. Only ABAP Cleaner: `head-field`
+414, `short` 69, `view-not-sure` 43, `deviation` 1, `comment` 0,
+`custom-names` 0 (527 together, as in the simulation); only origami:
+`no-context` 65. The sum agrees with the simulation, the split does not:
+`fix-compare` tests the keys in the order `deviation`, then for a head
+`view-not-sure` and `head-field`, for a component `short`, so that a short
+field name as the first part of a word (`price`, `agency` in the rows of
+`VALUE`) is `head-field`; 37 parts that the simulation counted as `short` are
+`head-field` here. origami changes 328 parts, not 337, so `no-context` is 65,
+not 74; no rewrite was withdrawn, and the cause of the 9 parts was not
+searched further (the simulation used an approximation of origami's lexer
+and statements).
 
 **Data taken from ABAP Cleaner.** Three resources of the plug-in at tag
 `v1.29.2`, committed to `crates/origami_fix/data/` next to
