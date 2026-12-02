@@ -280,7 +280,7 @@ mod tests {
     fn rules_come_from_the_registry_with_their_texts_and_releases() {
         let v: serde_json::Value = serde_json::from_str(&rules_json()).unwrap();
         let rules = v.as_array().unwrap();
-        assert_eq!(rules.len(), 33);
+        assert_eq!(rules.len(), 36);
         assert!(
             rules
                 .iter()
@@ -289,6 +289,9 @@ mod tests {
         let find = |id: &str| rules.iter().find(|r| r["id"] == id).unwrap();
         assert_eq!(find("ABAP-FIX-006")["min_release"], "7.54");
         assert_eq!(find("ABAP-FIX-034")["min_release"], "7.02");
+        assert_eq!(find("ABAP-FIX-040")["min_release"], "7.02");
+        assert_eq!(find("ABAP-FIX-041")["min_release"], "7.02");
+        assert!(find("ABAP-FIX-042")["min_release"].is_null());
         assert!(find("ABAP-FIX-001")["min_release"].is_null());
         assert_eq!(find("CDS-FIX-001")["kinds"][0], "ddls");
     }

@@ -84,6 +84,27 @@ CLASS zcl_carrier_name IMPLEMENTATION.
 ENDCLASS.
 `,
   },
+  "fix-strings": {
+    label: "String functions, me->",
+    lang: "abap",
+    rules: ["ABAP-FIX-040", "ABAP-FIX-041", "ABAP-FIX-042"],
+    text: `CLASS zcl_carrier_name DEFINITION.
+  PUBLIC SECTION.
+    DATA mv_name TYPE string.
+    METHODS set_name IMPORTING iv_name TYPE string.
+ENDCLASS.
+
+CLASS zcl_carrier_name IMPLEMENTATION.
+  METHOD set_name.
+    DATA lv_name TYPE string.
+    lv_name = iv_name.
+    CONDENSE lv_name.
+    TRANSLATE lv_name TO UPPER CASE.
+    me->mv_name = lv_name.
+  ENDMETHOD.
+ENDCLASS.
+`,
+  },
   "fix-cds": {
     label: "Nested annotations (CDS)",
     lang: "cds",
