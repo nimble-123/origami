@@ -51,8 +51,9 @@ public class Compare {
     return p;
   }
 
-  /** ABAP Cleaner's rules that correspond to the 32 ABAP rules of
-   * `origami fix` (`RULES` in xtask/src/fix_compare.rs). */
+  /** ABAP Cleaner's rules that correspond to the 39 ABAP rewrite rules of
+   * `origami fix` (`RULES` in xtask/src/fix_compare.rs, without the warning
+   * rules ABAP-FIX-043 and 044, which change nothing). */
   static final Set<RuleID> FIX_RULES = EnumSet.of(
       RuleID.COMPARISON_OPERATOR, RuleID.NOT_IS, RuleID.CHAIN_OF_ONE, RuleID.MOVE_TO,
       RuleID.ADD_TO_ETC, RuleID.CALCULATION_ASSIGNMENT, RuleID.NEEDLESS_PARENTHESES,
@@ -64,7 +65,9 @@ public class Compare {
       RuleID.DECLARATION_CHAIN, RuleID.EQUALS_SIGN_CHAIN, RuleID.CHECK_IN_LOOP,
       RuleID.CHECK_OUTSIDE_LOOP, RuleID.EXIT_OUTSIDE_LOOP, RuleID.IF_BLOCK_AT_LOOP_END,
       RuleID.IF_BLOCK_AT_METHOD_END, RuleID.COMMENT_TYPE, RuleID.END_OF_COMMENT,
-      RuleID.PSEUDO_COMMENT);
+      RuleID.PSEUDO_COMMENT, RuleID.ASSERT_EQUALS_BOOLEAN, RuleID.ASSERT_EQUALS_SUBRC,
+      RuleID.CAMEL_CASE_NAME, RuleID.TYPO, RuleID.CONDENSE, RuleID.TRANSLATE,
+      RuleID.SELF_REFERENCE_ME);
 
   /** The default profile with only FIX_RULES active, with their default
    * options; with `layout`, also the rules of the layout profile. Used by
