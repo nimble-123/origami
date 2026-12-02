@@ -31,8 +31,8 @@ equal when all of these hold:
 ## 2. What happens on a violation
 
 Before the check, the printer keeps own-line `"` comment lines within 255
-characters itself: one that formatting would lengthen past 255, while its
-input line was not, keeps its text and is indented only as far as it fits
+characters itself: one that formatting would lengthen past 255, and whose
+text alone fits, keeps its text and is indented only as far as it fits
 (ABAP-COMMENT-003, W002 for the line). Its unit is formatted as usual. The
 check below still verifies the output; it covers every other line.
 
