@@ -45,8 +45,12 @@ mod abap_fix_031;
 mod abap_fix_032;
 mod abap_fix_033;
 mod abap_fix_034;
+mod abap_fix_040;
+mod abap_fix_041;
+mod abap_fix_042;
 mod cds_fix_001;
 mod context;
+mod e5;
 mod terms;
 
 use crate::cds::CdsCheckFn;
@@ -86,6 +90,9 @@ pub static CHECKS: &[(&str, CheckFn)] = &[
     ("ABAP-FIX-032", abap_fix_032::check),
     ("ABAP-FIX-033", abap_fix_033::check),
     ("ABAP-FIX-034", abap_fix_034::check),
+    ("ABAP-FIX-040", abap_fix_040::check),
+    ("ABAP-FIX-041", abap_fix_041::check),
+    ("ABAP-FIX-042", abap_fix_042::check),
 ];
 
 /// Every check of a CDS rule by rule ID, in ID order. A CDS rule without an
