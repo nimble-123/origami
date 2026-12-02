@@ -172,11 +172,21 @@ Word texts are compared without regard to letter case.
 * **Inline declaration.** The `WORD` `DATA` or `FINAL`, a glued `(`, a glued
   `WORD` and a glued `)`: `DATA(lv_x)`, `FINAL(lv_x)`.
 * **Variable name.** The variable name of a `WORD` is its text up to the
-  first `-`, or its whole text if it has none: `ls_s` for `ls_s-comp`.
-  Variable names are compared without regard to letter case. A name (see
-  "Data object") says that a word is not a number; its variable name says
-  which data object it starts from. The rules compare the variable names of
-  any words with that of a target that is a name.
+  first `-` or `+`, or its whole text if it has neither: `ls_s` for
+  `ls_s-comp`, `lv_x` for `lv_x+2`. The lexer keeps an offset in the word
+  and gives the length a glued bracket of its own: `lv_x+2(3)` is the
+  `WORD` `lv_x+2`, `(`, `3`, `)`; `lv_x(3)` is `lv_x`, `(`, `3`, `)`;
+  `<fs>+2(1)` and `ls_s-comp+2(1)` start with the `WORD`s `<fs>+2` and
+  `ls_s-comp+2`. Variable names are compared without regard to letter case.
+  A name (see "Data object") says that a word is not a number; its variable
+  name says which data object it starts from.
+* **Names.** A `WORD` names a variable name N when its own variable name is
+  N, or when the variable name of the text after one of its `+` is N (an
+  offset given by a variable): `lv_x`, `lv_x-comp`, `lv_x+2`, `lv_y+lv_x`
+  and `ls_s-comp+lv_x` all name `lv_x`. A length given by a variable is a
+  `WORD` of its own inside the glued bracket. Where a rule asks whether a
+  variable is used, it asks which `WORD`s name the variable name of its
+  target.
 * **Tail.** The `PRAGMA` tokens directly in front of a statement's period;
   there may be none. A rule that rewrites up to the end of a statement
   leaves the tail and the period where they are.
@@ -2735,8 +2745,8 @@ hold:
    position, and the second token is the free `WORD` `OBJECT`.
 2. The statement contains no `COLON` and no `COMMA` token.
 3. The third token O, the target, is a name (section "Terms", "Data
-   object") that is not glued, does not start with `<` and contains no `-`,
-   and the token after O is the period or not glued.
+   object") that is not glued, does not start with `<` and contains no `-`
+   and no `+`, and the token after O is the period or not glued.
 4. After O follow, in this order and with nothing else between them:
    optionally the free `WORD` `TYPE` and a `WORD` K, the class, whose next
    token is the period or not glued; optionally the free `WORD`
@@ -2752,10 +2762,10 @@ hold:
    block that encloses it is one of these, at any nesting depth.
 8. No `WORD` of the statement after O, and no `WORD` of the statements
    between the procedure's opener and the statement except the first token
-   of the chain element that declares O, has O's variable name. No
-   verbatim token of the file contains O's text as a word: bounded on both
-   sides by the start or end of the token or by a character that is not a
-   letter, a digit or `_` (any letter case).
+   of the chain element that declares O, names O's variable name (section
+   "Terms", "Names"). No verbatim token of the file contains O's text as a
+   word: bounded on both sides by the start or end of the token or by a
+   character that is not a letter, a digit or `_` (any letter case).
 9. No statement of the procedure in front of the statement has the lead
    word `ASSIGN` and contains a `(` that is not glued to the token before it
    (a dynamic name: `ASSIGN (lv_name) TO <fs>`).
@@ -3304,10 +3314,12 @@ these hold:
    R there is no inline declaration (section "Terms") at any depth.
 5. After R follow a `WORD` r that is not glued, the free `WORD` `=`, the
    receiver X and the `)` of B. X is an inline declaration, or a single
-   name (section "Terms", "Data object") that does not start with `<`.
-6. If X is a name: no `WORD` in B in front of R has X's variable name,
-   except a `WORD` directly followed by a free `WORD` `=` (a formal
-   parameter).
+   name (section "Terms", "Data object") that does not start with `<` and
+   contains no `+`.
+6. If X is a name: no `WORD` in B in front of R names X's variable name
+   (section "Terms", "Names"), except a `WORD` directly followed by a free
+   `WORD` `=` (a formal parameter). An offset counts: `IMPORTING e =
+   lv_x+2(1)` and `e = lv_y+lv_x(1)` name `lv_x`.
 7. The statement lies in a procedure and in no block opened by `TRY`, at
    any nesting depth. X is an inline declaration or a local variable (section
    "Terms").
@@ -3382,10 +3394,12 @@ Condition 5 restricts X to a variable or a component of a structure. The
 documentation does not say when the actual parameter of `RECEIVING` is
 resolved; for a field symbol or a reference the method could change which
 data object it designates, and the two forms could then write to different
-places. Condition 6: in which order the outputs of `IMPORTING` and
-`RECEIVING` are assigned is not documented, so a receiver that also takes
-an output stays. Condition 1 keeps the call the whole statement: `RECEIVING`
-is only possible in a standalone call. Condition 8 asks for what section
+places; an offset in X (`lv_x+2`, `ls_s-a+lv_off`) stays for the same
+reason, since the method could change a variable offset. Condition 6: in
+which order the outputs of `IMPORTING` and `RECEIVING` are assigned is not
+documented, so a receiver that also takes an output, whole or in part,
+stays. Condition 1 keeps the call the whole statement: `RECEIVING` is only
+possible in a standalone call. Condition 8 asks for what section
 "Comments of removed and moved tokens" needs and keeps comment lines
 between the parameters, often commented-out parameters, inside the
 bracket; moving them in front of the statement with X would separate them
@@ -3396,8 +3410,9 @@ from the call.
 * `EXCEPTIONS` in the call, another inline declaration in it: condition 4.
 * `CALL METHOD … ( … RECEIVING … )`: its first token is `CALL` in keyword
   position (condition 1); ABAP-FIX-012 removes `CALL METHOD` first.
-* A receiver that is a field symbol, has a selector or a table expression,
-  or is an output parameter as well: conditions 5 and 6.
+* A receiver that is a field symbol, has a selector, a table expression or
+  an offset, or is an output parameter as well, also with an offset or as
+  an offset: conditions 5 and 6.
 * A receiver that is an attribute, a global variable or a parameter, or a
   statement in a `TRY` block or outside a procedure: condition 7.
 * Comments on the moved part and pragmas in it: condition 8.
@@ -3429,6 +3444,7 @@ lo_obj->m( RECEIVING r = lv_x EXCEPTIONS failed = 1 ).     " condition 4
 lo_obj->m( IMPORTING e = DATA(lv_e) RECEIVING r = lv_x ).  " condition 4
 lo_obj->m( RECEIVING r = <ls_line>-value ).                " condition 5
 lo_obj->m( IMPORTING e = lv_x RECEIVING r = lv_x ).        " condition 6
+lo_obj->m( IMPORTING e = lv_x+2(1) RECEIVING r = lv_x ).   " condition 6
 lo_obj->m( RECEIVING r = mv_attribute ).                   " condition 7
 lo_obj->m(
 *   iv_mode = 'A'
@@ -5577,10 +5593,14 @@ statement.
    `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS` or `CLEAR`: S stands at the
    start of the procedure, behind declarations and other `CLEAR`s only.
 3. An element E is **needless** when it is one `WORD` V, a name (section
-   "Terms", "Data object") without `-`, that does not start with `<`, and:
+   "Terms", "Data object") without `-` and without `+`, that does not
+   start with `<`, and:
    * V is a local variable for S (section "Terms"), and the chain element
      that declares it contains no free `WORD` `VALUE` other than in `VALUE
      IS INITIAL`;
+   * no `WORD` of a `CLEAR` statement in front of S in the procedure names
+     V's variable name (section "Terms", "Names"): `CLEAR v WITH 'A'.`,
+     `CLEAR v+2(1) WITH 'A'.` and `CLEAR v+3(4).` are such statements;
    * the next statement after S, with the `PRAGMA` tokens at its start
      skipped, does not start with a `WORD` in name position whose text
      starts with V's text followed by `-` (an assignment to a component of
@@ -5618,11 +5638,17 @@ A local variable lives only during one call of its procedure and starts
 initial in each (section "Terms", "Local variable", and ABAP-FIX-010,
 "Why the conditions"; `STATICS` are not local variables). In
 front of S stand only declarations and other `CLEAR`s (condition 2), and
-no statement in front of S can set V: declarations execute nothing, and a
-`CLEAR` of another data object reaches V only through a field symbol or
-reference to V, which nothing has set yet. So V holds its initial value
-when S runs, and the `CLEAR` changes nothing. Condition 3 takes only the
-variable itself, not a component (`ls_s-a`), a field symbol or a
+no statement in front of S can set V: declarations execute nothing, a
+`CLEAR` that names V is excluded by condition 3, and a `CLEAR` of another
+data object reaches V only through a field symbol or reference to V, which
+nothing has set yet. So V holds its initial value when S runs, and the
+`CLEAR` changes nothing. A `CLEAR` in front that names V can leave V not
+initial: `CLEAR v WITH val` replaces "all places in `dobj`" with the first
+character or byte of `val` (topic `ABAPCLEAR`), on an offset (`v+2(1)`)
+some of them; and topic `ABENOFFSET_LENGTH` gives an offset of a structure
+the type `c`, so `CLEAR s+3(4).` writes blanks into a component of type
+`n`, whose initial value is zeros. Condition 3 takes only the variable
+itself, not a component (`ls_s-a`), a field symbol or a
 dereference, as ABAP Cleaner does (lines 209 to 213), and only the plain
 form of `CLEAR` (no `WITH`, no `WITH NULL`: the element is one word,
 lines 183 to 185). The structure before an assignment to one of its
@@ -5648,7 +5674,11 @@ comments and leaves those statements.
   condition 2.
 * Parameters, attributes, global variables, `STATICS`, structures declared
   with `BEGIN OF`, variables declared with a `VALUE`: condition 3.
-* Components, field symbols, dereferences, `CLEAR … WITH …`: condition 3.
+* Components, field symbols, dereferences, offsets, `CLEAR … WITH …`:
+  condition 3.
+* A variable that a `CLEAR` in front names, also by a `CLEAR` without
+  `WITH`: condition 3. Of `CLEAR v. CLEAR v.` the first goes in one pass
+  and the second in the next.
 * A structure assigned to by the next statement: condition 3.
 * Comments on what would be removed, pragmas: conditions 1 and 5.
 * `CLEAR` at the end of a procedure (ABAP Cleaner's comment).
@@ -5693,6 +5723,10 @@ CLEAR lv_count.                          " not at the start: condition 2
 
 DATA lv_flag TYPE abap_bool VALUE abap_true.
 CLEAR lv_flag.                           " VALUE: condition 3
+
+DATA lv_text TYPE c LENGTH 5.
+CLEAR lv_text+2(1) WITH 'A'.
+CLEAR lv_text.                           " a CLEAR in front: condition 3
 ```
 
 **Interaction.** ABAP-FIX-003 removes the colon of what remains as a chain

@@ -109,7 +109,10 @@ fn shape(terms: &Terms, k: usize, stmt: &Range<usize>) -> Option<Shape> {
     let x_start = r + 2;
     let (x_end, inline) = match inline_declaration(terms, x_start, close) {
         Some(end) => (end, true),
-        None if terms.is_name(x_start) && !terms.text(x_start).starts_with('<') => {
+        None if terms.is_name(x_start)
+            && !terms.text(x_start).starts_with('<')
+            && !terms.text(x_start).contains('+') =>
+        {
             (x_start + 1, false)
         }
         None => return None,
@@ -301,6 +304,11 @@ mod tests {
         none("  lo->m( IMPORTING e = LV_COUNT RECEIVING r = lv_count ).\n");
         none("  lo->m( a = lv_count RECEIVING r = lv_count ).\n");
         none("  DATA ls_s TYPE zs.\n  lo->m( a = ls_s-x RECEIVING r = ls_s-y ).\n");
+        // with an offset and a length, or as the offset of another word
+        none("  lo->m( IMPORTING e = lv_count+2(1) RECEIVING r = lv_count ).\n");
+        none("  lo->m( IMPORTING e = lv_count+2 RECEIVING r = lv_count ).\n");
+        none("  lo->m( IMPORTING e = lv_y+lv_count(1) RECEIVING r = lv_count ).\n");
+        none("  DATA ls_s TYPE zs.\n  lo->m( IMPORTING e = ls_s-x+1(1) RECEIVING r = ls_s-y ).\n");
         // a formal parameter named like the receiver is no use
         case(
             "  lo->m( lv_count = 1 RECEIVING r = lv_count ).\n",
@@ -377,6 +385,9 @@ mod tests {
         none("  lo->m( RECEIVING r = <lv_count> ).\n");
         none("  lo->m( RECEIVING r = lo2->x ).\n");
         none("  lo->m( RECEIVING r = lv_count(2) ).\n");
+        // an offset without a length: the method could change `mv_off`
+        none("  lo->m( RECEIVING r = lv_count+2 ).\n");
+        none("  DATA ls_s TYPE zs.\n  lo->m( RECEIVING r = ls_s-x+mv_off ).\n");
         none("  lo->m( RECEIVING r =lv_count ).\n");
         none("  lo->m( RECEIVING =lv_count ).\n");
     }
