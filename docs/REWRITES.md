@@ -10433,16 +10433,18 @@ letter case), and for ABAP-FIX-039 a comparison by comment and word, as
 `fix_compare_comments.rs` does for ABAP-FIX-032 to 034, with ABAP Cleaner's
 added `TODO` lines counted as `literal-todo` or `message-todo`.
 
+Decided by the owner (2026-12-02): the data stays in `origami_fix`, and the
+crate's `license` field is `(MIT OR Apache-2.0) AND Apache-2.0`: its code
+is under "MIT OR Apache-2.0" as before, the data files taken from ABAP
+Cleaner are under Apache-2.0 only. The other crates keep "MIT OR
+Apache-2.0".
+
 Open for the owner:
 
 * ABAP-FIX-039 and British spellings: ABAP Cleaner converts them by
   default. The first version has no per-rule options ("Configuration"); the
   rule corrects typos only. Converting would need an option (and the 34
   pairs of `frequent_british_english.txt` committed as a fourth file).
-* The licence of `origami_fix`: with the data, the crate contains files
-  under Apache-2.0 only; its `license` field "MIT OR Apache-2.0" would
-  become `(MIT OR Apache-2.0) AND Apache-2.0`, or the data could live in a
-  crate of its own.
 * Size: the two name tables add about 6.4 MB to the repository, about 2.8
   MB to the published crate, and to the binary either 6.4 MB (the text
   included as is) or about 3 MB (378,633 values of 8 bytes, converted when

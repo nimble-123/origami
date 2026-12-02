@@ -3,7 +3,9 @@ name = "origami_fix"
 description = "Rewrite engine of the origami ABAP formatter: rules, independent checks and fallback for origami fix"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+# The code is under "MIT OR Apache-2.0"; the data files taken from ABAP Cleaner
+# in `data/` are under Apache-2.0 only (see THIRD_PARTY_NOTICES.md).
+license = "(MIT OR Apache-2.0) AND Apache-2.0"
 rust-version.workspace = true
 repository.workspace = true
 documentation.workspace = true
@@ -15,6 +17,7 @@ categories.workspace = true
 origami_syntax.workspace = true
 origami_abap.workspace = true
 origami_cds.workspace = true
+unicode-general-category.workspace = true
 
 [lints]
 workspace = true
