@@ -35,5 +35,7 @@ ABAP-FIX-034	PSEUDO_COMMENT	61	58	1886	29	0	8	0	mid-statement 3, several-blanks 
 ABAP-FIX-040	CONDENSE	42	35	1882	29	0	16	0	inheriting 9, type-unknown 3, field-symbol 1, inline 3, chain 0, comment 0, macro-body 0			
 ABAP-FIX-041	TRANSLATE	13	12	1888	29	0	4	0	chain 1, inheriting 1, type-unknown 0, field-symbol 0, inline 2, duplicate-from 0, blank-from 0, comment 0, macro-body 0			
 ABAP-FIX-042	SELF_REFERENCE_ME	48	34	1868	29	0	105	0	signature 32, opener-pragma 54, where 3, not-closed 7, definition-load 8, expression-name 0, macro-body 1	603	512	504
+ABAP-FIX-043	UNUSED_PARAMETERS	84	60	1856	29	0	118	0	literal 44, mentioned 6, not-assigned 4, empty 51, dynamic 7, unrecognized 0, macro 0, type-named 4, needed 2, interface-method 0	330	212	212
+ABAP-FIX-044	UNUSED_VARIABLES	287	87	1627	29	0	1639	0	assigned 744, inline 836, not-analysable 51, literal 2, shared-name 1, mentioned 5, event-block 0	2040	401	401
 CDS-FIX-001	DDL_ANNO_NESTING	94	30	96	1	0	260	0	sort 257, array-element 1, file-kind 2, comment 0	304	178	44
 CDS-FIX-001-keep	DDL_ANNO_NESTING (SortOrder keep as is)	31	30	187	1	0	2	0	sort 0, array-element 1, file-kind 1, comment 0	179	178	177

@@ -96,7 +96,7 @@ if (process.argv[3]) {
     take(w.fix(...put(source), cds ? 1 : 0, 120, 2, 0, 0, ...put(JSON.stringify({ rules, release }))));
 
   const list = take(w.rules());
-  assert.equal(list.length, 36);
+  assert.equal(list.length, 38);
   assert.ok(list.every((r) => r.text && Array.isArray(r.kinds)), "every rule has a text and kinds");
   assert.equal(list.find((r) => r.id === "ABAP-FIX-006").min_release, "7.54");
   assert.equal(list.find((r) => r.id === "ABAP-FIX-001").min_release, null);
@@ -116,6 +116,15 @@ if (process.argv[3]) {
   assert.equal(f.output, "a = a + 1.\n");
   assert.equal(f.diagnostics[0].code, "W102");
   assert.equal(fix("a = a + 1.\n", ["ABAP-FIX-006"], "7.54").output, "a += 1.\n");
+  // A warning rule reports a diagnostic and changes nothing.
+  const unused = "FORM f.\n  DATA lv_a TYPE i.\n  WRITE 1.\nENDFORM.\n";
+  f = fix(unused, ["ABAP-FIX-044"]);
+  assert.equal(f.output, fix(unused, []).output);
+  assert.equal(f.rewrites.length, 0);
+  assert.equal(f.diagnostics[0].code, "W007");
+  assert.equal(f.diagnostics[0].line, 2);
+  assert.equal(f.diagnostics[0].message, "ABAP-FIX-044: variable `LV_A` is never used");
+  assert.equal(fix(unused, []).diagnostics.length, 0);
   // CDS.
   f = fix("@A.b.c: 1\n@A.b.d: 2\ndefine view entity Z as select from t { key a }\n", ["CDS-FIX-001"], null, true);
   assert.equal(f.rewrites[0].rule, "CDS-FIX-001");

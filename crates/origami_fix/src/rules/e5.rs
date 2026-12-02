@@ -11,7 +11,7 @@
 
 use super::blocks::Blocks;
 use super::shared::{elements, inline_declaration, tail_start};
-use super::structure_level::{is_pair, lead_at};
+use super::structure_level::{balance, is_pair, lead_at};
 use super::terms::Terms;
 use crate::Step;
 use origami_abap::block_pairs::Role;
@@ -50,6 +50,39 @@ pub struct Entry {
     /// The declaring statement; P's opener for a parameter.
     pub stmt: usize,
     pub ty: Ty,
+    /// The token of the name.
+    pub token: usize,
+    /// The tokens of the declaration: the element of a declaration
+    /// statement (a `BEGIN OF` group up to its `END OF`), the inline
+    /// declaration, the name of an expression name or a parameter.
+    pub extent: Range<usize>,
+    /// The entry is read from an element of a declaration statement
+    /// ("Entries", item 1), not an inline declaration, expression name or
+    /// parameter.
+    pub declaration: bool,
+}
+
+/// A parameter of a method element ("Signature").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Param {
+    /// The token of the name.
+    pub token: usize,
+    pub ty: Ty,
+    /// The section: the index in `IMPORTING`, `EXPORTING`, `CHANGING`,
+    /// `RETURNING`.
+    pub section: usize,
+    /// The token of `VALUE` or `REFERENCE` when the name stands inside
+    /// `VALUE( )` or `REFERENCE( )`.
+    pub wrapper: Option<usize>,
+}
+
+/// The declaration E5 finds for a method implementation `METHOD m.`: the
+/// chain element of its `METHODS` or `CLASS-METHODS` statement and the
+/// parameters it reads.
+#[derive(Debug, Clone)]
+pub struct MethodDeclaration {
+    pub element: Range<usize>,
+    pub params: Vec<Param>,
 }
 
 impl Entry {
@@ -327,6 +360,13 @@ impl<'a> Locals<'a> {
     /// the tokens of the names and their types; and whether the element has
     /// a free `FOR` and no `WORD` `TESTING` (read as `FOR EVENT`).
     fn method_parameters(&self, e: &Range<usize>) -> (Vec<(usize, Ty)>, bool) {
+        let (found, event) = self.method_params(e);
+        (found.into_iter().map(|p| (p.token, p.ty)).collect(), event)
+    }
+
+    /// Like [`Self::method_parameters`], with the section and the wrapper
+    /// of each parameter.
+    fn method_params(&self, e: &Range<usize>) -> (Vec<Param>, bool) {
         let terms = self.terms;
         let has_for = e.clone().any(|i| terms.free_is(i, "FOR"));
         let has_testing = e.clone().any(|i| self.word_is(i, "TESTING"));
@@ -336,24 +376,25 @@ impl<'a> Locals<'a> {
                 || terms.free_is(i, "RAISING")
                 || terms.free_is(i, "EXCEPTIONS")
         };
-        let mut found: Vec<(usize, Ty)> = Vec::new();
-        let add = |found: &mut Vec<(usize, Ty)>, i: usize, ty: Ty| match found
-            .iter_mut()
-            .find(|(t, _)| *t == i)
-        {
-            Some(old) => {
-                if old.1 == Ty::Unknown {
-                    old.1 = ty;
+        let mut found: Vec<Param> = Vec::new();
+        let mut at: HashMap<usize, usize> = HashMap::new();
+        let mut add = |found: &mut Vec<Param>, p: Param| match at.get(&p.token) {
+            Some(&n) => {
+                if found[n].ty == Ty::Unknown {
+                    found[n].ty = p.ty;
                 }
             }
-            None => found.push((i, ty)),
+            None => {
+                at.insert(p.token, found.len());
+                found.push(p);
+            }
         };
         let mut i = e.start;
         while i < e.end {
-            if !SECTIONS.iter().any(|w| terms.free_is(i, w)) {
+            let Some(section) = SECTIONS.iter().position(|w| terms.free_is(i, w)) else {
                 i += 1;
                 continue;
-            }
+            };
             let importing = terms.free_is(i, "IMPORTING");
             let from = i + 1;
             let to = (from..e.end).find(|&j| is_stop(j)).unwrap_or(e.end);
@@ -368,7 +409,17 @@ impl<'a> Locals<'a> {
                     && close == j + 3
                     && terms.kind(j + 2) == WORD
                 {
-                    add(&mut found, j + 2, parameter_type(terms, close + 1, to));
+                    let ty = parameter_type(terms, close + 1, to);
+                    let wrapper = Some(j);
+                    add(
+                        &mut found,
+                        Param {
+                            token: j + 2,
+                            ty,
+                            section,
+                            wrapper,
+                        },
+                    );
                 }
             }
             for j in terms.at_depth_0(from..to) {
@@ -381,19 +432,31 @@ impl<'a> Locals<'a> {
                     } else {
                         Ty::Unknown
                     };
-                    add(&mut found, j, ty);
+                    let p = Param {
+                        token: j,
+                        ty,
+                        section,
+                        wrapper: None,
+                    };
+                    add(&mut found, p);
                 }
             }
             if importing && event {
                 for j in from..to {
                     if terms.kind(j) == WORD {
-                        add(&mut found, j, Ty::Unknown);
+                        let p = Param {
+                            token: j,
+                            ty: Ty::Unknown,
+                            section,
+                            wrapper: None,
+                        };
+                        add(&mut found, p);
                     }
                 }
             }
             i = to;
         }
-        found.sort_by_key(|&(i, _)| i);
+        found.sort_by_key(|p| p.token);
         (found, event)
     }
 
@@ -424,69 +487,93 @@ impl<'a> Locals<'a> {
         out
     }
 
-    /// P's signature, when it is known: the parameters as token and type.
-    fn signature(&self, opener: usize) -> Option<Vec<(usize, Ty)>> {
+    /// The element of the `METHODS` or `CLASS-METHODS` statement that
+    /// declares the method whose opener is statement `opener`, when its
+    /// signature is known ("Signature"), and whether the opener is `METHOD
+    /// i~m.`.
+    fn method_element(&self, opener: usize) -> Option<(Range<usize>, bool)> {
         let (step, terms) = (self.step, self.terms);
         let stmt = &step.statements[opener];
+        let kinds = |ks: &[u16]| {
+            stmt.len() == ks.len() && stmt.clone().zip(ks).all(|(i, &k)| terms.kind(i) == k)
+        };
+        let (element, interface) = if kinds(&[WORD, WORD, PERIOD]) {
+            let m = self.text(stmt.start + 1);
+            let class = self.blocks.parent(opener)?;
+            let c = &step.statements[class];
+            if !(c.len() == 4
+                && c.clone()
+                    .map(|i| terms.kind(i))
+                    .eq([WORD, WORD, WORD, PERIOD])
+                && self.word_is(c.start, "CLASS")
+                && self.word_is(c.start + 2, "IMPLEMENTATION"))
+            {
+                return None;
+            }
+            let name = self.text(c.start + 1).to_ascii_lowercase();
+            let file = self.file();
+            let mut opens = file
+                .class_definitions
+                .get(&name)?
+                .iter()
+                .copied()
+                .filter(|&k| self.opens_block(k));
+            let (Some(def), None) = (opens.next(), opens.next()) else {
+                return None;
+            };
+            (self.method_elements(def, m), false)
+        } else if kinds(&[WORD, WORD, SELECTOR, WORD, PERIOD]) {
+            let name = self.text(stmt.start + 1).to_ascii_lowercase();
+            let m = self.text(stmt.start + 3);
+            let found = self.file().interfaces.get(&name)?;
+            let [only] = found.as_slice() else {
+                return None;
+            };
+            (self.method_elements(*only, m), true)
+        } else {
+            return None;
+        };
+        let [e] = element.as_slice() else {
+            return None;
+        };
+        // a redefinition, a handler of RAP
+        if e.clone().any(|i| terms.free_is(i, "REDEFINITION")) {
+            return None;
+        }
+        for i in e.clone() {
+            if terms.free_is(i, "FOR")
+                && !(i + 1 < e.end
+                    && (self.word_is(i + 1, "TESTING") || self.word_is(i + 1, "EVENT")))
+            {
+                return None;
+            }
+        }
+        Some((e.clone(), interface))
+    }
+
+    /// The declaration of the method whose opener is statement `opener`,
+    /// when the opener is exactly `METHOD m.` and the signature is known
+    /// ("Signature"); not for `METHOD i~m.`.
+    pub fn method_declaration(&self, opener: usize) -> Option<MethodDeclaration> {
+        if self.blocks.lead(opener) != Some("METHOD") {
+            return None;
+        }
+        let (element, interface) = self.method_element(opener)?;
+        if interface {
+            return None;
+        }
+        let params = self.method_params(&element).0;
+        Some(MethodDeclaration { element, params })
+    }
+
+    /// P's signature, when it is known: the parameters as token and type.
+    fn signature(&self, opener: usize) -> Option<Vec<(usize, Ty)>> {
         match self.blocks.lead(opener)? {
             "METHOD" => {
-                let kinds = |ks: &[u16]| {
-                    stmt.len() == ks.len() && stmt.clone().zip(ks).all(|(i, &k)| terms.kind(i) == k)
-                };
-                let element = if kinds(&[WORD, WORD, PERIOD]) {
-                    let m = self.text(stmt.start + 1);
-                    let class = self.blocks.parent(opener)?;
-                    let c = &step.statements[class];
-                    if !(c.len() == 4
-                        && c.clone()
-                            .map(|i| terms.kind(i))
-                            .eq([WORD, WORD, WORD, PERIOD])
-                        && self.word_is(c.start, "CLASS")
-                        && self.word_is(c.start + 2, "IMPLEMENTATION"))
-                    {
-                        return None;
-                    }
-                    let name = self.text(c.start + 1).to_ascii_lowercase();
-                    let file = self.file();
-                    let mut opens = file
-                        .class_definitions
-                        .get(&name)?
-                        .iter()
-                        .copied()
-                        .filter(|&k| self.opens_block(k));
-                    let (Some(def), None) = (opens.next(), opens.next()) else {
-                        return None;
-                    };
-                    self.method_elements(def, m)
-                } else if kinds(&[WORD, WORD, SELECTOR, WORD, PERIOD]) {
-                    let name = self.text(stmt.start + 1).to_ascii_lowercase();
-                    let m = self.text(stmt.start + 3);
-                    let found = self.file().interfaces.get(&name)?;
-                    let [only] = found.as_slice() else {
-                        return None;
-                    };
-                    self.method_elements(*only, m)
-                } else {
-                    return None;
-                };
-                let [e] = element.as_slice() else {
-                    return None;
-                };
-                // a redefinition, a handler of RAP
-                if e.clone().any(|i| terms.free_is(i, "REDEFINITION")) {
-                    return None;
-                }
-                for i in e.clone() {
-                    if terms.free_is(i, "FOR")
-                        && !(i + 1 < e.end
-                            && (self.word_is(i + 1, "TESTING") || self.word_is(i + 1, "EVENT")))
-                    {
-                        return None;
-                    }
-                }
-                Some(self.method_parameters(e).0)
+                let (e, _) = self.method_element(opener)?;
+                Some(self.method_parameters(&e).0)
             }
-            "FORM" => self.form_parameters(stmt),
+            "FORM" => self.form_parameters(&self.step.statements[opener]),
             _ => None,
         }
     }
@@ -666,12 +753,17 @@ impl<'a> Locals<'a> {
                     kind: Kind::Parameter,
                     stmt: opener,
                     ty: Ty::Unknown,
+                    token: i,
+                    extent: i..i + 1,
+                    declaration: false,
                 });
                 how.push(How::Known(ty));
             }
         }
 
         let mut level = 0i32;
+        // the entry of the `BEGIN OF` group at level 0 that is open
+        let mut open_group: Option<usize> = None;
         for k in statements {
             let stmt = &step.statements[k];
             let lead = blocks.lead(k);
@@ -694,22 +786,29 @@ impl<'a> Locals<'a> {
                     if level < 0 {
                         readable = false;
                     }
+                    // the level of the elements behind it moves by the
+                    // `BEGIN OF` and `END OF` anywhere in it, outside brackets
+                    // ("Entries", item 1)
+                    let moves = balance(step, &e);
                     if is_pair(step, e.start, "BEGIN") {
                         if level == 0 {
                             match self.begin_name(&e).filter(|&n| terms.kind(n) == WORD) {
                                 Some(n) => {
+                                    open_group = Some(entries.len());
                                     entries.push(Entry {
                                         name: strip_bang(self.text(n)).to_ascii_lowercase(),
                                         kind: declaration_kind(word),
                                         stmt: k,
                                         ty: Ty::Unknown,
+                                        token: n,
+                                        extent: e.clone(),
+                                        declaration: true,
                                     });
                                     how.push(How::Unknown);
                                 }
                                 None => readable = false,
                             }
                         }
-                        level += 1;
                     } else if is_pair(step, e.start, "END") {
                         // an `END OF` without its `BEGIN OF` in P: not
                         // readable (wider than the specification, which
@@ -717,7 +816,11 @@ impl<'a> Locals<'a> {
                         if level == 0 {
                             readable = false;
                         }
-                        level -= 1;
+                        if level + moves == 0
+                            && let Some(g) = open_group.take()
+                        {
+                            entries[g].extent.end = e.end;
+                        }
                     } else if level == 0 {
                         let first = e.start;
                         let ok = terms.kind(first) == WORD
@@ -728,6 +831,9 @@ impl<'a> Locals<'a> {
                                 kind: declaration_kind(word),
                                 stmt: k,
                                 ty: Ty::Unknown,
+                                token: first,
+                                extent: e.clone(),
+                                declaration: true,
                             });
                             how.push(
                                 if matches!(word, "DATA" | "STATICS" | "CONSTANTS" | "RANGES") {
@@ -740,6 +846,7 @@ impl<'a> Locals<'a> {
                             readable = false;
                         }
                     }
+                    level += moves;
                 }
             }
             // 2. inline declarations, and 3. expression names
@@ -753,6 +860,9 @@ impl<'a> Locals<'a> {
                         kind: Kind::Variable,
                         stmt: k,
                         ty: Ty::Unknown,
+                        token: i + 2,
+                        extent: i..i + 4,
+                        declaration: false,
                     });
                     how.push(if i == stmt.start {
                         How::Inline(i)
@@ -772,6 +882,9 @@ impl<'a> Locals<'a> {
                         kind: Kind::FieldSymbol,
                         stmt: k,
                         ty: Ty::Unknown,
+                        token: i + 2,
+                        extent: i..i + 4,
+                        declaration: false,
                     });
                     how.push(How::Unknown);
                 }
@@ -782,6 +895,9 @@ impl<'a> Locals<'a> {
                     kind: Kind::ExpressionName,
                     stmt: k,
                     ty: Ty::Unknown,
+                    token: i,
+                    extent: i..i + 1,
+                    declaration: false,
                 });
                 how.push(How::Unknown);
             }

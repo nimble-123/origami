@@ -189,7 +189,7 @@ function render(r, opts, rulesOn = null) {
   const warnings = r.diagnostics.filter((d) => d.code !== "W003").length;
   const num = (n) => `<span class="num">${n}</span>`;
   // In Fix mode the result has the rewrites too; the diagnostics that belong
-  // to it (W005, W102) are listed under the summary.
+  // to it (W005, W006, W007, W102) are listed under the summary.
   const fixed = Array.isArray(r.rewrites);
   const rewrites = r.rewrites ?? [];
   let parts;
@@ -260,7 +260,9 @@ function render(r, opts, rulesOn = null) {
 
 /** The warnings of a Fix run under the summary, plainly: the code, the line
  * when it has one, the message (W005: a rewrite failed its check and the
- * statement stays as written; W102: a rule needs a later release). */
+ * statement stays as written; W102: a rule needs a later release; W006 and
+ * W007: a warning rule found a parameter or local data that is never used,
+ * and changed nothing). */
 function listDiagnostics(diagnostics, noRule) {
   const shown = diagnostics.filter((d) => d.code !== "W003" && d.severity !== "info");
   const MAX = 5;
@@ -350,6 +352,7 @@ const RULE_GROUPS = [
   ["Control flow", "027 028 029 030 031"],
   ["Comments and pragmas", "032 033 034"],
   ["Strings and members", "040 041 042"],
+  ["Warnings, no change", "043 044"],
   ["CDS", "CDS-001"],
 ].map(([name, ids]) => [name, ids.split(" ").map((n) => (n.startsWith("CDS") ? `CDS-FIX-${n.slice(4)}` : `ABAP-FIX-${n}`))]);
 const DEFAULT_RULES = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "CDS-FIX-001"];

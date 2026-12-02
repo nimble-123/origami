@@ -5,7 +5,9 @@
 //! exports; the page loads it when a visitor switches to Fix.
 
 use crate::{diagnostic_json, hint_of, into_result, options_of, result_json, take_buffer};
-use origami_core::{AbapRelease, CdsFixRule, Code, FixRule, Reported, fix_explained_with};
+use origami_core::{
+    AbapRelease, CdsFixRule, Code, FixRule, FixSet, FixWarningRule, Reported, fix_set_explained,
+};
 use origami_syntax::SourceText;
 use serde_json::{Value, json};
 
@@ -33,7 +35,8 @@ fn rewrite_end_line(output: &str, offset: u32, cds: bool) -> u32 {
     line_of(end.unwrap_or(at))
 }
 
-/// Rewrites `source` with `rules` (rule IDs; unknown ones are skipped) at
+/// Rewrites `source` with `rules` (rule IDs, the warning rules among them;
+/// unknown ones are skipped) at
 /// `release` (`"7.58"` or `"758"`; `None`, or one that does not parse: not
 /// set), formats the result, and returns it as JSON like [`review_json`]
 /// plus `rewrites: [{rule, line, last, column, text}]`, one for each rewrite
@@ -58,14 +61,17 @@ pub fn fix_json(
         .iter()
         .filter_map(|id| origami_fix::cds::rule(id))
         .collect();
-    let (fixed, notes) = fix_explained_with(
-        source.as_bytes(),
-        &hint_of(cds),
-        &opts,
-        &abap,
-        &cds_rules,
+    let warnings: Vec<FixWarningRule> = rules
+        .iter()
+        .filter_map(|id| origami_fix::warning_rule(id))
+        .collect();
+    let set = FixSet {
+        rules: &abap,
+        cds: &cds_rules,
+        warnings: &warnings,
         release,
-    );
+    };
+    let (fixed, notes) = fix_set_explained(source.as_bytes(), &hint_of(cds), &opts, &set);
     let mut doc = result_json(&fixed.result, &notes);
     // W102 is the CLI's business, not the core's: the same messages, from
     // the same function, as `origami fix` prints for a [fix] section.
@@ -98,12 +104,17 @@ pub fn fix_json(
     doc.to_string()
 }
 
-/// The rewrite rules as JSON: `[{id, text, min_release, kinds}]`, in ID
-/// order. `text` is the one-line note `origami fix --review` shows for the
+/// The rewrite rules and the warning rules as JSON: `[{id, text,
+/// min_release, kinds}]`, in ID order (the warning rules after ABAP-FIX-042,
+/// in the ABAP rules). `text` is the one-line note `origami fix --review` shows for the
 /// rule, `min_release` the lowest `abap_release` it runs at (`"7.54"`) or
 /// null, `kinds` the file kinds it is for (`["abap"]`, `["ddls", "ddlx"]`).
 pub fn rules_json() -> String {
-    let abap = origami_fix::rule_ids().map(|id| {
+    let mut abap_ids: Vec<&str> = origami_fix::rule_ids()
+        .chain(origami_fix::warning_rule_ids())
+        .collect();
+    abap_ids.sort_unstable();
+    let abap = abap_ids.into_iter().map(|id| {
         let min = origami_fix::rule(id).and_then(|r| r.min_release);
         (id, min, vec!["abap"])
     });
@@ -187,6 +198,39 @@ mod tests {
             release,
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn fix_reports_the_findings_of_warning_rules_as_diagnostics() {
+        let src = "CLASS lcl DEFINITION.\n  PUBLIC SECTION.\n    METHODS get IMPORTING iv_id TYPE i.\nENDCLASS.\nCLASS lcl IMPLEMENTATION.\n  METHOD get.\n    DATA lv_count TYPE i.\n    x = 1.\n  ENDMETHOD.\nENDCLASS.\n";
+        let v = fix_doc(src, &["ABAP-FIX-043", "ABAP-FIX-044"], None);
+        let d = v["diagnostics"].as_array().unwrap();
+        let list: Vec<(&str, u64, &str)> = d
+            .iter()
+            .map(|d| {
+                (
+                    d["code"].as_str().unwrap(),
+                    d["line"].as_u64().unwrap(),
+                    d["message"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            list,
+            [
+                (
+                    "W006",
+                    3,
+                    "ABAP-FIX-043: parameter `IV_ID` is never used in method `GET`"
+                ),
+                ("W007", 7, "ABAP-FIX-044: variable `LV_COUNT` is never used"),
+            ]
+        );
+        // they are no rewrites
+        assert_eq!(v["rewrites"].as_array().unwrap().len(), 0);
+        // without the rules nothing is reported
+        let v = fix_doc(src, &[], None);
+        assert_eq!(v["diagnostics"].as_array().unwrap().len(), 0);
     }
 
     #[test]
@@ -280,7 +324,7 @@ mod tests {
     fn rules_come_from_the_registry_with_their_texts_and_releases() {
         let v: serde_json::Value = serde_json::from_str(&rules_json()).unwrap();
         let rules = v.as_array().unwrap();
-        assert_eq!(rules.len(), 36);
+        assert_eq!(rules.len(), 38);
         assert!(
             rules
                 .iter()
@@ -292,6 +336,11 @@ mod tests {
         assert_eq!(find("ABAP-FIX-040")["min_release"], "7.02");
         assert_eq!(find("ABAP-FIX-041")["min_release"], "7.02");
         assert!(find("ABAP-FIX-042")["min_release"].is_null());
+        // the warning rules are in the list, for ABAP files, with no release
+        for id in ["ABAP-FIX-043", "ABAP-FIX-044"] {
+            assert!(find(id)["min_release"].is_null());
+            assert_eq!(find(id)["kinds"][0], "abap");
+        }
         assert!(find("ABAP-FIX-001")["min_release"].is_null());
         assert_eq!(find("CDS-FIX-001")["kinds"][0], "ddls");
     }

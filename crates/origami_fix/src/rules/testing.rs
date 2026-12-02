@@ -97,6 +97,40 @@ pub fn none(id: &'static str, edits: RuleFn, before: &str) {
     case(id, edits, before, before, &[]);
 }
 
+/// The registry's warning rule `id` reports exactly the messages `expected`
+/// for `source`, in token order, each at the token of its name; its check
+/// confirms every finding (no W005) and the source stays as written.
+#[track_caller]
+pub fn warns(id: &'static str, source: &str, expected: &[&str]) {
+    let rule = crate::warning_rule(id).expect("the warning rule is registered");
+    assert!(rule.check.is_some(), "{id} has no check");
+    let step = Step::new(source.to_string()).expect("the test source is valid");
+    let mut found = (rule.findings)(&step);
+    found.sort_by_key(|f| f.token);
+    for f in &found {
+        let text = step.token_text(f.token);
+        assert!(
+            text.trim_start_matches('!').eq_ignore_ascii_case(&f.name),
+            "the token {text:?} is not the name {:?} in {source:?}",
+            f.name
+        );
+        assert_eq!(f.rule, id);
+    }
+    let messages: Vec<&str> = found.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(messages, expected, "findings for {source:?}");
+    let r = crate::rewrite_and_warn(source, &[], &[rule], None);
+    assert_eq!(r.diagnostics, [], "diagnostics for {source:?}");
+    assert_eq!(r.text, None);
+    let confirmed: Vec<&str> = r.findings.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(confirmed, expected, "confirmed findings for {source:?}");
+}
+
+/// The registry's warning rule `id` reports nothing for `source`.
+#[track_caller]
+pub fn warns_not(id: &'static str, source: &str) {
+    warns(id, source, &[]);
+}
+
 /// The registry's rules `ids` together, each with its check, rewrite
 /// `before` to `after` without a W005.
 #[track_caller]
