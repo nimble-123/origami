@@ -1091,11 +1091,11 @@ and from ABAP Cleaner's comments, and R1 and the tests are to confirm it.
 | # | Property | Status and source |
 |---|---|---|
 | U1 | The name `cl_abap_unit_assert` in the file names this global class. | Language: a local class of the same name would hide it. The rules exclude a file that defines one; another include of the same program is not seen. |
-| U2 | Every method has the optional input parameters `MSG`, `LEVEL` and `QUIT` "with the same meaning"; `LEVEL` defaults to "CRITICAL", `QUIT` to "METHOD" ("the test method currently being processed is terminated"). | Documented: SAP Help, "Methods of Class CL_ABAP_UNIT_ASSERT", "Method Parameters". |
-| U3 | `ASSERT_EQUALS` "Checks … if two objects are the same", with `EXP` and `ACT` of type "Any"; it reports a failure exactly when they differ. | Documented in substance, same page; what "the same" means for two values of one elementary type is taken to be equality. `TOL` and `IGNORE_HASH_SEQUENCE` are undocumented (the page names only `RTOL` of `ASSERT_EQUALS_FLOAT`). |
-| U4 | `ASSERT_SUBRC` checks the value `sy-subrc` had in front of the call against `EXP` and reports a failure exactly when they differ; `ACT` may be left out. `EXP` is typed `SYSUBRC` and defaults to 0, `ACT` defaults to `sy-subrc` and is the preferred parameter. | Documented: "Requires a specific value of the return value sy-subrc" (same page), "only used for checking the return value" (`ABAPMETHODS_TESTING`), and SAP's own RAP examples call `assert_subrc( exp = 4 )` and `assert_subrc( exp = 0 )` directly after `COMMIT ENTITIES` (SAP Help, ABAP platform, "Test Scenario Create + Validation"). Undocumented: the defaults, the typing, the preferred parameter (R1, T3 to T5). The same page says that "All assert methods have the non-optional import parameter ACT", which these examples contradict. |
-| U5 | `ASSERT_TRUE` and `ASSERT_FALSE` have `ACT`, non-optional, typed completely as `ABAP_BOOL`, the optional `MSG`, `LEVEL` and `QUIT`, and no other non-optional input parameter. They report a failure exactly when `ACT` is not `abap_true`, respectively not `abap_false`. | Undocumented (R1, T6 to T11). |
-| U6 | `ASSERT_EQUALS` called with `act = sy-subrc` sees the value `sy-subrc` had in front of the call. | Undocumented, and the documentation points the other way: "Each method call sets the system field `sy-subrc` to 0 in the moment the method is called" (`ABAPCALL_METHOD_STATIC_SHORT`), and the passing of system fields is warned against "especially for the `ASSERT` methods of the class `CL_ABAP_UNIT_ASSERT`" (`ABAPMETHODS_TESTING`). T1 and T2. |
+| U2 | Every method has the optional input parameters `MSG`, `LEVEL` and `QUIT` "with the same meaning", with the same types and the same defaults in the four methods: `LEVEL` defaults to `if_abap_unit_constant=>severity-medium`, `QUIT` to `if_abap_unit_constant=>quit-test`. | The same meaning is documented: SAP Help, "Methods of Class CL_ABAP_UNIT_ASSERT", "Method Parameters". The types and defaults are R1's ("Results"). The page names other defaults ("CRITICAL" and "METHOD"), which R1 contradicts for SAP_BASIS 816; the rules rely only on the defaults being the same in the four methods. |
+| U3 | `ASSERT_EQUALS` "Checks … if two objects are the same", with `EXP` and `ACT` of type "Any", both passed by value; it reports a failure exactly when they differ. | Documented in substance, same page; what "the same" means for two values of one elementary type is taken to be equality. The pass by value is R1's. `TOL` and `IGNORE_HASH_SEQUENCE` are not on the page (it names only `RTOL` of `ASSERT_EQUALS_FLOAT`); R1 shows both as optional parameters of `ASSERT_EQUALS` that the three other methods lack. `ASSERT_EQUALS` has no preferred parameter (R1). |
+| U4 | `ASSERT_SUBRC` checks the value `sy-subrc` had in front of the call against `EXP` and reports a failure exactly when they differ; `ACT` may be left out. `EXP` is typed `SYSUBRC` and defaults to 0, `ACT` is typed `SYSUBRC`, defaults to `sy-subrc` and is the preferred parameter. The method also has the optional `SYMSG`. | Documented: "Requires a specific value of the return value sy-subrc" (same page), "only used for checking the return value" (`ABAPMETHODS_TESTING`), and SAP's own RAP examples call `assert_subrc( exp = 4 )` and `assert_subrc( exp = 0 )` directly after `COMMIT ENTITIES` (SAP Help, ABAP platform, "Test Scenario Create + Validation"). Undocumented, and confirmed by R1 and T3 to T5 ("Results"): the defaults, the typing, the preferred parameter, `SYMSG`. The same page says that "All assert methods have the non-optional import parameter ACT", which these examples contradict. |
+| U5 | `ASSERT_TRUE` and `ASSERT_FALSE` have `ACT`, non-optional, passed by value, typed completely as `ABAP_BOOL`, the optional `MSG`, `LEVEL` and `QUIT`, no other input parameter and no preferred parameter. They report a failure exactly when `ACT` is not `abap_true`, respectively not `abap_false`. | Undocumented; confirmed by R1 and T6 to T11 ("Results"). |
+| U6 | `ASSERT_EQUALS` called with `act = sy-subrc` sees the value `sy-subrc` had in front of the call. | Undocumented, and the documentation points the other way: "Each method call sets the system field `sy-subrc` to 0 in the moment the method is called" (`ABAPCALL_METHOD_STATIC_SHORT`), and the passing of system fields is warned against "especially for the `ASSERT` methods of the class `CL_ABAP_UNIT_ASSERT`" (`ABAPMETHODS_TESTING`). Confirmed by T1 and T2 ("Results"). |
 
 **R1: read the signatures.** In ADT on the target system, open
 `CL_ABAP_UNIT_ASSERT` and record, for `ASSERT_EQUALS`, `ASSERT_TRUE`,
@@ -4539,7 +4539,8 @@ this rule and take `exp` and `act` in either order.
 **Proof basis: released SAP class** (`CL_ABAP_UNIT_ASSERT`; section "Rules
 that rest on a released SAP class"). The rule ships only after R1 and
 tests T6 to T11 of that section have been run on a system with the
-results stated there.
+results stated there. They have been, with those results ("Results"
+there).
 
 ABAP Cleaner rule: `ASSERT_EQUALS_BOOLEAN` ("Use assert_true and
 assert_false"), option `RemoveActIfOnlyParameter` ("Remove 'act =' if only
@@ -4559,30 +4560,63 @@ ABAP-FIX-019: ABAP Cleaner side").
 2. The statement contains no `COLON` and no `COMMA` token.
 3. Inside B stand, optionally, a free `WORD` `EXPORTING` as the first token,
    then an assignment list (section "Terms") up to the `)` of B: the
-   parameters. No name occurs twice, and no other free `EXPORTING`,
-   `IMPORTING`, `CHANGING`, `RECEIVING` or `EXCEPTIONS` stands in B at
-   depth 0 (as condition 3 of ABAP-FIX-017).
+   parameters. No name occurs twice (letter case ignored, a leading `!`
+   ignored: `act` and `!act` are the same name), and no other free
+   `EXPORTING`, `IMPORTING`, `CHANGING`, `RECEIVING` or `EXCEPTIONS` stands
+   in B at depth 0 (as condition 3 of ABAP-FIX-017).
 4. Every parameter name is one of `exp`, `act`, `msg`, `level` and `quit`
    (letter case ignored, a leading `!` ignored), and the call passes `exp`
-   and `act`.
+   and `act`. A call that passes `tol` or `ignore_hash_sequence`, which
+   `ASSERT_TRUE` and `ASSERT_FALSE` lack (R1), is left.
 5. The value of `exp` is one token, the free `WORD` `abap_true` or
    `abap_false` (any letter case).
-6. The value of `act` is a data object (section "Terms") whose head is a
-   name that does not start with `<`, that contains no selector `->*`, that
-   does not end in a glued bracket, and whose variable name is neither `sy`
-   nor `syst`.
-7. No comment leads or trails a token that the edit removes (below), and
-   the token after each run of removed tokens is not glued.
+6. The value of `act` is a data object (section "Terms") with all of
+   these:
+   * its head is a name that does not start with `<`;
+   * it holds no dereference: no `SELECTOR` `->` followed by a `WORD` that
+     starts with `*` (`lr->*`, `lr->*-comp`);
+   * no `WORD` of it contains `+` (an offset: `lv_x+1`);
+   * it does not end in a glued bracket (a length: `lv_x(1)`, `lv_x+1(1)`);
+   * the variable name of its head is neither `sy` nor `syst`.
+7. No comment leads or trails a token that the edit removes (below), M
+   included. A run of removed tokens is a sequence of removed tokens that
+   stand next to each other in B; M is in no run, since N takes its place,
+   glued. The token after each run is not glued.
 8. No statement of the file starts with the words `CLASS` and
    `cl_abap_unit_assert` (any letter case): the file defines no class of
-   that name.
+   that name. Pragmas in front of `CLASS` and a `COLON` between the two
+   words are skipped, and the rest of the statement does not matter:
+   `CLASS cl_abap_unit_assert DEFINITION …`, `… IMPLEMENTATION`, `…
+   DEFINITION DEFERRED` and `CLASS: cl_abap_unit_assert …` all count.
+9. No statement of the file declares the name `abap_true` or `abap_false`,
+   and the file holds no `DEFINE` statement. A statement declares the name
+   when it holds a `WORD` whose text is the name (any letter case, a
+   leading `!` ignored) and
+   * the `WORD` is the word of an inline declaration (section "Terms"):
+     `DATA(abap_true)`, `FINAL(abap_false)`; or
+   * the statement's lead word (section ABAP-FIX-003, "Structure level") is
+     one of `DATA`, `CLASS-DATA`, `CONSTANTS`, `STATICS`, `TYPES`,
+     `RANGES`, `TABLES`, `NODES`, `PARAMETERS`, `SELECT-OPTIONS`,
+     `ALIASES`, `METHODS`, `CLASS-METHODS`, `EVENTS`, `CLASS-EVENTS` and
+     `FORM`, and the token before the `WORD` is not the `WORD` `VALUE` or
+     `DEFAULT` (any letter case).
+
+   So `DATA lv TYPE abap_bool VALUE abap_true.` and `METHODS m IMPORTING
+   iv TYPE abap_bool DEFAULT abap_false.` declare nothing, while
+   `CONSTANTS abap_true …`, `DATA: BEGIN OF abap_true, …`, `METHODS m
+   IMPORTING !abap_true …`, `… RETURNING VALUE(abap_false) …`, `FORM f
+   USING abap_true` and `ALIASES abap_true FOR …` do. The test is stricter
+   than the language: a component or a type of that name, which hides no
+   data object, counts as well.
 
 **After.** One edit; its anchor is M. N is `assert_true` when the value of
-`exp` is `abap_true` and `assert_false` when it is `abap_false`, written in
-upper case when M has no lower-case letter and in lower case otherwise. The
-removed tokens are M; the name of `exp`, its `=` and its value; and, when
-after that no `EXPORTING` stands in B and `act` is the only parameter left,
-the name of `act` and its `=` (the default of `RemoveActIfOnlyParameter`).
+`exp` is `abap_true` and `assert_false` when it is `abap_false`, written all
+in upper case when M has no lower-case letter and all in lower case
+otherwise (`Assert_Equals` gives `assert_true`). The removed tokens are M;
+the name of `exp`, its `=` and its value; and, when the input passes
+exactly `exp` and `act` and no `EXPORTING` stands in B, the name of `act`
+and its `=` (the default of `RemoveActIfOnlyParameter`). In every other
+case `act =` stays.
 The range runs from M to the last removed token. Its sequence is N, a new
 `WORD`, glued, followed by the tokens of the range that are not removed,
 kept, in their input order and with their own `glued` flags.
@@ -4596,26 +4630,26 @@ M carries no comment: the tokens around it are glued. The comments of the
 other removed tokens are excluded by condition 7, so every comment of the
 statement stays on its token.
 
-**Check (F.3).** The check does not use the edit's range. From the input
-statement it reads the call of condition 1, whether `EXPORTING` stands in
-B, and the parameters as pairs of a name and the tokens of its value, and
-it tests conditions 2 to 8 on them. From the output statement it reads the
-same: the tokens up to the method name, the method name, whether
-`EXPORTING` stands in the bracket, and either the parameters or, when the
-bracket holds no assignment list, its tokens as one positional value. It
-accepts the edit when all of these hold:
+**Check (F.3).** The check does not use the edit's range. It verifies that
+the edit's anchor is M and that the statement has one output statement.
+From the input statement it reads the call of condition 1, whether
+`EXPORTING` stands in B, and the parameters as pairs of a name and the
+tokens of its value, and it tests conditions 2 to 9 on them. From the
+output statement it reads the tokens up to the method name, the method
+name, and the tokens of the call bracket that follows it. It accepts the
+edit when all of these hold:
 
 * the tokens in front of the method name, and the tokens from the closing
-  bracket to the period, are those of the input;
-* the method name is `assert_true` if the input's `exp` is `abap_true`, and
-  `assert_false` if it is `abap_false`, compared without letter case, and
-  it has no lower-case letter exactly when the input's method name has
-  none;
-* `EXPORTING` stands in the output exactly when it stands in the input;
-* either the output's parameters are the input's without `exp`, in the
-  input's order, each with the same value tokens (kind and text); or the
-  input passes exactly `exp` and `act` and no `EXPORTING`, and the output's
-  positional value is the input's value of `act`, token for token.
+  bracket to the period, are those of the input, each with its kind, text
+  and `glued` flag;
+* the method name is N of "After", text for text, glued, and opens a call
+  bracket;
+* the output's call bracket holds exactly the tokens of B that "After" does
+  not remove, in their input order, each with its kind, text and `glued`
+  flag. So `EXPORTING` stands in the output exactly when it stands in the
+  input; every parameter but `exp` keeps its name, its `=` and its value;
+  and `act` stands without its name exactly when the input passes exactly
+  `exp` and `act` and no `EXPORTING`.
 
 **What the rewrite assumes.** The old call is
 `assert_equals( exp = k act = v [msg = m] [level = l] [quit = q] )`, with k
@@ -4628,15 +4662,16 @@ released SAP class", where each is marked as documented or undocumented):
 
 * U1: `cl_abap_unit_assert` names SAP's global class. Condition 8 excludes
   a local class of that name in the file.
-* U2: `MSG`, `LEVEL` and `QUIT` mean the same in both methods and have the
-  same defaults (documented).
+* U2: `MSG`, `LEVEL` and `QUIT` mean the same in both methods (documented)
+  and have the same types and defaults (R1).
 * U3: `ASSERT_EQUALS` reports a failure exactly when `act` and `exp` differ
   (documented in substance: "Checks … if two objects are the same").
 * U5: `ASSERT_TRUE` and `ASSERT_FALSE` have the input parameter `ACT`,
-  non-optional, typed completely as `ABAP_BOOL`, and the optional `MSG`,
-  `LEVEL` and `QUIT`, and no other non-optional input parameter; they
-  report a failure exactly when `ACT` is not `abap_true`, or not
-  `abap_false` (undocumented; R1, tests T6 to T11).
+  non-optional, passed by value, typed completely as `ABAP_BOOL`, the
+  optional `MSG`, `LEVEL` and `QUIT`, no other input parameter and no
+  preferred parameter; they report a failure exactly when `ACT` is not
+  `abap_true`, or not `abap_false` (undocumented; confirmed by R1 and tests
+  T6 to T11, "Results").
 
 **Why the conditions.** The argument, with the topics it rests on:
 
@@ -4657,7 +4692,10 @@ released SAP class", where each is marked as documented or undocumented):
   symbol (`<…>`) or a dereference (`->*`) can be typed generically, and
   "In the case of generically typed field symbols … the typing is only
   checked at the time of the assignment, that is, at runtime", which would
-  turn a failing comparison into a runtime error. A literal is excluded too
+  turn a failing comparison into a runtime error. An offset or a length is
+  excluded as well: with an offset or a length given by a variable
+  (`lv_x+lv_off`, `lv_x(lv_len)`) the length of the substring is not known
+  statically. A literal is excluded too
   (it follows the rules for literals as actual parameters,
   `ABENTYPING_LITERALS`, not those for named data objects); so is a call or
   an expression, whose result "is converted, if necessary, to the type of
@@ -4674,27 +4712,43 @@ released SAP class", where each is marked as documented or undocumented):
   T8 settle this; it is the property the rule most depends on.
 * The constants. `abap_true` and `abap_false` are taken to be the constants
   of the type group `ABAP` (`'X'` and `' '`) that the class compares with.
-  A data object of the same name declared in the program would hide them;
-  the corpus declares none, and the tokens of other includes are not seen.
+  A data object of the same name would hide them:
+
+  ```abap
+  CONSTANTS abap_true TYPE abap_bool VALUE '-'.   " in the test class
+  DATA lv TYPE abap_bool VALUE '-'.
+  cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv ). " passes
+  cl_abap_unit_assert=>assert_true( lv ).                          " fails
+  ```
+
+  Condition 9 excludes a file that declares one, and a file with a macro,
+  whose body or arguments could declare one. A declaration the file does
+  not hold is not seen: one in another include of the program, an
+  attribute of a superclass, an interface constant reached through an
+  alias declared elsewhere, a macro defined elsewhere. The corpus declares
+  none.
   `space`, `' '`, `'X'` and `abap_undefined` are not taken (condition 5),
   as ABAP Cleaner does not take them: only the two words name the values
   the two methods test.
 * System fields (condition 6). Topic `ABENUSE_ACTUAL_PARAMETERS_GUIDL`: "If
   the value of a system field changes implicitly within a procedure, the
   value of the parameter passed by reference, which refers to this system
-  field, also changes." Whether the two methods take `ACT` by value or by
-  reference is not documented, so a system field may be seen differently by
-  the two calls.
+  field, also changes." R1 shows that both methods take `ACT` by value, so
+  this does not apply to them. The rule still leaves system fields: what
+  `sy-subrc` holds at the call is the case of ABAP-FIX-019, and the corpus
+  has no other system field as `act` (`act-system-field`, below).
 * The other parameters. SAP Help, "Methods of Class CL_ABAP_UNIT_ASSERT":
   "All methods have the optional import
-  parameters MSG, LEVEL, and QUIT with the same meaning", with the same
-  defaults (`LEVEL` "CRITICAL", `QUIT` "METHOD"), so a failure is logged
-  with the same severity and ends the same unit (U2). `TOL` and
-  `IGNORE_HASH_SEQUENCE` are parameters of `ASSERT_EQUALS` that SAP Help
-  does not list and that `ASSERT_TRUE` lacks in open-abap's
-  reimplementation (R1 is to confirm it for SAP's class); ABAP Cleaner
-  keeps them and writes a call that does not compile (`assert_true( act =
-  lv_flag tol = 1 )`). Condition 4 admits only the five names.
+  parameters MSG, LEVEL, and QUIT with the same meaning"; R1 shows them with
+  the same types and defaults in both methods (`LEVEL`
+  `if_abap_unit_constant=>severity-medium`, `QUIT`
+  `if_abap_unit_constant=>quit-test`; the page's "CRITICAL" and "METHOD"
+  do not hold on SAP_BASIS 816), so a failure is logged with the same
+  severity and ends the same unit (U2). `TOL` and `IGNORE_HASH_SEQUENCE`
+  are parameters of `ASSERT_EQUALS` that SAP Help does not list and that
+  `ASSERT_TRUE` and `ASSERT_FALSE` lack (R1); ABAP Cleaner keeps them and
+  writes a call that does not compile (`assert_true( act = lv_flag tol = 1
+  )`). Condition 4 admits only the five names, so such a call is left.
 * The order of evaluation. The rewrite removes `exp = abap_true`, whose
   evaluation does nothing (a constant), and keeps every other actual
   parameter in its place, so the parameters are evaluated in the same order
@@ -4704,19 +4758,21 @@ released SAP class", where each is marked as documented or undocumented):
   a )`, "The value of `a` is passed to the non-optional input parameter or
   to the preferred parameter", for a method with "exactly one non-optional
   input parameter `p` and any number of optional input parameters". By U5
-  that parameter of `ASSERT_TRUE` and `ASSERT_FALSE` is `ACT`. With
+  (R1: `ACT` is the only non-optional input parameter, and neither method
+  has a preferred parameter) that parameter of `ASSERT_TRUE` and
+  `ASSERT_FALSE` is `ACT`. With
   `EXPORTING` the short form does not exist (`meth( EXPORTING p = a )` is
   the long form), so `act =` stays.
 * Standalone calls only (condition 1). The methods return a value
-  (`assertion_failed` in the signature, R1); whether `ASSERT_TRUE` returns
-  the same is not documented, and a call with `RECEIVING` or in an operand
-  position is not rewritten. `CALL METHOD … EXPORTING` without brackets
-  gets them from ABAP-FIX-012 first.
+  (`assertion_failed TYPE abap_bool` in all four, R1); a call with
+  `RECEIVING` or in an operand position is not rewritten, as ABAP Cleaner
+  does not rewrite it. `CALL METHOD … EXPORTING` without brackets gets them
+  from ABAP-FIX-012 first.
 * Condition 7 keeps every comment on its token and every glued token
   glued to what it was glued to. Condition 8: a local class named
   `cl_abap_unit_assert` would hide the global one (U1); a local class in
   another include of the same program (a class pool's local types) is not
-  seen.
+  seen. Condition 9: see "The constants" above.
 
 What changes, by design: the text that ABAP Unit logs for a failure without
 `msg`. `ASSERT_EQUALS` reports the two values, `ASSERT_TRUE` and
@@ -4727,15 +4783,19 @@ the rule (Clean ABAP, "Use the right assert type").
 
 * `act` a method call, a functional expression, a table expression or a
   constructor expression: the conversion of its result, condition 6.
-* `act` a field symbol, a dereference or an offset and length: a typing
-  check at run time, condition 6. A literal: condition 6.
+* `act` a field symbol, a dereference, an offset or a length: a typing
+  check at run time or a length not known statically, condition 6. A
+  literal: condition 6.
 * `act` a system field: condition 6.
 * `exp` any other value (`space`, `' '`, `'X'`, `abap_undefined`, a
   variable): condition 5.
-* Parameters other than `exp`, `act`, `msg`, `level`, `quit`: condition 4.
+* Parameters other than `exp`, `act`, `msg`, `level`, `quit` (`tol`,
+  `ignore_hash_sequence`): condition 4.
 * A comment or comment line on a removed token: condition 7.
 * Chains, calls in expressions, `RECEIVING`: conditions 1 and 2.
 * A file that defines a class `cl_abap_unit_assert`: condition 8.
+* A file that declares `abap_true` or `abap_false`, or holds a `DEFINE`
+  statement: condition 9.
 * Calls of a project's own assert class or of a wrapper: condition 1.
 * Macro bodies: verbatim (F.5).
 
@@ -4778,6 +4838,8 @@ cl_abap_unit_assert=>assert_equals( exp = abap_true act = <lv_flag> ).
                                                     " a field symbol: condition 6
 cl_abap_unit_assert=>assert_equals( exp = abap_true act = sy-batch ).
                                                     " a system field: condition 6
+cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv_flags+1 ).
+                                                    " an offset: condition 6
 cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv_flag tol = 1 ).
                                                     " tol: condition 4
 cl_abap_unit_assert=>assert_equals( exp = abap_undefined act = lv_flag ).
@@ -4805,7 +4867,7 @@ method is no longer `assert_equals`.
   object (condition 6). On the corpus 172 statements: 171 with a method
   call as `act` (`lo_cut->is_valid( )`, mostly predicate methods), 1 with a
   table expression.
-* `act-generic`: `act` is a field symbol, a dereference or an offset and
+* `act-generic`: `act` is a field symbol, a dereference, an offset or a
   length. 3 statements, field symbols.
 * `act-literal`, `act-system-field`: a literal or a system field as `act`.
   Expected: 0.
@@ -4817,6 +4879,8 @@ method is no longer `assert_equals`.
   and keeps comment lines (`AssertEqualsRuleBase.changeAssert`, lines 42 to
   59). Expected: 0.
 * `local-class`: the file defines a class `cl_abap_unit_assert`. Expected: 0.
+* `abap-constant`: the file declares `abap_true` or `abap_false`, or holds
+  a `DEFINE` statement (condition 9). Expected: 0.
 * `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
   changes a verbatim region (F.5). Expected: 0.
 * Letter case: ABAP Cleaner writes `cl_abap_unit_assert=>assert_true(` in
@@ -4833,7 +4897,8 @@ that rest on a released SAP class"). The rule ships only after R1 and
 tests T1 to T5 of that section have been run on a system. If T1 or T2
 shows that `assert_equals( … act = sy-subrc )` sees the 0 that the call
 itself sets, the rewrite changes test results and the rule goes back to
-"not planned" (ADR 0001).
+"not planned" (ADR 0001). They have been run, and T1 and T2 show that it
+sees the value in front of the call ("Results" there).
 
 ABAP Cleaner rule: `ASSERT_EQUALS_SUBRC` ("Use assert_subrc instead of
 assert_equals"), option `RemoveExpEqualsZero` ("Remove 'exp = 0'", on by
@@ -4846,23 +4911,28 @@ rule has no options. Minimum release: none, as in ABAP Cleaner.
 1. to 3. Conditions 1 to 3 of ABAP-FIX-018.
 4. Every parameter name is one of `exp`, `act`, `msg`, `level` and `quit`
    (letter case ignored, a leading `!` ignored), and the call passes `exp`
-   and `act`.
+   and `act`. A call that passes `tol` or `ignore_hash_sequence`, which
+   `ASSERT_SUBRC` lacks (R1), is left; so is one that passes `symsg`.
 5. The value of `act` is one token, the `WORD` `sy-subrc` (any letter
    case).
 6. The value of `exp` is one token, a `WORD` of digits only (`0`, `4`,
-   `16`).
+   `16`, `00`) whose value is at most 2147483647, the largest value of type
+   `i`. A larger number is a literal of type `p` and is left.
 7. The value of `msg`, `level` and `quit`, where passed, is a constant or a
    data object (section "Terms").
-8. No comment leads or trails a token that the edit removes, and the token
-   after each run of removed tokens is not glued.
+8. No comment leads or trails a token that the edit removes, M included,
+   and the token after each run of removed tokens is not glued (runs as in
+   condition 7 of ABAP-FIX-018; M is in no run).
 9. No statement of the file starts with the words `CLASS` and
-   `cl_abap_unit_assert` (any letter case).
+   `cl_abap_unit_assert` (any letter case), read as condition 8 of
+   ABAP-FIX-018.
 
-**After.** One edit; its anchor is M. N is `assert_subrc`, written in upper
-case when M has no lower-case letter and in lower case otherwise. The
-removed tokens are M; the name of `act`, its `=` and its value; when the
-value of `exp` is the `WORD` `0`, the name of `exp`, its `=` and its value
-(the default of `RemoveExpEqualsZero`); and, when then no parameter is
+**After.** One edit; its anchor is M. N is `assert_subrc`, written all in
+upper case when M has no lower-case letter and all in lower case otherwise.
+The removed tokens are M; the name of `act`, its `=` and its value; when
+the value of `exp` is the `WORD` `0`, its text exactly `0`, the name of
+`exp`, its `=` and its value (the default of `RemoveExpEqualsZero`; `exp =
+00` stays); and, when then no parameter is
 left, the `EXPORTING` of condition 3, if it stands. The range runs from M to
 the last removed token, the sequence is N, a new `WORD`, glued, followed by
 the tokens of the range that are not removed, kept, in their input order
@@ -4881,18 +4951,21 @@ signature (R1) `ACT` is the preferred parameter of `ASSERT_SUBRC`, so the
 short form would pass 4 as `act` (ABAP Cleaner says the same,
 `AssertEqualsSubrcRule.java`, lines 80 to 82).
 
-**Check (F.3).** As for ABAP-FIX-018, without the edit's range: from the
-input statement the check reads the call, `EXPORTING` and the parameters,
-and tests conditions 2 to 9; from the output statement the tokens up to the
-method name, the method name, `EXPORTING` and the parameters. It accepts
-the edit when the tokens in front of the method name and from the closing
-bracket to the period are those of the input; the method name is
-`assert_subrc`, compared without letter case, with no lower-case letter
-exactly when the input's method name has none; the output's parameters are
-the input's without `act`, and without `exp` exactly when its value is `0`,
-in the input's order, each with the same value tokens; and `EXPORTING`
-stands in the output exactly when it stands in the input and the output
-passes a parameter. The output bracket never holds a positional value.
+**Check (F.3).** As for ABAP-FIX-018, without the edit's range: it
+verifies that the anchor is M and that the statement has one output
+statement; from the input statement it reads the call, `EXPORTING` and the
+parameters, and tests conditions 2 to 9; from the output statement the
+tokens up to the method name, the method name and the tokens of its call
+bracket. It accepts the edit when the tokens in front of the method name
+and from the closing bracket to the period are those of the input (kind,
+text and `glued` flag); the method name is N of "After", text for text,
+glued, and opens a call bracket; and that bracket holds exactly the tokens
+of B that "After" does not remove, in their input order, each with its
+kind, text and `glued` flag. So the output's parameters are the input's
+without `act`, and without `exp` exactly when its value is the text `0`;
+`EXPORTING` stands in the output exactly when it stands in the input and
+the output passes a parameter; and the output bracket never holds a
+positional value.
 
 **What the rewrite assumes.** The old call is
 `assert_equals( exp = n act = sy-subrc [msg = m] [level = l] [quit = q] )`
@@ -4906,11 +4979,11 @@ rest on a released SAP class"):
   call, against `EXP`, and reports a failure exactly when they differ;
   `ACT` is optional and defaults to that `sy-subrc`; `EXP` defaults to 0
   and is typed `SYSUBRC`. Documented: that the method checks `sy-subrc` and
-  that `act` may be left out (SAP's own examples); undocumented: the
-  defaults and the typing (R1, tests T3 to T5).
+  that `act` may be left out (SAP's own examples); undocumented, and
+  confirmed by R1 and tests T3 to T5: the defaults and the typing.
 * U6: `ASSERT_EQUALS` called with `act = sy-subrc` sees the value that
   `sy-subrc` had in front of the call, not the 0 the call sets. Not
-  documented, and doubtful (below); tests T1 and T2.
+  documented, and doubtful (below); confirmed by T1 and T2 ("Results").
 
 **Why the conditions.**
 
@@ -4924,14 +4997,15 @@ rest on a released SAP class"):
   `CL_ABAP_UNIT_ASSERT`. The special method `ASSERT_SUBRC` is only used for
   checking the return value." Whether `ASSERT_EQUALS` takes `ACT` by
   reference, and whether a value is copied before `sy-subrc` is set to 0,
-  is not documented. If the old call sees 0, `assert_equals( exp = 0 act =
+  is not documented; R1 shows `ACT` passed by value, which does not say
+  when the value is taken. If the old call sees 0, `assert_equals( exp = 0 act =
   sy-subrc )` passes whatever `sy-subrc` was and `assert_equals( exp = 4
   act = sy-subrc )` always fails; `assert_subrc` tests the real value, and
   the rewrite changes the result of the test. This is why T1 and T2 decide
-  whether the rule exists. The corpus hints that U6 holds: 15 of the 55
+  whether the rule exists. The corpus hinted that U6 holds: 15 of the 55
   statements expect 1, 4 or 16 (13 in open-abap, 2 in abapGit), and a test
-  written so would always fail if `assert_equals` saw 0. That is a hint,
-  not a proof.
+  written so would always fail if `assert_equals` saw 0. T1 and T2 confirm
+  it on SAP_BASIS 816.
 * What the new call compares (U4). SAP Help, "Methods of Class
   CL_ABAP_UNIT_ASSERT": `ASSERT_SUBRC` "Requires a specific value of the
   return value sy-subrc". SAP Help, ABAP RAP, "Test Scenario Create +
@@ -4952,7 +5026,11 @@ rest on a released SAP class"):
   not state. With constants and data objects only, the moment does not
   matter. A fallible data object (a field symbol, a reference) fails while
   the parameters are passed in both calls, before either method runs.
-* The expected value (condition 6). A number is a literal of type `i`. In
+* The expected value (condition 6). A number up to 2147483647 is a
+  literal of type `i`; a larger one has type `p`, and passing it to `EXP`
+  of `ASSERT_SUBRC` could fail the syntax check or end with a conversion
+  error at run time instead of a failed assertion, so condition 6 leaves
+  it. In
   its signature (R1) `EXP` of `ASSERT_SUBRC` is typed `SYSUBRC` (an `i`);
   `EXP` of `ASSERT_EQUALS` is of type "Any" (SAP Help, documented), so a
   number keeps its type `i` (`ABENTYPING_LITERALS`); `sy-subrc` is an `i`
@@ -4968,15 +5046,20 @@ rest on a released SAP class"):
   )`, which does not compile; the rule removes it with the last parameter.
 * Parameters (condition 4), comments (condition 8), standalone calls
   (condition 1) and a local class (condition 9): as for ABAP-FIX-018.
-  Which parameters besides `EXP`, `ACT`, `MSG`, `LEVEL` and `QUIT` the two
-  methods have (`tol`, `ignore_hash_sequence`, `symsg`, which ABAP Cleaner
-  keeps) is undocumented; condition 4 admits only these five.
+  R1: `ASSERT_EQUALS` also has `tol` and `ignore_hash_sequence`, which
+  `ASSERT_SUBRC` lacks, and `ASSERT_SUBRC` has `symsg`, which
+  `ASSERT_EQUALS` lacks; ABAP Cleaner keeps all three. Condition 4 admits
+  only the five, so such a call is left, and the rewrite never adds
+  `symsg`. `MSG`, `LEVEL` and `QUIT` carry over unchanged (U2).
+  ABAP-FIX-018's condition 9 is not needed here: the rule compares with no
+  named constant.
 
 What changes, by design: the text logged for a failure without `msg`.
 
 **Excluded, and why:**
 
-* `exp` not a number (`lc_rc`, `'4'`, `sy-subrc`): condition 6.
+* `exp` not a number (`lc_rc`, `'4'`, `sy-subrc`, `-4`), or a number above
+  2147483647: condition 6.
 * `msg`, `level` or `quit` a call or an expression: condition 7.
 * Another parameter (`tol`, `ignore_hash_sequence`, `symsg`): condition 4.
 * `act` anything but `sy-subrc`, other system fields included: condition 5.
@@ -5006,6 +5089,8 @@ Not rewritten:
 ```abap
 cl_abap_unit_assert=>assert_equals( act = sy-subrc exp = lc_not_found ).
                                                     " a data object: condition 6
+cl_abap_unit_assert=>assert_equals( act = sy-subrc exp = 3000000000 ).
+                                                    " type p: condition 6
 cl_abap_unit_assert=>assert_equals( act = sy-subrc exp = 0 msg = get_text( ) ).
                                                     " a call: condition 7
 cl_abap_unit_assert=>assert_equals( act = sy-tabix exp = 1 ).
@@ -5021,7 +5106,8 @@ two. ABAP-FIX-018 never takes the same statement.
 **Differences from ABAP Cleaner 1.29.2:**
 
 * `exp-not-number`: ABAP Cleaner also rewrites when `exp` is a data object
-  or `sy-subrc` (`assert_subrc( exp = sy-subrc )`). Expected: 0.
+  or `sy-subrc` (`assert_subrc( exp = sy-subrc )`), or a number above
+  2147483647. Expected: 0.
 * `side-effect`: ABAP Cleaner also rewrites when `msg`, `level` or `quit`
   holds a call or an expression. Expected: 0.
 * `parameter`: ABAP Cleaner keeps `tol`, `ignore_hash_sequence` and
@@ -10075,8 +10161,8 @@ Not verified:
 ABAP-FIX-018 and 019 are specified, not implemented; `fix-compare` and
 `fix-oracle` will count again once they are. They rest on
 `CL_ABAP_UNIT_ASSERT` (section "Rules that rest on a released SAP class");
-R1 and T1 to T11 there have not been run yet. What was run on 2026-12-02,
-for the specification:
+R1 and T1 to T11 there were run on 2026-12-02 ("Results" there). What was
+run on 2026-12-02, for the specification:
 
 * ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through its Java
   API, `Compare rule` of `scripts/abap-cleaner-compare/Compare.java`), each
@@ -10129,6 +10215,10 @@ Not verified:
   ABAP Cleaner, which requires no release.
 * That a class's later release keeps the properties U2 to U6; the tests
   hold for the release they ran on.
+* ABAP-FIX-018: a declaration of `abap_true` or `abap_false` that the file
+  does not hold (another include of the program, an attribute of a
+  superclass, an interface constant reached through an alias declared
+  elsewhere, a macro defined elsewhere). Condition 9 sees only the file.
 
 ### ABAP-FIX-022 to ABAP-FIX-026: ABAP Cleaner side
 
