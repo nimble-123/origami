@@ -283,6 +283,28 @@ CLASS lcl_flow IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 
+
+CLASS lcl_text DEFINITION.
+  PUBLIC SECTION.
+    DATA mv_text TYPE string.
+
+    METHODS clean
+      IMPORTING iv_in TYPE string.
+ENDCLASS.
+
+
+CLASS lcl_text IMPLEMENTATION.
+  METHOD clean.
+    " ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042
+    DATA lv_t TYPE string.
+
+    lv_t = iv_in.
+    lv_t = condense( lv_t ).
+    lv_t = to_upper( lv_t ).
+    mv_text = lv_t.
+  ENDMETHOD.
+ENDCLASS.
+
 " ABAP-FIX-032: text that the formatter indents
 " and a second line of it
 DATA gv_note TYPE string.

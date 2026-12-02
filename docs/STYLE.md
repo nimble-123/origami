@@ -1290,7 +1290,7 @@ after:  " tax is added later
 
 Approved by the maintainer, Nils Lutz, on 2026-11-26. An own-line `"`
 comment line that would be longer than 255 characters once formatted (with
-the space and its indentation), while its input line was not, keeps its
+the space and its indentation), but whose text alone fits in 255, keeps its
 text as written, without the space, and is indented only as far as it fits:
 by its usual indentation or by 255 minus the length of the comment, whichever
 is less (INVARIANTS.md, rule 1.5). The text stays unchanged even where the

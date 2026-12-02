@@ -123,7 +123,6 @@ pub(super) struct Parameter {
     pub token: usize,
     pub section: Section,
     /// Written `VALUE(p)`.
-    #[allow(dead_code, reason = "for the checks of ABAP-FIX-043")]
     pub by_value: bool,
     pub ty: Type,
 }
@@ -145,7 +144,6 @@ pub(super) struct Entry {
     /// For a `BEGIN OF` at level 0, from its element to the end of the
     /// element `END OF` that closes it (ABAP-FIX-044's extent); for every
     /// other entry its element.
-    #[allow(dead_code, reason = "for the checks of ABAP-FIX-044")]
     pub extent: Range<usize>,
     pub ty: Type,
 }
@@ -166,7 +164,6 @@ pub(super) struct Procedure {
     /// For a method: the statement and the chain element of its `METHODS`
     /// or `CLASS-METHODS` declaration in the file, when exactly one is found
     /// (also for a redefinition or a handler, whose signature is unknown).
-    #[allow(dead_code, reason = "for the checks of ABAP-FIX-043")]
     pub declaration: Option<Declaration>,
     /// The parameters of a known signature, or why it is unknown.
     pub signature: Result<Vec<Parameter>, String>,
@@ -445,6 +442,11 @@ impl File {
         self.leads[s].as_deref()
     }
 
+    /// The opener of the innermost block statement `s` lies in.
+    pub fn parent(&self, s: usize) -> Option<usize> {
+        self.parents.get(s).copied().flatten()
+    }
+
     /// The opener of the procedure statement `s` lies in: a block whose
     /// opener has the lead word `METHOD`, `FORM` or `FUNCTION`.
     pub fn procedure_of(&self, s: usize) -> Option<usize> {
@@ -459,7 +461,6 @@ impl File {
     }
 
     /// The openers of every procedure of the file, in order.
-    #[allow(dead_code, reason = "for the checks of ABAP-FIX-043 and 044")]
     pub fn procedures(&self, step: &Step) -> Vec<usize> {
         (0..self.leads.len())
             .filter(|&s| {

@@ -19,9 +19,11 @@ mod p2;
 mod p3;
 mod p4;
 mod p5;
+mod p6;
 pub(crate) use p2::{Ctx, File};
 pub(crate) use p4::align;
 pub(crate) use p5::align as align_flow;
+pub(crate) use p6::me_units;
 
 impl Stmt {
     fn n(&self) -> usize {
@@ -178,6 +180,8 @@ pub(crate) fn split_into(id: &str, s: &Stmt) -> usize {
         "ABAP-FIX-005" => matches!(lead, "ADD" | "SUBTRACT" | "MULTIPLY" | "DIVIDE"),
         "ABAP-FIX-010" => lead == "CREATE" && s.tokens.get(1).is_some_and(|t| t.0 == "OBJECT"),
         "ABAP-FIX-012" => lead == "CALL" && s.tokens.get(1).is_some_and(|t| t.0 == "METHOD"),
+        "ABAP-FIX-040" => lead == "CONDENSE",
+        "ABAP-FIX-041" => lead == "TRANSLATE",
         _ => false,
     };
     if own {
@@ -709,6 +713,8 @@ pub(crate) fn classify(
         "ABAP-FIX-027" | "ABAP-FIX-028" => p5::classify_check(id, i, o, c, group, f),
         "ABAP-FIX-029" => p5::classify_029(i, o, c, f),
         "ABAP-FIX-030" | "ABAP-FIX-031" => p5::classify_if_block(id, i, o, c, f),
+        "ABAP-FIX-040" | "ABAP-FIX-041" => p6::classify_text(id, i, o, c, f),
+        "ABAP-FIX-042" => p6::classify_042(i, o, c, f),
         "ABAP-FIX-004" => classify_004(i, o, c, group),
         "ABAP-FIX-005" => classify_005(i, o, c, group),
         "ABAP-FIX-007" => classify_007(i, o, c),

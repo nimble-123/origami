@@ -292,6 +292,47 @@ fn a_run_on_the_output_gives_the_same_findings() {
     assert_eq!(first.findings, again.findings);
 }
 
+/// Under the ID of ABAP-FIX-044 with its registered check: the name of each
+/// `DATA` statement as a variable that is never used.
+fn local_data(step: &Step) -> Vec<Finding> {
+    data_names(step)
+        .into_iter()
+        .map(|f| Finding {
+            rule: "ABAP-FIX-044",
+            message: format!("ABAP-FIX-044: variable `{}` is never used", f.name),
+            ..f
+        })
+        .collect()
+}
+
+#[test]
+fn the_registered_check_of_abap_fix_044_confirms_and_withdraws() {
+    let check = origami_fix::checks::WARNING_CHECKS
+        .iter()
+        .find(|c| c.0 == "ABAP-FIX-044")
+        .map(|c| c.1);
+    assert!(check.is_some());
+    let rule = FixWarningRule {
+        id: "ABAP-FIX-044",
+        code: Code::W007,
+        findings: local_data,
+        check,
+    };
+    let src = "FORM f.\nDATA lv_unused TYPE i.\nDATA lv_used TYPE i.\nWRITE lv_used.\nENDFORM.\n";
+    let f = run(src, &[], &[rule]);
+    assert_eq!(codes(&f), [Code::W005, Code::W007]);
+    assert_eq!(
+        f.result.diagnostics[0].message,
+        "Warning of ABAP-FIX-044 withdrawn: failed check 044.5 (`lv_used` at token 14 mentions `lv_used`)"
+    );
+    assert_eq!(
+        f.result.diagnostics[1].message,
+        "ABAP-FIX-044: variable `LV_UNUSED` is never used"
+    );
+    let plain = format(src.as_bytes(), &abap(), &Options::default());
+    assert_eq!(f.result.output, plain.output);
+}
+
 #[test]
 fn explained_fix_reports_the_same_findings() {
     let src = "IF 1 EQ 1.\nDATA lv_unused TYPE i.\nENDIF.\n";

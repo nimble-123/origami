@@ -319,8 +319,9 @@ mod tests {
         }
     }
 
-    /// A warning rule reports W006 or W007 and is no rewrite rule; each
-    /// warning check belongs to a registered warning rule.
+    /// A warning rule reports W006 or W007 and is no rewrite rule; a
+    /// warning check is no check of a rewrite rule. A check may come before
+    /// its rule, which is written apart from it.
     #[test]
     fn warning_rules_are_apart_from_rewrite_rules() {
         use origami_syntax::Code;
@@ -329,7 +330,7 @@ mod tests {
             assert!(super::rule(id).is_none(), "{id}");
         }
         for &(id, _) in super::checks::WARNING_CHECKS {
-            assert!(super::warning_rule(id).is_some(), "{id}");
+            assert!(super::rule(id).is_none(), "{id}");
             assert!(super::checks::CHECKS.iter().all(|c| c.0 != id), "{id}");
         }
         assert!(super::warning_rule("ABAP-FIX-001").is_none());
