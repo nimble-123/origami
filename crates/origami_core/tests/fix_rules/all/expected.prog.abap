@@ -197,6 +197,7 @@ CLASS ltcl_all IMPLEMENTATION.
     DATA lv_text  TYPE string.
     DATA lv_name  TYPE string.
     DATA lv_count TYPE i.
+    DATA lv_ok    TYPE abap_bool.
     DATA lt_x     TYPE STANDARD TABLE OF zs_line WITH EMPTY KEY.
 
     " ABAP-FIX-020 and ABAP-FIX-021
@@ -210,6 +211,12 @@ CLASS ltcl_all IMPLEMENTATION.
                                         act = lv_text ).
     cl_abap_unit_assert=>assert_equals( exp = 2
                                         act = lv_count ).
+
+    " ABAP-FIX-018 and ABAP-FIX-019, also behind ABAP-FIX-017
+    cl_abap_unit_assert=>assert_true( act = lv_ok
+                                      msg = 'ok' ).
+    READ TABLE lt_x INDEX 1 TRANSPORTING NO FIELDS.
+    cl_abap_unit_assert=>assert_subrc( ).
   ENDMETHOD.
 ENDCLASS.
 

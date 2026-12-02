@@ -17,6 +17,8 @@ ABAP-FIX-014	DESCRIBE_TABLE	9	9	1891	29	0	0	0	sy-fields 0, lines-shadow 0, inclu
 ABAP-FIX-015	IMPLICIT_TYPE	97	97	1891	29	0	0	0	leading-zero 0, comment 0, pragma 0, realign 0, macro-body 0			
 ABAP-FIX-016	CLASS_DEFINITION	272	272	1891	29	0	0	0	pragma 0, comment 0, realign 0, macro-body 0			
 ABAP-FIX-017	ASSERT_PARAMETER_ORDER	215	202	1800	29	0	832	0	side-effect 832, own-class 0, comment 0, pragma 0, realign 0, macro-body 0			
+ABAP-FIX-018	ASSERT_EQUALS_BOOLEAN	61	35	1855	29	0	175	0	act-expression 172, act-generic 3, act-literal 0, act-system-field 0, parameter 0, comment 0, local-class 0, abap-constant 0, macro-body 0			
+ABAP-FIX-019	ASSERT_EQUALS_SUBRC	8	8	1891	29	0	0	0	exp-not-number 0, side-effect 0, parameter 0, exporting 0, comment 0, local-class 0, macro-body 0			
 ABAP-FIX-020	STRING_TEMPLATE	199	152	1768	29	0	439	0	text-only 183, call 106, long 37, multi-line 90, can-fail 16, comment 2, embedded 2, out-of-scope 1, control-char 0, empty-literal 1, macro-body 1			
 ABAP-FIX-021	VALUE_STATEMENT	28	27	1885	29	0	23	0	call 9, expression-value 7, comment 1, for 0, row-comment 6, realign 0, macro-body 0			
 ABAP-FIX-022	EMPTY_COMMAND	17	17	1885	29	0	15	0	comment 15, macro-body 0			

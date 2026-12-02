@@ -352,6 +352,7 @@ const RULE_GROUPS = [
   ["Control flow", "027 028 029 030 031"],
   ["Comments and pragmas", "032 033 034"],
   ["Strings and members", "040 041 042"],
+  ["Released SAP class", "018 019"],
   ["Warnings, no change", "043 044"],
   ["CDS", "CDS-001"],
 ].map(([name, ids]) => [name, ids.split(" ").map((n) => (n.startsWith("CDS") ? `CDS-FIX-${n.slice(4)}` : `ABAP-FIX-${n}`))]);
