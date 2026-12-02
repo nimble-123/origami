@@ -84,6 +84,9 @@ const STAGES: &[(&str, &str)] = &[
     ("ABAP-FIX-032", "comments (E3)"),
     ("ABAP-FIX-033", "comments (E3)"),
     ("ABAP-FIX-034", "comments (E3)"),
+    ("ABAP-FIX-040", "local declarations (E5)"),
+    ("ABAP-FIX-041", "local declarations (E5)"),
+    ("ABAP-FIX-042", "local declarations (E5)"),
     ("CDS-FIX-001", "CDS (E4)"),
 ];
 

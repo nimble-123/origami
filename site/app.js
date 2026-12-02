@@ -349,6 +349,7 @@ const RULE_GROUPS = [
   ["Calls", "008 010 011 012 013 017"],
   ["Control flow", "027 028 029 030 031"],
   ["Comments and pragmas", "032 033 034"],
+  ["Strings and members", "040 041 042"],
   ["CDS", "CDS-001"],
 ].map(([name, ids]) => [name, ids.split(" ").map((n) => (n.startsWith("CDS") ? `CDS-FIX-${n.slice(4)}` : `ABAP-FIX-${n}`))]);
 const DEFAULT_RULES = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "CDS-FIX-001"];

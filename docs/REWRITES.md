@@ -63,8 +63,9 @@ abap_release = "7.54"
   in `rules` that does not run for this reason is reported once per
   configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
   `--strict`), not silently left out. Of the rules of this document,
-  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40), ABAP-FIX-011 (7.52) and
-  ABAP-FIX-034 (7.02) have one; the others have none. ABAP-FIX-020 and ABAP-FIX-021 write string
+  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40), ABAP-FIX-011 (7.52),
+  ABAP-FIX-034, ABAP-FIX-040 and ABAP-FIX-041 (7.02) have one; the others have
+  none. ABAP-FIX-020 and ABAP-FIX-021 write string
   templates and the short form of `VALUE`, but only where the input
   already uses `&&` (which came with string templates) or `VALUE`.
   ABAP-FIX-018 and ABAP-FIX-019 have none; they rest on a released SAP
@@ -8089,17 +8090,19 @@ the other rules.
 * `type-unknown`: ABAP Cleaner also takes `TYPE char10`, `numc5`, `n`, `d`,
   `t`, character-like system fields and dictionary types it knows by name
   (`VariableInfo.hasUnstructuredCharlikeType`, lines 224 to 291); origami
-  only `string` and `c` (condition 4). On the corpus 4.
+  only `string` and `c` (condition 4). On the corpus 3.
 * `field-symbol`: ABAP Cleaner also rewrites a field symbol typed `string`;
   origami leaves field symbols (condition 2). On the corpus 1.
 * `inline`: ABAP Cleaner types no inline declaration (it reads the token
   after the name, which is `)`, as no `TYPE`), so it leaves `CONDENSE` of a
   variable declared `DATA(x) = 'abc'.`; origami rewrites it (E5, "Type").
   On the corpus 3, which only origami rewrites.
-* `comment`, `chain`, `macro-body`: as in ABAP-FIX-014. Expected: 0.
-* Same in both: 202 of the 216 statements ABAP Cleaner changes, in 42
-  files; 190 of the operands are variables of type `string`, 6 of type
-  `c`, 6 parameters of type `string`.
+* `chain` (ABAP Cleaner unchains `CONDENSE:` and rewrites each element;
+  origami leaves chains, condition 1), `comment` (a comment or a pragma
+  inside, condition 3) and `macro-body` (as for ABAP-FIX-014): on the corpus
+  0.
+* Same in both: 203 of the 216 statements ABAP Cleaner changes, in 42
+  files (origami rewrites 206 statements in 35 files).
 
 ### ABAP-FIX-041: `to_upper( )`, `to_lower( )` and `translate( )` instead of `TRANSLATE`
 
@@ -8266,8 +8269,9 @@ TRANSLATE: lv_a TO UPPER CASE, lv_b TO LOWER CASE.   " a chain: condition 1
 * `blank-from`: ABAP Cleaner rewrites a mask with a blank to replace on a
   text field, which changes the result for the trailing blanks; origami
   leaves it (condition 6). Expected: 0.
-* `comment`, `macro-body`: as in ABAP-FIX-014. Expected: 0.
-* Same in both: 18 of the 20 statements ABAP Cleaner changes, in 13 files.
+* `comment`, `macro-body`: as in ABAP-FIX-040. On the corpus 0.
+* Same in both: 18 of the 20 statements ABAP Cleaner changes, in 13 files
+  (origami rewrites 20 statements in 12 files).
 
 ### ABAP-FIX-042: No `me->` where no local name hides the member
 
@@ -8407,6 +8411,12 @@ a test on a system would show whether an assignment `n = 1.` calls a
 * ABAP SQL, `WHERE` conditions, `LOOP`, `READ`, `DELETE`, `MODIFY`,
   `INSERT`: condition 5.
 * `FORM`, `FUNCTION`: no `me`. Macro bodies: verbatim (F.5).
+* Not valid ABAP: a statement that starts with `me->N` and goes on with
+  neither `=` nor another assignment operator, nor a glued `(`, `[` or
+  selector (`me->endif.`, found by the stress test in a mutated file). The
+  edit would make N the keyword of the statement and change its structure,
+  which F.2 rejects. origami's rule leaves such a statement; the conditions
+  above do not ask for it.
 
 **Examples** (in `METHOD set_text.` of a class whose definition, in the
 file, declares `METHODS set_text IMPORTING iv_text TYPE string.`):
@@ -8448,9 +8458,15 @@ the other rules.
 * `signature`: ABAP Cleaner removes `me->` in front of method calls in
   methods whose signature it does not see; origami leaves them
   (condition 2). On the corpus 32.
+* `opener-pragma`: ABAP Cleaner removes `me->` in front of attributes and
+  calls in a method whose opener holds a pragma (`METHOD constructor
+  ##ADT_SUPPRESS_GENERATION.`, as the exception classes of the ABAP
+  platform's flight reference scenario have it); origami leaves them, since
+  a pragma in the opener makes the signature unknown (E5, "Signature";
+  condition 2). On the corpus 54, in 9 files.
 * `where`: ABAP Cleaner also removes `me->` after a comparison operator in
   the `WHERE` of `LOOP AT`; origami leaves the statement (condition 5). On
-  the corpus 6.
+  the corpus 6 `me->`, in 3 statements.
 * `not-closed`: ABAP Cleaner rewrites in files with a `DEFINE` or an
   `INCLUDE`; origami leaves them (condition 2). On the corpus 7.
 * `definition-load`: in a class whose definition holds a statement `CLASS
@@ -8460,10 +8476,14 @@ the other rules.
   `abap2xlsx/src/zcl_excel_style_cond.clas.abap` (without that statement
   ABAP Cleaner removes them; tried on a copy of the file).
 * `expression-name`: ABAP Cleaner does not count the helper fields of
-  `FOR` and `LET` as local names; origami does (condition 3). Expected: 0.
-* `macro-body`: as in ABAP-FIX-014. Expected: 0.
-* Same in both: 558 of the 603 `me->` ABAP Cleaner removes, in 48 files:
-  358 in front of attributes, 200 in front of method calls.
+  `FOR` and `LET` as local names; origami does (condition 3). On the corpus
+  0.
+* `macro-body`: ABAP Cleaner removes `me->` inside a macro body (as for
+  ABAP-FIX-014); origami never changes a verbatim region (F.5). On the
+  corpus 1 statement, in `ABAP-SDK-for-Azure/src/zadf/
+  zcl_adf_service_reprocess.clas.abap`.
+* Same in both: 504 of the 603 `me->` ABAP Cleaner removes, in 48 files
+  (origami removes 512 in 34 files).
 
 ### Warnings without a change
 
@@ -9378,9 +9398,11 @@ same statement type in the output, comment lines left out. The changes
 allowed are those the "After" of a rule makes, each only in the run of its
 rule and in the run with all rules, because abaplint reads an assignment as
 `Move`: ABAP-FIX-005's `Add`, `Subtract`, `Multiply` or `Divide`,
-ABAP-FIX-010's `CreateObject`, ABAP-FIX-013's `Call` with `RECEIVING` and
-ABAP-FIX-014's `Describe`. ABAP-FIX-006, 011, 012 and 015 keep the type
-(`Move`, `Raise`, `Call`, `Data` or `Constant` or `Type`). With engine stage
+ABAP-FIX-010's `CreateObject`, ABAP-FIX-013's `Call` with `RECEIVING`,
+ABAP-FIX-014's `Describe`, ABAP-FIX-040's `Condense` and ABAP-FIX-041's
+`Translate`. ABAP-FIX-006, 011, 012, 015 and 042 keep the type (`Move`,
+`Raise`, `Call`, `Data` or `Constant` or `Type`, and for 042 that of the
+statement). With engine stage
 E2 the proof compares abaplint's statements per statement group (F.6): a
 removed statement may have the type its rule removes (`REMOVED` in
 `xtask/src/fix_oracle.rs`: ABAP-FIX-022 `Empty` and `Unknown`, ABAP-FIX-023
@@ -9423,16 +9445,18 @@ by ABAP-FIX-017, 573 by ABAP-FIX-020, 126 by ABAP-FIX-021, 133 by
 ABAP-FIX-022, 332 by ABAP-FIX-023, 14 by ABAP-FIX-024, 3,345 by ABAP-FIX-025,
 6 by ABAP-FIX-026, 66 by ABAP-FIX-027, 79 by ABAP-FIX-028, 40 by ABAP-FIX-029,
 49 blocks by ABAP-FIX-030, 146 by ABAP-FIX-031, 5,583 comment lines by
-ABAP-FIX-032, 316 comments by ABAP-FIX-033 and 674 pseudo comments by
-ABAP-FIX-034 (27,409 with all thirty-two together, `abap_release` 7.58; 7 of
+ABAP-FIX-032, 316 comments by ABAP-FIX-033, 674 pseudo comments by
+ABAP-FIX-034, 206 by ABAP-FIX-040, 20 by ABAP-FIX-041 and 512 `me->` by
+ABAP-FIX-042 (28,160 with all thirty-five together, `abap_release` 7.58; 7 of
 the 84 and 154 are the chains of ABAP-FIX-004 and 005); abaplint compared
-1,409 files with 5,922 rewritten outputs and skipped two, a Web Dynpro view
+1,410 files with 6,004 rewritten outputs and skipped two, a Web Dynpro view
 and an include of comment lines only, which it does not read. No problem; ABAP-FIX-016, 017, 020 and 021 keep
 the statement type (`ClassDefinition`, `Call`, `Move`, `Move`). The allowed
 changes of statement type are, in the runs of the rule: 147 `Add` and 14
 `Subtract` read as `Move` (ABAP-FIX-005), 796
-`CreateObject` (ABAP-FIX-010), 18 `Call` (ABAP-FIX-013) and 25 `Describe`
-(ABAP-FIX-014); in the run with all rules the same, with 36 `Call` instead
+`CreateObject` (ABAP-FIX-010), 18 `Call` (ABAP-FIX-013), 25 `Describe`
+(ABAP-FIX-014), 206 `Condense` (ABAP-FIX-040) and 20 `Translate`
+(ABAP-FIX-041); in the run with all rules the same, with 36 `Call` instead
 of 18, because ABAP-FIX-012 first makes a call of `CALL METHOD … RECEIVING`.
 The removals and splits that abaplint sees: 332 sections removed by
 ABAP-FIX-023 (11 `Public`, 238 `Protected`, 83 `Private`), 7 `Clear` removed
@@ -9483,6 +9507,26 @@ takes a median of 1.43 s over five runs and 1.53 s with CDS-FIX-001 added;
 with no rule 0.34 s and with CDS-FIX-001 alone 0.30 s, which is within the
 noise.
 
+**ABAP-FIX-040 to 042 (engine stage E5), 2026-12-02.** `cargo xtask
+fix-oracle` over the 1,920 files: 206, 20 and 512 rewrites, 28,160 with all
+thirty-five rules, abaplint compares 1,410 files and 6,004 outputs, 0
+problems; `Condense` and `Translate` become `Move`, 206 and 20 times, as the
+"After" of the two rules says. The stress test (20,000 inputs, 107 odd seeds
+from 1 to 99,999) found W005 of the new rules in three inputs, each a
+disagreement of rule and check, and all fixed: a chain with an empty element
+(`DATA: a TYPE i, , b TYPE i.`, which E5 reads as not readable), `CLASS c
+perimental_features( ) DEFINITION` (the word `DEFINITION` is the third token
+of `CLASS c DEFINITION`), and `me->endif.` (see ABAP-FIX-042, "Excluded"). It
+found no failure of `fix`; one input (seed 139) is not idempotent under
+`format` alone, which no rule is involved in. E5 is built once per rule call
+and procedure: in a method of 64,000 lines with 16,000 candidates of
+ABAP-FIX-040 (32,000 of ABAP-FIX-042) the rule finds its edits in 16 ms (release
+build, 5 ms for a fourth of the lines; `rules::e5::tests` has a test of the
+same shape), and the generic part of the pipeline takes 0.09 s. The rule's
+check grows faster than the number of edits: ABAP-FIX-040 with its check takes
+1.1 s for these 16,000 edits and 0.3 s for 8,000, a factor of 3.7 for each
+doubling, against 17 s that ABAP-FIX-014's check needs for 4,000 edits.
+
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
 corresponding rule active and its default options, and `fix` with only the
@@ -9529,6 +9573,9 @@ input and both outputs).
 | ABAP-FIX-032 | 596 | 561 | 1,667 | 2,278 lines | `code-like` 2,210, `text-heuristic` 68 | 0 |
 | ABAP-FIX-033 | 54 | 53 | 1,890 | 2 comments | `far` 2 | 0 |
 | ABAP-FIX-034 | 61 | 58 | 1,886 | 8 pseudo comments | `mid-statement` 3, `several-blanks` 5 | 0 |
+| ABAP-FIX-040 | 42 | 35 | 1,882 | 16 | `inheriting` 9, `inline` 3, `type-unknown` 3, `field-symbol` 1 | 0 |
+| ABAP-FIX-041 | 13 | 12 | 1,888 | 4 | `inline` 2, `chain` 1, `inheriting` 1 | 0 |
+| ABAP-FIX-042 | 48 | 34 | 1,868 | 105 | `opener-pragma` 54, `signature` 32, `definition-load` 8, `not-closed` 7, `where` 3, `macro-body` 1 | 0 |
 | CDS-FIX-001 (190 CDS files) | 94 | 30 | 96 | 260 scopes | `sort` 257, `file-kind` 2, `array-element` 1 | 0 |
 | CDS-FIX-001, `SortOrder` kept | 31 | 30 | 187 | 2 scopes | `file-kind` 1, `array-element` 1 | 0 |
 
@@ -9632,6 +9679,24 @@ only origami; specification 18 and 8) and 47 (25 and 22; specification 26 and
 simulation counted as `line-count` has a comment on its `ENDIF` and is a
 `comment` here. The two blocks that ABAP-FIX-030 rewrites in addition to the
 simulation's 47 are not explained by the key beyond `line-count`; `fix-compare-statements.tsv` lists them.
+
+ABAP-FIX-040 to 042 are compared per statement as well
+(`xtask/src/fix_classify/p6.rs`; one statement of the input is one statement of
+each output, a `CONDENSE:` or `TRANSLATE:` chain being the one statement of
+its elements). The keys are those of the specification except for one that
+the simulation of the specification missed, `opener-pragma` (ABAP-FIX-042: 54
+`me->` in 9 files, the exception classes of `abap-platform-refscen-flight`
+whose methods are written `METHOD constructor ##ADT_SUPPRESS_GENERATION.`; E5,
+"Signature", reads a pragma in the opener as an unknown signature), and
+`macro-body` of ABAP-FIX-042 counts 1 where 0 was expected, a macro body in
+`ABAP-SDK-for-Azure`. The counts of ABAP-FIX-042 in the table are statements;
+the three extra columns of `fix-compare.tsv` count its `me->`: ABAP Cleaner
+removes 603, origami 512, both 504 (the 8 only origami removes are
+`definition-load`; the 99 only ABAP Cleaner removes are the 54, 32, 6 and 7
+of `opener-pragma`, `signature`, `where` and `not-closed`, the 6 being the
+`me->` of the 3 statements). The `type-unknown` of ABAP-FIX-040 is 3, not 4,
+and no `blank-from`, `duplicate-from`, `comment` or `chain` of ABAP-FIX-040 or
+041 occurs but the one `chain` of three of ABAP-FIX-041.
 
 ABAP-FIX-016 to 021 match the specification's counts. `fix-compare` takes
 the first failing condition of a statement's chains in the order of the
@@ -10406,9 +10471,10 @@ Not verified:
 
 ### ABAP-FIX-040 to ABAP-FIX-042: ABAP Cleaner side
 
-ABAP-FIX-040, 041 and 042 are specified, not implemented; they need engine
-stage E5 (section "Local declarations (E5)"). What was run on 2026-12-02,
-for the specification:
+ABAP-FIX-040, 041 and 042 are implemented; they need engine stage E5
+(section "Local declarations (E5)"). Their origami side is in the sections
+above and in the table at the top of this section. What was run on
+2026-12-02, for the specification:
 
 * ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through `Compare
   rule` of `scripts/abap-cleaner-compare`), each rule alone with its
@@ -10422,8 +10488,10 @@ for the specification:
 * E5 and the patterns of the three sections, reimplemented for this
   experiment (outside the repository, with an approximation of origami's
   lexer, statements and blocks), over the same files, compared change by
-  change with ABAP Cleaner's. This gives the counts of the table; the
-  implementation's `fix-compare` will count again.
+  change with ABAP Cleaner's. This gave the first counts; `fix-compare`
+  has counted again with the implementation, and the table below holds its
+  numbers (the simulation's were 202, 18 and 558 changes the same, and the
+  keys `type-unknown` 4 and `where` 6; it did not see `opener-pragma`).
 * Snippets through ABAP Cleaner: `CONDENSE` of variables of type `c`,
   `string`, `LIKE` a local and declared inline from a string literal and a
   text field literal; `TRANSLATE … USING` with `' X'` on a text field,
@@ -10458,23 +10526,19 @@ for the specification:
   `ABAPTYPES_IMPLICIT`, `ABAPDATA_SIMPLE`, `ABENMACRO_INCLUDE`,
   `ABAPDEFINE`, `ABENABAP_SQL_HOSTVAR_OBSOLETE`.
 
-| Rule | ABAP Cleaner rule | Files it changes (1,920) | Changes (1,920) | Same in origami | Expected differences |
-|---|---|---:|---:|---:|---|
-| ABAP-FIX-040 | `CONDENSE` | 42 | 216 statements | 202 | `inheriting` 9, `type-unknown` 4, `field-symbol` 1, `inline` 3 (only origami) |
-| ABAP-FIX-041 | `TRANSLATE` | 13 | 20 statements | 18 | `inheriting` 1, `chain` 1 (of three elements), `inline` 2 (only origami) |
-| ABAP-FIX-042 | `SELF_REFERENCE_ME` | 48 | 603 `me->` | 558 | `signature` 32, `not-closed` 7, `where` 6, `definition-load` 8 (only origami) |
+| Rule | ABAP Cleaner rule | Files it changes (1,920) | Files origami changes | Changes of ABAP Cleaner | Changes of origami | Same in both | Differences |
+|---|---|---:|---:|---:|---:|---:|---|
+| ABAP-FIX-040 | `CONDENSE` | 42 | 35 | 216 statements | 206 statements | 203 | `inheriting` 9, `type-unknown` 3, `field-symbol` 1, `inline` 3 (only origami) |
+| ABAP-FIX-041 | `TRANSLATE` | 13 | 12 | 20 statements | 20 statements | 18 | `inheriting` 1, `chain` 1 (of three elements), `inline` 2 (only origami) |
+| ABAP-FIX-042 | `SELF_REFERENCE_ME` | 48 | 34 | 603 `me->` | 512 `me->` | 504 | `opener-pragma` 54, `signature` 32, `not-closed` 7, `where` 6 (3 statements), `macro-body` 1 statement, `definition-load` 8 (only origami) |
 
-The keys not listed are expected at 0, with origami run with
-`abap_release = "7.58"`. origami would rewrite 205 `CONDENSE` and 20
-`TRANSLATE` statements and remove 566 `me->`: 94 %, 90 % and 93 % of ABAP
-Cleaner's changes. The corpus holds 288 `CONDENSE` and 58 `TRANSLATE`
-statements and 1,124 `me->`; ABAP Cleaner leaves the others for an unknown
-type (both tools), for their position (`me->` after `IF`, as an argument),
-or for a local name. Of the 202 `CONDENSE` both rewrite, 190 have an
-operand of type `string` declared with `DATA`, 6 one of type `c`, 6 a
-parameter of type `string`; none relies on an inline declaration or on
-`LIKE`. Every difference is a change only ABAP Cleaner makes, except the
-`inline` and `definition-load` ones.
+The keys not listed count 0, with origami run with `abap_release = "7.58"`.
+origami rewrites 206 of the 288 `CONDENSE` and 20 of the 58 `TRANSLATE`
+statements and removes 512 of the 1,124 `me->`; it makes the same change as
+ABAP Cleaner in 94 %, 90 % and 83 % of its changes. Both tools leave the
+others for an unknown type, for their position (`me->` after `IF`, as an
+argument), or for a local name. Every difference is a change only ABAP
+Cleaner makes, except the `inline` and `definition-load` ones.
 
 Not verified (each settled by a test on a system, with the programs
 below):
