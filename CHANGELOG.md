@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.8.0](https://github.com/nimble-123/origami/compare/v0.7.0...v0.8.0) (2026-12-02)
+
+
+### Features
+
+* **core:** ABAP-FIX-018 and 019 (assert_true, assert_false, assert_subrc) ([#239](https://github.com/nimble-123/origami/issues/239)) ([70c0e49](https://github.com/nimble-123/origami/commit/70c0e49b630912af628e958bd6879ee4542ed6ac))
+* **core:** ABAP-FIX-038 writes known CDS names in CamelCase ([#240](https://github.com/nimble-123/origami/issues/240)) ([4218f0b](https://github.com/nimble-123/origami/commit/4218f0b9f6a89c002e570e21de48e2f84830cf77))
+* **core:** ABAP-FIX-039 corrects typos in comments ([#225](https://github.com/nimble-123/origami/issues/225)) ([ba558ad](https://github.com/nimble-123/origami/commit/ba558ad3141362d6962856eef903373ede3d6169))
+* **core:** ABAP-FIX-040 to 042 on local declarations ([#228](https://github.com/nimble-123/origami/issues/228)) ([f55ae25](https://github.com/nimble-123/origami/commit/f55ae25171ff6c69697c367c57dd5af23926c85c))
+* **core:** check and name tables for ABAP-FIX-038 (CamelCase names) ([#236](https://github.com/nimble-123/origami/issues/236)) ([c055f9b](https://github.com/nimble-123/origami/commit/c055f9be22311c3fcd120d1457c10d45d25afbb5))
+* **core:** check for ABAP-FIX-039 (typos in comments) ([#220](https://github.com/nimble-123/origami/issues/220)) ([eb4d8a6](https://github.com/nimble-123/origami/commit/eb4d8a608d840e8711d405aed2b9411f08b70df8))
+* **core:** checks for ABAP-FIX-018 and 019 (assert_true, assert_false, assert_subrc) ([#234](https://github.com/nimble-123/origami/issues/234)) ([e078526](https://github.com/nimble-123/origami/commit/e078526729dac21e035c3d8b0c40def37f40d85b))
+* **core:** checks for ABAP-FIX-040 to 042 on local declarations (E5) ([#222](https://github.com/nimble-123/origami/issues/222)) ([2c17a15](https://github.com/nimble-123/origami/commit/2c17a15a96d34fcf8af97d750ee7f841df9b1e2d))
+* **core:** checks for the warnings ABAP-FIX-043 and 044 ([#226](https://github.com/nimble-123/origami/issues/226)) ([f41006b](https://github.com/nimble-123/origami/commit/f41006b392400762fbf06fafa1830691b1d0809d))
+* **core:** report warnings of fix rules that change nothing (W006, W007) ([#221](https://github.com/nimble-123/origami/issues/221)) ([863ee82](https://github.com/nimble-123/origami/commit/863ee824e3b32f7adf2fa4ef3351a4c712927733))
+* **core:** warn about unused parameters and variables (ABAP-FIX-043, 044) ([#230](https://github.com/nimble-123/origami/issues/230)) ([077d1bd](https://github.com/nimble-123/origami/commit/077d1bd10b624a137f3e36d7004f5445808d5328))
+
+
+### Fixes
+
+* **core:** ABAP-FIX-022 leaves an empty statement whose period is glued to the next token ([#243](https://github.com/nimble-123/origami/issues/243)) ([3695d71](https://github.com/nimble-123/origami/commit/3695d71e479517813e069efda615c3fa9336326e))
+* **core:** count offset and length access as a use of the variable ([#219](https://github.com/nimble-123/origami/issues/219)) ([9b39714](https://github.com/nimble-123/origami/commit/9b3971484b2446e7df85528a601c058dc47d7f68))
+* **core:** make format idempotent for a comment line that fits only when moved left ([#229](https://github.com/nimble-123/origami/issues/229)) ([47e856f](https://github.com/nimble-123/origami/commit/47e856f57159db07466b7195fcb5f133bb3a0b37))
+
 ## [0.7.0](https://github.com/nimble-123/origami/compare/v0.6.0...v0.7.0) (2026-12-01)
 
 
