@@ -12,6 +12,7 @@ mod fix_classify;
 mod fix_compare;
 mod fix_compare_cds;
 mod fix_compare_comments;
+mod fix_compare_names;
 mod fix_compare_warn;
 mod fix_oracle;
 mod fix_oracle_cds;

@@ -26,6 +26,9 @@ similar.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 serde_json.workspace = true
+# The tests list the rules, ABAP-FIX-038 among them (docs/REWRITES.md,
+# "ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side", "Tests").
+origami_fix = { workspace = true, features = ["cds-names"] }
 
 [[bench]]
 name = "format"

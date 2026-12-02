@@ -49,6 +49,8 @@ mod abap_fix_031;
 mod abap_fix_032;
 mod abap_fix_033;
 mod abap_fix_034;
+#[cfg(feature = "cds-names")]
+mod abap_fix_038;
 mod abap_fix_039;
 mod abap_fix_040;
 mod abap_fix_041;
@@ -123,6 +125,8 @@ pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
         abap_fix_034::edits,
         Some(Release::new(7, 2)),
     ),
+    #[cfg(feature = "cds-names")]
+    ("ABAP-FIX-038", abap_fix_038::edits, None),
     ("ABAP-FIX-039", abap_fix_039::edits, None),
     (
         "ABAP-FIX-040",

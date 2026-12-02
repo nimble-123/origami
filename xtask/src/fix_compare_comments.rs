@@ -35,7 +35,7 @@ pub(crate) struct Comment {
     statement: Option<usize>,
     first: bool,
     /// The line of the comment, from 1.
-    line: usize,
+    pub(crate) line: usize,
     /// The kind of the anchor token.
     anchor_kind: Option<u16>,
 }

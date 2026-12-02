@@ -10569,9 +10569,10 @@ Not verified:
 
 ### ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side
 
-ABAP-FIX-038 is specified, not implemented; ABAP-FIX-039 is implemented, and
-its numbers below are those of `cargo xtask fix-compare` and `fix-oracle`
-(2026-12-02, "Differences" in its section). ADR 0001 listed
+ABAP-FIX-038 and ABAP-FIX-039 are implemented; the numbers of ABAP-FIX-039
+below are those of `cargo xtask fix-compare` and `fix-oracle` (2026-12-02,
+"Differences" in its section), those of ABAP-FIX-038 are the simulation's in
+the table, and what the rule gave on the corpus follows the table. ADR 0001 listed
 `CAMEL_CASE_NAME` and `TYPO` as "not planned: scope, not proof"; the owner
 ordered both on 2026-12-02. What was run on 2026-12-02, for the
 specification:
@@ -10643,6 +10644,25 @@ as English. ABAP Cleaner corrects no ABAP Doc on the corpus and adds no
 (`'A problem occured when reading the file'(001)`, and `french` in
 `'quail_with_french_salad…'`, where `_` separates words in a literal).
 
+**Results of ABAP-FIX-038** (the rule on the corpus, 2026-12-02, ABAP
+Cleaner 1.29.2). `cargo xtask fix-oracle`: 327 rewrites of the rule on the
+1,920 ABAP files, 0 problems (class `CASE_ONLY`); no rewrite of the rule is
+withdrawn (no W005 from ABAP-FIX-038 on the corpus, nor on 21 odd seeds of
+`cargo xtask stress 20000`, 420,000 mutated inputs). `cargo xtask
+fix-compare`: ABAP Cleaner changes 790 name parts in 39 files, origami 328 in
+41 files, 263 parts the same; 0 unexplained. Only ABAP Cleaner: `head-field`
+414, `short` 69, `view-not-sure` 43, `deviation` 1, `comment` 0,
+`custom-names` 0 (527 together, as in the simulation); only origami:
+`no-context` 65. The sum agrees with the simulation, the split does not:
+`fix-compare` tests the keys in the order `deviation`, then for a head
+`view-not-sure` and `head-field`, for a component `short`, so that a short
+field name as the first part of a word (`price`, `agency` in the rows of
+`VALUE`) is `head-field`; 37 parts that the simulation counted as `short` are
+`head-field` here. origami changes 328 parts, not 337, so `no-context` is 65,
+not 74; no rewrite was withdrawn, and the cause of the 9 parts was not
+searched further (the simulation used an approximation of origami's lexer
+and statements).
+
 **Data taken from ABAP Cleaner.** Three resources of the plug-in at tag
 `v1.29.2`, committed to `crates/origami_fix/data/` next to
 `abap_slin_pragmas.tsv`, each with one first line that starts with `#` and
@@ -10695,14 +10715,30 @@ place and applies as soon as the rule is registered; it needs nothing from
 the rule. ABAP-FIX-039 changes no token (`COMMENTS_ONLY`, as ABAP-FIX-032
 and 033).
 
-`fix-compare` still needs two additions, which belong to the rules' work:
-for ABAP-FIX-038 a comparison that keeps letter case, by name part, with
-the keys of "Differences from ABAP Cleaner 1.29.2" (the comparison of the
-other rules removes letter case, so it cannot see this rule's changes);
-and for ABAP-FIX-039 a comparison by comment and word, as
+`fix-compare` needed two additions, which belonged to the rules' work, and
+both are written: for ABAP-FIX-038 a comparison that keeps letter case, by
+name part, with the keys of "Differences from ABAP Cleaner 1.29.2" (the
+comparison of the other rules removes letter case, so it cannot see this
+rule's changes); and for ABAP-FIX-039 a comparison by comment and word, as
 `fix_compare_comments.rs` does for ABAP-FIX-032 to 034, with ABAP Cleaner's
-added `TODO` lines counted as `literal-todo` or `message-todo`. The author of ABAP-FIX-038 builds the first. The
-second is written: each comment of the input is paired with the comment at its
+added `TODO` lines counted as `literal-todo` or `message-todo`. The first,
+`xtask/src/fix_compare_names.rs`, pairs the tokens of the input, of the
+rule's output and of ABAP Cleaner's output, all three as written (not
+formatted: the formatter would lower the words without a lower-case letter in
+the output of one tool and not in the other), splits each `WORD` at `-` and
+counts the parts that a tool changes. For ABAP Cleaner that is any part whose
+letters differ from the input; for origami a part that stands in mixed case
+in the output, since the rule's spelling always does, while the parts of a
+word in upper case that it writes in lower case are no change of a name. A
+part that only ABAP Cleaner changes gets the first fitting key, tested from
+the committed tables and the definitions of "Data", not by the rule's code:
+`deviation` for a part in mixed case in the input, for the head `view-not-sure`
+when the view table spells it without a sure match and `head-field` when the
+field table does, for a component `short` when the field table spells it with
+fewer than 11 characters or without a sure match; a change in a comment
+(`ProcessComments`) is `comment`. A part that only origami changes is
+`no-context`; a part both change differently, and every part that fits no
+key, is unexplained. The second is written: each comment of the input is paired with the comment at its
 place in both outputs (ABAP Cleaner's `TODO` lines left out first), the
 words of the comment are read anew (not by the rule's code), and the words
 that a tool changes are found by aligning the words of input and output.
