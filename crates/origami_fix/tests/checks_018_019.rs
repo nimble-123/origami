@@ -545,6 +545,65 @@ fn fix_018_rejects_what_the_specification_does_not_rewrite() {
     }
 }
 
+/// The call of ABAP-FIX-018 behind `context`, and the call rewritten.
+fn behind(context: &str) -> (String, String) {
+    (
+        format!("{context}{A}( exp = abap_true act = lv ).\n"),
+        format!("{context}cl_abap_unit_assert=>assert_true( lv ).\n"),
+    )
+}
+
+#[test]
+fn fix_018_condition_9_accepts_uses_of_the_constants() {
+    for context in [
+        "DATA lv TYPE abap_bool VALUE abap_true.\n",
+        "CONSTANTS c_on TYPE abap_bool VALUE ABAP_FALSE.\n",
+        "CLASS ltc DEFINITION FOR TESTING.\n  PRIVATE SECTION.\n    METHODS m IMPORTING iv TYPE abap_bool DEFAULT abap_true.\nENDCLASS.\n",
+        "PARAMETERS p_x AS CHECKBOX DEFAULT abap_true.\n",
+        "DATA lv_abap_true TYPE abap_bool.\n",
+        "DATA(lv) = abap_true.\n",
+        "lv = abap_false.\n",
+        "\" DATA abap_true TYPE c.\n",
+    ] {
+        let (before, after) = behind(context);
+        ok(
+            R18,
+            &before,
+            &after,
+            ("=", 1 + context.matches(" = ").count()),
+        );
+    }
+}
+
+#[test]
+fn fix_018_condition_9_rejects_declarations_of_the_constants() {
+    for context in [
+        "CONSTANTS abap_true TYPE abap_bool VALUE '-'.\n",
+        "DATA: lv TYPE c, Abap_False TYPE c.\n",
+        "DATA: BEGIN OF abap_true,\n        x TYPE c,\n      END OF abap_true.\n",
+        "STATICS abap_false TYPE c.\n",
+        "CLASS-DATA abap_true TYPE c.\n",
+        "TYPES: BEGIN OF ENUM tf, abap_false, abap_true, END OF ENUM tf.\n",
+        "ALIASES abap_true FOR zif_c~yes.\n",
+        "CLASS ltc DEFINITION FOR TESTING.\n  PRIVATE SECTION.\n    METHODS m IMPORTING !abap_true TYPE c.\nENDCLASS.\n",
+        "CLASS ltc DEFINITION FOR TESTING.\n  PRIVATE SECTION.\n    CLASS-METHODS m RETURNING VALUE(abap_false) TYPE c.\nENDCLASS.\n",
+        "FORM f USING abap_true TYPE c.\nENDFORM.\n",
+        "DATA(abap_true) = '-'.\n",
+        "READ TABLE lt INDEX 1 INTO FINAL(ABAP_FALSE).\n",
+        "SELECT SINGLE x FROM t INTO @DATA(abap_true).\n",
+        "DEFINE decl.\n  DATA &1 TYPE c.\nEND-OF-DEFINITION.\n",
+    ] {
+        let (before, after) = behind(context);
+        no(
+            R18,
+            &before,
+            &after,
+            ("=", 1 + context.matches(" = ").count()),
+            "condition 9",
+        );
+    }
+}
+
 #[test]
 fn fix_018_rejects_wrong_reports_and_results() {
     let src = format!("{A}( exp = abap_true act = lv ).\n");

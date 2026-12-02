@@ -21,10 +21,15 @@
 //! * Condition 8: a statement starts with `CLASS` and `cl_abap_unit_assert`
 //!   also behind pragmas and with a colon between the two.
 //! * The anchor is M, and the statement has one output statement.
+//!
+//! Condition 9 (no declaration of `abap_true` or `abap_false` in the file,
+//! no `DEFINE`) was added to the specification after the first version of
+//! this check.
 
 use super::terms::{
     Assignment, Statement, call_bracket, fail, free, glued, has_leading_comment,
-    has_trailing_comment, kind, name, tail, text, whole_data_object, word_in,
+    has_trailing_comment, inline_declaration, kind, lead_word, name, tail, text, whole_data_object,
+    word_in,
 };
 use crate::{Edit, Step, Transition, Violation};
 use origami_abap::kinds::{COLON, COMMA, PRAGMA, SELECTOR, WORD};
@@ -306,6 +311,61 @@ pub(super) fn output_is(
     Ok(())
 }
 
+/// The lead words of the statements that declare names (condition 9).
+const DECLARING: &[&str] = &[
+    "DATA",
+    "CLASS-DATA",
+    "CONSTANTS",
+    "STATICS",
+    "TYPES",
+    "RANGES",
+    "TABLES",
+    "NODES",
+    "PARAMETERS",
+    "SELECT-OPTIONS",
+    "ALIASES",
+    "METHODS",
+    "CLASS-METHODS",
+    "EVENTS",
+    "CLASS-EVENTS",
+    "FORM",
+];
+
+/// Condition 9: no statement of the file declares the name `abap_true` or
+/// `abap_false`, and the file holds no `DEFINE` statement. A statement
+/// declares the name when it holds a `WORD` whose text is the name (a
+/// leading `!` ignored) that is the `WORD` of an inline declaration, or
+/// when its lead word is one of [`DECLARING`] and the word does not stand
+/// directly after the word `VALUE` or `DEFAULT`.
+fn no_hiding_constant(step: &Step) -> Result<(), Violation> {
+    let is_name = |k: usize| {
+        let t = text(step, k);
+        let t = t.strip_prefix('!').unwrap_or(t);
+        kind(step, k) == WORD
+            && (t.eq_ignore_ascii_case("abap_true") || t.eq_ignore_ascii_case("abap_false"))
+    };
+    for r in &step.statements {
+        let lead = lead_word(step, r);
+        if lead.as_deref() == Some("DEFINE") {
+            return Err(fail("condition 9: the file holds a `DEFINE` statement"));
+        }
+        let declaring = lead.is_some_and(|w| DECLARING.contains(&w.as_str()));
+        for k in r.clone() {
+            let inline = k >= 2 && is_name(k) && inline_declaration(step, k - 2);
+            let declared = declaring
+                && is_name(k)
+                && !(k > r.start && word_in(step, k - 1, &["VALUE", "DEFAULT"]));
+            if inline || declared {
+                return Err(fail(format!(
+                    "condition 9: the file declares `{}`",
+                    text(step, k)
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     let step = t.before;
     let call = assert_equals_call(step, edit.anchor.0 as usize)?;
@@ -364,6 +424,8 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     }
     // Condition 8.
     no_local_class(step, "condition 8")?;
+    // Condition 9.
+    no_hiding_constant(step)?;
 
     // The removed tokens: the name, `=` and value of `exp`; the name and `=`
     // of `act` when it is then the only parameter and no `EXPORTING`
