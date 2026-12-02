@@ -5,7 +5,9 @@
 // Each test file uses a part of this module.
 #![allow(dead_code)]
 
-use origami_fix::{Edit, Item, Release, Rewritten, Rule, Step, rewrite};
+use origami_fix::{
+    Edit, Finding, Item, Release, Rewritten, Rule, Step, WarningRule, rewrite, rewrite_and_warn,
+};
 use origami_syntax::{Code, TokenIndex};
 use std::cell::RefCell;
 use std::ops::Range;
@@ -55,6 +57,52 @@ pub fn run_at(
             min_release: None,
         }],
         release.map(|r| Release::parse(r).expect("a release")),
+    )
+}
+
+pub type FindingPlan = Box<dyn Fn(&Step) -> Vec<Finding>>;
+
+thread_local! {
+    /// The findings the test-only warning rule reports, set per test, with
+    /// the source they are planned for.
+    static FINDINGS: RefCell<Option<(String, FindingPlan)>> = RefCell::new(None);
+}
+
+fn planned_findings(step: &Step) -> Vec<Finding> {
+    FINDINGS.with(|p| match p.borrow().as_ref().expect("a plan") {
+        (src, plan) if *src == step.text => plan(step),
+        _ => Vec::new(),
+    })
+}
+
+/// Runs the pipeline without rewrite rules and with a warning rule `id`
+/// that reports `plan`, judged by the warning check registered for `id`.
+pub fn warn(
+    id: &'static str,
+    src: &str,
+    plan: impl Fn(&Step) -> Vec<Finding> + 'static,
+) -> Rewritten {
+    FINDINGS.with(|p| *p.borrow_mut() = Some((src.to_string(), Box::new(plan))));
+    let check = origami_fix::checks::WARNING_CHECKS
+        .iter()
+        .find(|c| c.0 == id)
+        .map(|c| c.1);
+    assert!(check.is_some(), "no warning check registered for {id}");
+    let code = if id == "ABAP-FIX-043" {
+        Code::W006
+    } else {
+        Code::W007
+    };
+    rewrite_and_warn(
+        src,
+        &[],
+        &[WarningRule {
+            id,
+            code,
+            findings: planned_findings,
+            check,
+        }],
+        None,
     )
 }
 
