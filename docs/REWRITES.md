@@ -8682,7 +8682,15 @@ and with all rules, on every ABAP file of the corpus. It fails when
   `Enhancement` and no token of the type `WParenLeft` (and no `ParenLeft`
   behind `->` or `=>`), and no token of the procedure mentions the name,
   apart from the tokens of the declaration (ABAP-FIX-044). This reads the
-  claim of the finding with another lexer and parser.
+  claim of the finding with another lexer and parser. One exception: when
+  the only hiding statement of the procedure is of the type `Unknown`,
+  abaplint cannot parse a statement that origami recognizes, and so it can
+  neither confirm nor refute the finding. Such a finding is counted as
+  **unparsed**, not as a problem, and printed as its own number. The token
+  test (the name, the dynamic specifications) and the other statement types
+  still apply to it, so it must pass them. A finding that abaplint parses and
+  contradicts, or whose procedure holds a statement of another listed type,
+  is still a problem, and the command ends with an error on any problem.
 
 abaplint's own rule `unused_variables` is no such proof: run on each file
 of the corpus alone, it reports in 92 of the 1,920 files, since it needs
@@ -9543,8 +9551,8 @@ and 401 of ABAP-FIX-044 alone, 212 and 428 with the thirty-five rewrite rules;
 the output with a warning rule alone is `format`'s in every file, with all
 rules it is that of the rewrite rules, no run reports a W005, a second run
 gives the same findings, and abaplint confirms 1,217 of the 1,253 findings;
-for the other 36 the procedure holds a statement that abaplint cannot parse
-(see the table of "ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side"). The
+for the other 36 the procedure holds a statement that abaplint cannot parse,
+they are counted as unparsed and passed the token test (see the table of "ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side"). The
 stress test (20,000 inputs, 26 odd seeds from 1 to 99,999, which is 520,000
 mutated inputs, with the warning rules alone and with all rules on each ABAP
 input) found 114,876 findings, no failure and W005 of the new rules in one
@@ -10782,10 +10790,18 @@ statement of the procedure as `Unknown` (`SELECT SINGLE 1 + 2 AS add, …`,
 TO ENTITY )`), which origami's grammar recognizes; the proof as it is worded
 fails for them, although the tokens of abaplint show no mention of the name
 and no dynamic specification. The simulation had required abaplint's parse
-for the rule itself and so did not meet them. `cargo xtask fix-oracle`
-reports them as problems and so ends with an error; whether the proof takes
-an `Unknown` statement that origami recognizes as a reason to count the
-finding apart is for the owner to decide.
+for the rule itself and so did not meet them. The owner decided (2026-12-02)
+that a finding in a procedure with an `Unknown` statement is no problem but
+is counted apart, as unparsed; the token test still holds for it. The
+summary of `cargo xtask fix-oracle warnings` now reads: abaplint confirmed
+1,217, unparsed 36 in 6 files, 0 problems. The unparsed findings by file,
+with the first `Unknown` statement of each run: `zcl_demo_abap_numeric_op` 26
+(13 per run, line 1416 and 1414), `zcl_demo_abap_internal_tables` 2 (lines
+1368 and 1418), `#dmo#tc_travel_m_bo_consumer` 2 (lines 403 and 401),
+`#dmo#bp_booking_u` testclasses 2 (449 and 455), `#dmo#bp_bookingsupplement_u`
+locals 2 (183 and 184) and testclasses 2 (481 and 486). The scope is the
+procedure of the finding, not the file: an `Unknown` statement elsewhere in
+the file does not excuse a finding.
 
 Not verified:
 

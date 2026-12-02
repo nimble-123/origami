@@ -20,7 +20,12 @@
 //!   behind `->` or `=>`), and no token of it may mention the name, apart
 //!   from the tokens of the declaration (ABAP-FIX-044). That reads the claim
 //!   of a finding with another lexer and parser, and with code that does not
-//!   share the rule's or the check's lists.
+//!   share the rule's or the check's lists. One exception: a procedure with
+//!   an `Unknown` statement (abaplint cannot parse a statement that origami
+//!   recognises) cannot be confirmed or refuted by abaplint. Its findings
+//!   count as "unparsed", not as problems; the token test above, and the
+//!   rest of the list, still hold for them. A finding in a procedure with a
+//!   statement of another hiding type is still a problem.
 //!
 //! With no warning rule registered, it does nothing and prints nothing.
 
@@ -296,6 +301,9 @@ pub(crate) fn run() -> Result<Vec<String>, String> {
         return Err("abaplint oracle returned a wrong number of results".into());
     }
     let (mut confirmed, mut skipped) = (0, 0);
+    // the unparsed findings by file: how many, and the lines of the first
+    // `Unknown` statement of each
+    let mut unparsed: BTreeMap<&str, (usize, Vec<u32>)> = BTreeMap::new();
     for ((name, run, list), l) in verify.iter().zip(&lexed) {
         if l.statements.iter().all(|s| s.kind == "Comment") {
             eprintln!("skip {name} [{run}]: abaplint finds no statement");
@@ -304,7 +312,14 @@ pub(crate) fn run() -> Result<Vec<String>, String> {
         }
         for f in list {
             match confirm(l, f) {
-                Ok(()) => confirmed += 1,
+                Ok(Verdict::Confirmed) => confirmed += 1,
+                Ok(Verdict::Unparsed(row)) => {
+                    let e = unparsed.entry(name.as_str()).or_default();
+                    e.0 += 1;
+                    if !e.1.contains(&row) {
+                        e.1.push(row);
+                    }
+                }
                 Err(e) => problems.push(format!(
                     "{name} [{run}]: abaplint does not confirm {} `{}` at line {}: {e}",
                     f.rule, f.name, f.line
@@ -315,12 +330,19 @@ pub(crate) fn run() -> Result<Vec<String>, String> {
     for p in &problems {
         eprintln!("FAIL {p}");
     }
+    for (name, (n, rows)) in &unparsed {
+        eprintln!(
+            "unparsed {name}: {n} finding(s), abaplint: Unknown statement at line(s) {rows:?}"
+        );
+    }
+    let unparsed_total: usize = unparsed.values().map(|v| v.0).sum();
     let per_run: Vec<String> = count.iter().map(|(k, v)| format!("{k} {v}")).collect();
     println!(
-        "fix-oracle warnings: {} files, {} warning rules alone and with all rules; findings: {}; abaplint confirmed {confirmed}, skipped {skipped}; {} problems ({:.0?})",
+        "fix-oracle warnings: {} files, {} warning rules alone and with all rules; findings: {}; abaplint confirmed {confirmed}, unparsed {unparsed_total} in {} files, skipped {skipped}; {} problems ({:.0?})",
         todo.len(),
         warnings.len(),
         per_run.join(", "),
+        unparsed.len(),
         problems.len(),
         start.elapsed()
     );
@@ -488,18 +510,33 @@ fn declaration(l: &Lexed, t: usize) -> std::ops::Range<usize> {
     t..(i + 1).min(l.tokens.len())
 }
 
+/// What abaplint's reading says of a finding that it does not contradict.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    /// abaplint parses the procedure and the token test holds.
+    Confirmed,
+    /// The procedure holds an `Unknown` statement, at this line, so abaplint
+    /// cannot judge; the token test holds.
+    Unparsed(u32),
+}
+
 /// Whether abaplint's reading confirms the finding.
-fn confirm(l: &Lexed, f: &Found) -> Result<(), String> {
+fn confirm(l: &Lexed, f: &Found) -> Result<Verdict, String> {
     let token = locate(l, f)?;
     let (first, last) = procedure(l, f, token)?;
-    if let Some(s) = l.statements[first..=last]
+    let mut unparsed = None;
+    for s in l.statements[first..=last]
         .iter()
-        .find(|s| HIDING.contains(&s.kind.as_str()))
+        .filter(|s| HIDING.contains(&s.kind.as_str()))
     {
-        return Err(format!(
-            "its procedure holds a statement of type {} at line {}",
-            s.kind, s.row
-        ));
+        if s.kind == "Unknown" {
+            unparsed.get_or_insert(s.row);
+        } else {
+            return Err(format!(
+                "its procedure holds a statement of type {} at line {}",
+                s.kind, s.row
+            ));
+        }
     }
     let range = token_range(l, first, last);
     let skip = if f.method.is_none() {
@@ -530,5 +567,5 @@ fn confirm(l: &Lexed, f: &Found) -> Result<(), String> {
             ));
         }
     }
-    Ok(())
+    Ok(unparsed.map_or(Verdict::Confirmed, Verdict::Unparsed))
 }
