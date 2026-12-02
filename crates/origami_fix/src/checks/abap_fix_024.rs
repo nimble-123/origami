@@ -1,7 +1,7 @@
 //! ABAP-FIX-024: no `CLEAR` of a local variable at the start of a
 //! procedure.
 
-use super::context::Blocks;
+use super::context::{Blocks, names_variable};
 use super::terms::{
     Statement, fail, free, has_leading_comment, has_trailing_comment, kind, name, text,
 };
@@ -153,9 +153,10 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     Ok(())
 }
 
-/// Pattern 3: element `r` is one `WORD` V, a name without `-` that does not
-/// start with `<`, a local variable declared without a `VALUE` other than
-/// `VALUE IS INITIAL`, and the next statement assigns to no component of V.
+/// Pattern 3: element `r` is one `WORD` V, a name without `-` and `+` that
+/// does not start with `<`, a local variable declared without a `VALUE`
+/// other than `VALUE IS INITIAL`, no `CLEAR` in front of the statement names
+/// V, and the next statement assigns to no component of V.
 fn needless(
     step: &Step,
     blocks: &Blocks,
@@ -168,9 +169,14 @@ fn needless(
     if r.len() != 1 {
         return Err(format!("`{word}` starts an element of more than one token"));
     }
-    if kind(step, v) != WORD || !name(step, v) || word.contains('-') || word.starts_with('<') {
+    if kind(step, v) != WORD
+        || !name(step, v)
+        || word.contains('-')
+        || word.contains('+')
+        || word.starts_with('<')
+    {
         return Err(format!(
-            "`{word}` is no name without `-` that does not start with `<`"
+            "`{word}` is no name without `-` and `+` that does not start with `<`"
         ));
     }
     let declared = blocks.local_elements(o, s, word);
@@ -179,6 +185,16 @@ fn needless(
     }
     if declared.iter().any(|e| has_value(step, e)) {
         return Err(format!("`{word}` is declared with `VALUE`"));
+    }
+    if let Some(k) = (o + 1..s)
+        .filter(|&j| blocks.lead(j).as_deref() == Some("CLEAR"))
+        .flat_map(|j| step.statements[j].clone())
+        .find(|&k| kind(step, k) == WORD && names_variable(text(step, k), word))
+    {
+        return Err(format!(
+            "`{}` in a `CLEAR` in front of the statement names `{word}`",
+            text(step, k)
+        ));
     }
     if assigns_component(step, s + 1, word) {
         return Err(format!(

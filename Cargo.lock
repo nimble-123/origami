@@ -12,6 +12,7 @@ dependencies = [
  "jsonschema",
  "origami_core",
  "origami_fix",
+ "origami_syntax",
  "rayon",
  "semver",
  "serde",

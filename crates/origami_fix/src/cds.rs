@@ -990,6 +990,7 @@ pub fn rewrite(text: &str, lang: Language, rules: &[CdsRule]) -> Rewritten {
                     applied,
                     diagnostics,
                     groups: Vec::new(),
+                    findings: Vec::new(),
                 };
             }
             Err(failed) => failed,

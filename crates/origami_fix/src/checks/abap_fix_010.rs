@@ -1,6 +1,6 @@
 //! ABAP-FIX-010: `NEW` instead of `CREATE OBJECT`.
 
-use super::context::{Blocks, min_release, variable_name, verbatim_has_word};
+use super::context::{Blocks, min_release, names_variable, variable_name, verbatim_has_word};
 use super::terms::{
     Statement, fail, free, glued, has_trailing_comment, kind, name, output_kind, tail, text,
 };
@@ -42,10 +42,11 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
         || glued(step, o)
         || text(step, o).starts_with('<')
         || text(step, o).contains('-')
+        || text(step, o).contains('+')
         || !unglued_after(o)
     {
         return Err(fail(format!(
-            "Pattern 3: the target `{}` is no single unglued name without `<` and `-`",
+            "Pattern 3: the target `{}` is no single unglued name without `<`, `-` and `+`",
             text(step, o)
         )));
     }
@@ -126,8 +127,7 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     }
     // Pattern 8.
     let var = variable_name(target);
-    let names =
-        |k: usize| kind(step, k) == WORD && variable_name(text(step, k)).eq_ignore_ascii_case(var);
+    let names = |k: usize| kind(step, k) == WORD && names_variable(text(step, k), var);
     let before = step.statements[opener + 1].start..range.start;
     if let Some(k) = (o + 1..period)
         .chain(before.filter(|&k| k != declared))

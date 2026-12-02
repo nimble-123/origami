@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import * as fs from "node:fs";
 import { BinaryResolver, isUnresolved, Unresolved } from "./binary";
 import { formatDocument, FORMAT_TIMEOUT_MS, TextOutcome } from "./format";
-import { toEditorRange } from "./diagnosticsModel";
+import { problemSeverity, toEditorRange } from "./diagnosticsModel";
 import { PreviewManager } from "./preview";
 import { SCHEME as PREVIEW_SCHEME } from "./previewUri";
 
@@ -71,12 +71,16 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     // Diagnostics from every run, including warnings from successful runs;
     // those about origami.toml come first, then those of the document.
-    const items = (outcome.run?.files.flatMap((f) => f.diagnostics) ?? []).map((d) => {
+    const items = (outcome.run?.files.flatMap((f) => f.diagnostics) ?? []).flatMap((d) => {
+      const shown = problemSeverity(d);
+      if (shown === undefined) {
+        return [];
+      }
       const r = toEditorRange(d);
       const severity =
-        d.severity === "warning"
+        shown === "warning"
           ? vscode.DiagnosticSeverity.Warning
-          : d.severity === "info"
+          : shown === "information"
             ? vscode.DiagnosticSeverity.Information
             : vscode.DiagnosticSeverity.Error;
       const diag = new vscode.Diagnostic(
@@ -86,10 +90,9 @@ export function activate(context: vscode.ExtensionContext): void {
       );
       diag.source = "origami";
       diag.code = d.code;
-      return diag;
+      return [diag];
     });
-    // Unknown-statement warnings (W003) would flood the Problems panel.
-    diagnostics.set(document.uri, items.filter((d) => d.code !== "W003"));
+    diagnostics.set(document.uri, items);
     switch (outcome.status) {
       case "ok":
         setStatus("origami", "Formatted with origami");

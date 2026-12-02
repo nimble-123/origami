@@ -1221,6 +1221,40 @@ mod tests {
         );
     }
 
+    /// The findings of a warning rule are among the `diagnostics` of the
+    /// file; they are no rewrite. No warning rule is registered yet, so a
+    /// test-only one comes from the configuration.
+    #[test]
+    fn findings_of_warning_rules_are_among_the_diagnostics() {
+        let configured = FixConfig {
+            warnings: vec![crate::run::test_rules::UNUSED],
+            ..FixConfig::default()
+        };
+        let mode = Mode::Fix {
+            rules: None,
+            release: None,
+        };
+        let input = b"DATA lv_unused TYPE i.\n\nWRITE 1.\n";
+        let hint = LanguageHint::Explicit(Language::Abap);
+        let (r, fixed) = mode.run(input, &hint, &Options::default(), configured, &[]);
+        let fixed = fixed.unwrap();
+        assert!(!r.changed);
+        assert!(fixed.rewrites.is_empty());
+        assert_eq!(fixed.rules, ["TEST-UNUSED"]);
+        let diags = diagnostics_json(&r.diagnostics);
+        assert_eq!(diags[0]["code"], "W007");
+        assert_eq!(diags[0]["severity"], "warning");
+        assert_eq!(
+            diags[0]["message"],
+            "TEST-UNUSED: variable `LV_UNUSED` is never used"
+        );
+        assert_eq!(diags[0]["range"]["start"]["line"], 1);
+        assert_eq!(diags[0]["range"]["start"]["column"], 6);
+        let mut tally = Tally::default();
+        tally.add(&fixed, &r.diagnostics);
+        assert_eq!(tally.summary(), "No rewrites");
+    }
+
     #[test]
     fn read_line_caps_long_lines_and_keeps_reading() {
         let mut input: &[u8] = b"{\"id\":7,\"x\":\"aaaaaaaaaaaa\"}\nok\nlast";

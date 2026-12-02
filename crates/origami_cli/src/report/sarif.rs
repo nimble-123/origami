@@ -138,4 +138,39 @@ mod tests {
         assert_eq!(loc["region"]["startLine"], 3);
         assert_eq!(loc["region"]["endColumn"], 20);
     }
+
+    #[test]
+    fn w006_and_w007_are_rules_and_warnings_at_their_token() {
+        let files = [super::super::file_with_findings()];
+        let run = Run {
+            files: &files,
+            max_diagnostics: 200,
+            check: false,
+            fix: true,
+        };
+        let mut out = Vec::new();
+        write(&run, &mut out).unwrap();
+        let doc: Value = serde_json::from_slice(&out).unwrap();
+        let rules = doc["runs"][0]["tool"]["driver"]["rules"]
+            .as_array()
+            .unwrap();
+        for code in ["W006", "W007"] {
+            assert!(rules.iter().any(|r| r["id"] == code), "{code}");
+        }
+        let results = doc["runs"][0]["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0]["ruleId"], "W006");
+        assert_eq!(results[1]["ruleId"], "W007");
+        for r in results {
+            assert_eq!(r["level"], "warning");
+        }
+        let region = &results[0]["locations"][0]["physicalLocation"]["region"];
+        assert_eq!(region["startLine"], 4);
+        assert_eq!(region["startColumn"], 21);
+        assert_eq!(region["endColumn"], 26);
+        assert_eq!(
+            results[1]["message"]["text"],
+            "ABAP-FIX-044: variable `LV_COUNT` is never used"
+        );
+    }
 }

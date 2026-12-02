@@ -1,6 +1,6 @@
 //! ABAP-FIX-013: assignment instead of `RECEIVING`.
 
-use super::context::{Blocks, variable_name};
+use super::context::{Blocks, names_variable, variable_name};
 use super::terms::{
     Statement, fail, free, glued, has_leading_comment, has_trailing_comment, inline_declaration,
     kind, name, output_kind, tail, text,
@@ -85,10 +85,11 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
     }
     let inline = inline_declaration(step, x);
     let x_end = if inline { x + 4 } else { x + 1 };
-    let single = !inline && name(step, x) && !text(step, x).starts_with('<');
+    let single =
+        !inline && name(step, x) && !text(step, x).starts_with('<') && !text(step, x).contains('+');
     if !(inline || single) || x_end != close {
         return Err(fail(format!(
-            "Pattern 5: the receiver `{}` is no inline declaration and no single name before the `)`",
+            "Pattern 5: the receiver `{}` is no inline declaration and no single name without `+` before the `)`",
             text(step, x)
         )));
     }
@@ -97,7 +98,7 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
         let var = variable_name(text(step, x));
         if let Some(k) = (b + 1..r).find(|&k| {
             kind(step, k) == WORD
-                && variable_name(text(step, k)).eq_ignore_ascii_case(var)
+                && names_variable(text(step, k), var)
                 && !free(step, k + 1, &["="])
         }) {
             return Err(fail(format!(

@@ -48,6 +48,17 @@ export function toEditorRange(d: JsonDiagnostic): EditorRange {
   };
 }
 
+/** How the Problems panel shows a diagnostic: its severity there, or
+ * undefined when it is left out. Unknown-statement warnings (W003) would
+ * flood the panel; every other code is shown with its severity, an
+ * internal error as an error. */
+export function problemSeverity(d: JsonDiagnostic): "error" | "warning" | "information" | undefined {
+  if (d.code === "W003") {
+    return undefined;
+  }
+  return d.severity === "warning" ? "warning" : d.severity === "info" ? "information" : "error";
+}
+
 /** The entry of the document in the run of a text on stdin, whose path is
  * `name`. A warning about origami.toml (W101, W102) adds an entry for that
  * file in front of it, so the document is not always the first entry. */

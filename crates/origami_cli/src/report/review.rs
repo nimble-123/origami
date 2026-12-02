@@ -14,13 +14,16 @@
 //! ```
 //!
 //! `origami fix` adds a note below the line of each rewrite, `ABAP-FIX-001:
-//! comparison operator replaced`.
+//! comparison operator replaced`, and, placed alike, one for each finding
+//! of a warning rule (W006, W007), `ABAP-FIX-043: parameter IV_ID is never
+//! used in method GET`. A file that does not change has no view; its
+//! findings are on stderr only.
 //!
 //! Without colors, changed characters are marked `[-…-]` (removed) and
 //! `{+…+}` (added). Control characters from the source are escaped.
 
 use super::escape_controls;
-use origami_core::{Explained, Rewrite};
+use origami_core::{Explained, Finding, Rewrite};
 use origami_fix::rewrite_note;
 use similar::{ChangeTag, DiffTag, TextDiff};
 use std::collections::BTreeMap;
@@ -47,12 +50,14 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 /// The view for one file, or an empty string if nothing changes. `rewrites`
-/// are those of `origami fix`; their positions are lines of the output.
+/// and `findings` are those of `origami fix`; their positions are lines of
+/// the output.
 pub fn render(
     path: &str,
     input: &[u8],
     e: &Explained,
     rewrites: &[Rewrite],
+    findings: &[Finding],
     color: bool,
 ) -> String {
     if !e.result.changed || e.output_text == e.input_text {
@@ -81,10 +86,15 @@ pub fn render(
             n.text.as_str(),
         )
     });
-    let rewrite_notes = rewrites.iter().zip(&rewrite_texts).map(|(r, text)| {
-        let line = r.at.line as usize;
-        (line, line, text.as_str())
-    });
+    let rewrite_notes = rewrites
+        .iter()
+        .map(|r| r.at)
+        .zip(rewrite_texts.iter().map(String::as_str))
+        .chain(findings.iter().map(|f| (f.at, f.note.as_str())))
+        .map(|(at, text)| {
+            let line = at.line as usize;
+            (line, line, text)
+        });
     for (start, end, text) in notes.chain(rewrite_notes) {
         // `added` is ascending: binary search, not a scan per note.
         let anchor = added[..added.partition_point(|&l| l <= end)]
@@ -122,7 +132,11 @@ pub fn render(
     }
     let mut header = vec![
         plural(groups.len(), "change", "changes"),
-        plural(e.notes.len() + rewrites.len(), "note", "notes"),
+        plural(
+            e.notes.len() + rewrites.len() + findings.len(),
+            "note",
+            "notes",
+        ),
     ];
     header.extend(flags);
     let mut out = format!(
@@ -231,7 +245,7 @@ mod tests {
                 at,
             },
         ];
-        let view = render("z.prog.abap", before.as_bytes(), &e, &rewrites, false);
+        let view = render("z.prog.abap", before.as_bytes(), &e, &rewrites, &[], false);
         assert!(
             view.starts_with("z.prog.abap  (1 change, 2 notes)\n"),
             "{view}"
@@ -243,5 +257,92 @@ mod tests {
         let added = view.lines().position(|l| l.contains("│+")).unwrap();
         let first = view.lines().position(|l| l.contains('↳')).unwrap();
         assert_eq!(first, added + 1, "{view}");
+    }
+
+    fn explained(before: &str, after: &str) -> Explained {
+        Explained {
+            result: FormatResult {
+                output: Some(after.as_bytes().to_vec()),
+                changed: before != after,
+                language: None,
+                status: Status::Formatted,
+                diagnostics: Vec::new(),
+                stats: Stats::default(),
+            },
+            notes: Vec::new(),
+            input_text: before.into(),
+            output_text: after.into(),
+        }
+    }
+
+    fn finding(line: u32) -> Finding {
+        Finding {
+            rule: "ABAP-FIX-043",
+            code: origami_core::Code::W006,
+            at: Position {
+                line,
+                column: 1,
+                offset: 0,
+            },
+            note: "ABAP-FIX-043: parameter IV_ID is never used in method GET".into(),
+        }
+    }
+
+    /// A finding is placed like a rewrite: below the added line it stands
+    /// on, or the next added line after it, and counted among the notes.
+    #[test]
+    fn findings_get_a_note_placed_like_a_rewrite() {
+        let before = "METHOD get.\nIF a EQ b.\nENDIF.\nENDMETHOD.\n";
+        let after = "METHOD get.\n  IF a = b.\n  ENDIF.\nENDMETHOD.\n";
+        let e = explained(before, after);
+        let view = render(
+            "z.clas.abap",
+            before.as_bytes(),
+            &e,
+            &[],
+            &[finding(2)],
+            false,
+        );
+        assert!(
+            view.starts_with("z.clas.abap  (1 change, 1 note)\n"),
+            "{view}"
+        );
+        let lines: Vec<&str> = view.lines().collect();
+        let note = lines.iter().position(|l| l.contains('↳')).unwrap();
+        assert!(
+            lines[note].ends_with("↳ ABAP-FIX-043: parameter IV_ID is never used in method GET"),
+            "{view}"
+        );
+        assert!(lines[note - 1].contains("IF a {+=+} b."), "{view}");
+        // On an unchanged line: below the next added line.
+        let view = render(
+            "z.clas.abap",
+            before.as_bytes(),
+            &e,
+            &[],
+            &[finding(1)],
+            false,
+        );
+        let lines: Vec<&str> = view.lines().collect();
+        let note = lines.iter().position(|l| l.contains('↳')).unwrap();
+        assert!(lines[note - 1].contains("IF a {+=+} b."), "{view}");
+    }
+
+    /// A file that does not change has no view, findings or not.
+    #[test]
+    fn findings_in_an_unchanged_file_show_no_view() {
+        let text = "METHOD get.\nENDMETHOD.\n";
+        let e = explained(text, text);
+        assert_eq!(
+            render(
+                "z.clas.abap",
+                text.as_bytes(),
+                &e,
+                &[],
+                &[finding(1)],
+                false
+            ),
+            ""
+        );
     }
 }

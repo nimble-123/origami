@@ -2,7 +2,8 @@
 
 use crate::args::{Args, CaseArg, StyleArg};
 use origami_core::{
-    AbapRelease, Case, CdsFixRule, Code, Edition, FixRule, Options, Position, Style,
+    AbapRelease, Case, CdsFixRule, Code, Edition, FixRule, FixSet, FixWarningRule, Options,
+    Position, Style,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -130,10 +131,15 @@ fn fix_rules(v: &toml::Value) -> Result<Vec<String>, String> {
 pub(crate) fn known_rules(ids: &[&str], key: &str) -> Result<Vec<String>, String> {
     let mut set = BTreeSet::new();
     for id in ids {
-        if origami_fix::rule(id).is_none() && origami_fix::cds::rule(id).is_none() {
-            let known: Vec<&str> = origami_fix::rule_ids()
+        if origami_fix::rule(id).is_none()
+            && origami_fix::cds::rule(id).is_none()
+            && origami_fix::warning_rule(id).is_none()
+        {
+            let mut known: Vec<&str> = origami_fix::rule_ids()
                 .chain(origami_fix::cds::rule_ids())
+                .chain(origami_fix::warning_rule_ids())
                 .collect();
+            known.sort_unstable();
             return Err(if known.is_empty() {
                 format!("Unknown rule `{id}` in `{key}`; this version has no rules")
             } else {
@@ -156,13 +162,15 @@ pub(crate) fn abap_release(s: &str, key: &str) -> Result<AbapRelease, String> {
 }
 
 /// What `origami fix` runs with: the rules of `fix.rules`, ABAP and CDS
-/// (engine stage E4), and `fix.abap_release`.
+/// (engine stage E4) and the warning rules, and `fix.abap_release`.
 #[derive(Debug, Clone, Default)]
 pub struct FixConfig {
     /// The ABAP rules, in ID order.
     pub rules: Vec<FixRule>,
     /// The CDS rules, in ID order.
     pub cds: Vec<CdsFixRule>,
+    /// The warning rules (W006, W007), in ID order.
+    pub warnings: Vec<FixWarningRule>,
     pub release: Option<AbapRelease>,
 }
 
@@ -175,7 +183,21 @@ impl FixConfig {
                 .iter()
                 .filter_map(|id| origami_fix::cds::rule(id))
                 .collect(),
+            warnings: ids
+                .iter()
+                .filter_map(|id| origami_fix::warning_rule(id))
+                .collect(),
             release,
+        }
+    }
+
+    /// The rules as the core runs them.
+    pub(crate) fn set(&self) -> FixSet<'_> {
+        FixSet {
+            rules: &self.rules,
+            cds: &self.cds,
+            warnings: &self.warnings,
+            release: self.release,
         }
     }
 
@@ -183,6 +205,7 @@ impl FixConfig {
     pub(crate) fn ids(&self) -> Vec<&'static str> {
         let mut ids: Vec<&'static str> = self.rules.iter().map(|r| r.id).collect();
         ids.extend(self.cds.iter().map(|r| r.id));
+        ids.extend(self.warnings.iter().map(|r| r.id));
         ids.sort_unstable();
         ids
     }
@@ -411,8 +434,8 @@ mod tests {
         let at = |rules: &Vec<FixRule>, release| {
             FixConfig {
                 rules: rules.clone(),
-                cds: Vec::new(),
                 release: AbapRelease::parse(release),
+                ..FixConfig::default()
             }
             .not_running("fix.rules")
         };
