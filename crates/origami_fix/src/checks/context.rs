@@ -101,9 +101,19 @@ pub(super) fn elements(step: &Step, r: &Range<usize>) -> Vec<Range<usize>> {
     .collect()
 }
 
-/// The variable name of a word: its text up to the first `-`.
+/// The variable name of a word: its text up to the first `-` or `+`.
 pub(super) fn variable_name(word: &str) -> &str {
-    word.split('-').next().unwrap_or(word)
+    let end = word.find(['-', '+']).unwrap_or(word.len());
+    &word[..end]
+}
+
+/// Whether `word` names the variable `var`, in any letter case: the word's
+/// variable name is `var`, or an offset in it is: the text from a `+` up to
+/// the next `-` or `+` (`lv_y+lv_x` names `lv_x`).
+pub(super) fn names_variable(word: &str, var: &str) -> bool {
+    std::iter::once(0)
+        .chain(word.match_indices('+').map(|(at, _)| at + 1))
+        .any(|start| variable_name(&word[start..]).eq_ignore_ascii_case(var))
 }
 
 /// Whether some verbatim token of the file contains `word` as a word:
@@ -277,3 +287,29 @@ impl<'a> Blocks<'a> {
 
 /// The lead words of the openers of loops ("Terms", "Blocks").
 pub(super) const LOOPS: &[&str] = &["LOOP", "DO", "WHILE", "SELECT", "WITH", "PROVIDE"];
+
+#[cfg(test)]
+mod tests {
+    use super::{names_variable, variable_name};
+
+    #[test]
+    fn variable_names_end_at_a_component_or_an_offset() {
+        assert_eq!(variable_name("ls_s-comp"), "ls_s");
+        assert_eq!(variable_name("lv_x+2"), "lv_x");
+        assert_eq!(variable_name("<fs>+2"), "<fs>");
+        assert_eq!(variable_name("ls_s-comp+2"), "ls_s");
+        assert_eq!(variable_name("lo"), "lo");
+    }
+
+    #[test]
+    fn offsets_name_their_variables() {
+        assert!(names_variable("LV_X", "lv_x"));
+        assert!(names_variable("lv_x+2", "lv_x"));
+        assert!(names_variable("lv_y+lv_x", "lv_x"));
+        assert!(names_variable("ls_s-comp+lv_x", "lv_x"));
+        assert!(names_variable("lv_y+ls_o-off", "ls_o"));
+        assert!(!names_variable("lv_y+2", "lv_x"));
+        assert!(!names_variable("lv_xy", "lv_x"));
+        assert!(!names_variable("+=", "lv_x"));
+    }
+}

@@ -95,6 +95,12 @@ pub const REWRITE_NOTES: &[(&str, &str)] = &[
     ),
     ("ABAP-FIX-034", "pseudo comment replaced by a pragma"),
     ("ABAP-FIX-039", "typo corrected in a comment"),
+    ("ABAP-FIX-040", "CONDENSE replaced by condense( )"),
+    (
+        "ABAP-FIX-041",
+        "TRANSLATE replaced by to_upper( ), to_lower( ) or translate( )",
+    ),
+    ("ABAP-FIX-042", "needless me-> removed"),
     (
         "CDS-FIX-001",
         "annotations of the third level on written as one structured annotation",

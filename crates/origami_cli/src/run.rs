@@ -309,9 +309,7 @@ pub(crate) fn fix_source(
     opts: &Options,
     fix: &FixConfig,
 ) -> Fixed {
-    let mut f = crate::panic::in_core(|| {
-        origami_core::fix_with(input, hint, opts, &fix.rules, &fix.cds, fix.release)
-    });
+    let mut f = crate::panic::in_core(|| origami_core::fix_set(input, hint, opts, &fix.set()));
     complete(input, &mut f.result.diagnostics);
     f
 }
@@ -323,15 +321,15 @@ fn fix_explained_source(
     opts: &Options,
     fix: &FixConfig,
 ) -> (Fixed, Vec<Note>) {
-    let (mut f, notes) = crate::panic::in_core(|| {
-        origami_core::fix_explained_with(input, hint, opts, &fix.rules, &fix.cds, fix.release)
-    });
+    let (mut f, notes) =
+        crate::panic::in_core(|| origami_core::fix_set_explained(input, hint, opts, &fix.set()));
     complete(input, &mut f.result.diagnostics);
     (f, notes)
 }
 
 /// `fix` for one source and, with `--review`, its view: the notes of the
-/// rewrites and those of the line breaks the formatter introduced.
+/// rewrites, of the findings of warning rules, and of the line breaks the
+/// formatter introduced.
 fn fix_with_view(
     args: &Args,
     path: &str,
@@ -356,7 +354,7 @@ fn fix_with_view(
         result: fixed.result,
         notes,
     };
-    let view = report::review::render(path, input, &e, &fixed.rewrites, color);
+    let view = report::review::render(path, input, &e, &fixed.rewrites, &fixed.findings, color);
     (e.result, Some(view))
 }
 
@@ -451,7 +449,7 @@ fn stdin_mode(args: &Args) -> i32 {
     } else if args.review {
         let e = explain_source(&input, &hint, &opts, &ranges);
         let path = name.as_deref().unwrap_or("<stdin>");
-        let view = report::review::render(path, &input, &e, &[], color);
+        let view = report::review::render(path, &input, &e, &[], &[], color);
         (e.result, Some(view))
     } else {
         (format_source(&input, &hint, &opts, &ranges), None)
@@ -570,7 +568,7 @@ fn path_mode(args: &Args) -> i32 {
             r
         } else if args.review {
             let e = explain_source(&input, &hint, opts, ranges);
-            let view = report::review::render(&display, &input, &e, &[], color);
+            let view = report::review::render(&display, &input, &e, &[], &[], color);
             diff = Some(view).filter(|v| !v.is_empty());
             e.result
         } else {
@@ -655,6 +653,56 @@ fn write_diagnostics(
     };
 }
 
+/// A test-only warning rule: no warning rule is registered yet.
+#[cfg(test)]
+pub(crate) mod test_rules {
+    use origami_core::{Code, FixWarningRule};
+    use origami_fix::{Finding, Step, Violation};
+    use origami_syntax::TokenIndex;
+
+    /// The name of each `DATA` statement.
+    fn findings(step: &Step) -> Vec<Finding> {
+        step.statements
+            .iter()
+            .filter(|s| s.len() > 2)
+            .filter(|s| {
+                step.token_text(TokenIndex(s.start as u32))
+                    .eq_ignore_ascii_case("DATA")
+            })
+            .map(|s| {
+                let token = TokenIndex(s.start as u32 + 1);
+                let name = step.token_text(token).to_ascii_uppercase();
+                Finding {
+                    rule: "TEST-UNUSED",
+                    token,
+                    message: format!("TEST-UNUSED: variable `{name}` is never used"),
+                    name,
+                }
+            })
+            .collect()
+    }
+
+    /// Confirms names that start with `lv_unused`.
+    fn check(step: &Step, f: &Finding) -> Result<(), Violation> {
+        if step
+            .token_text(f.token)
+            .to_ascii_lowercase()
+            .starts_with("lv_unused")
+        {
+            Ok(())
+        } else {
+            Err(Violation::new("TEST.1", "the name is used"))
+        }
+    }
+
+    pub(crate) const UNUSED: FixWarningRule = FixWarningRule {
+        id: "TEST-UNUSED",
+        code: Code::W007,
+        findings,
+        check: Some(check),
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,5 +717,101 @@ mod tests {
         assert_eq!(exit_code(&f, true, false), 1);
         // 5 ranks above 1, as for every warning.
         assert_eq!(exit_code(&f, true, true), 5);
+    }
+
+    /// W006 and W007 are warnings: exit 0, and 5 with `--strict`; a
+    /// finding is no change, so `--check` does not exit 1 for it.
+    #[test]
+    fn w006_and_w007_exit_0_and_5_with_strict_and_do_not_fail_check() {
+        let f = report::file_with_findings();
+        assert_eq!(exit_code(&f, false, false), 0);
+        assert_eq!(exit_code(&f, false, true), 5);
+        assert_eq!(exit_code(&f, true, false), 0);
+        assert_eq!(exit_code(&f, true, true), 5);
+    }
+
+    fn fix_config() -> FixConfig {
+        FixConfig {
+            warnings: vec![test_rules::UNUSED],
+            ..FixConfig::default()
+        }
+    }
+
+    fn abap() -> LanguageHint {
+        LanguageHint::Explicit(Language::Abap)
+    }
+
+    /// A finding in a file that does not change: a W007 on stderr, no
+    /// change, exit 0 with `--check`.
+    #[test]
+    fn a_finding_of_an_unchanged_file_is_a_warning_only() {
+        let input = b"DATA lv_unused TYPE i.\n\nWRITE 1.\n";
+        let fixed = fix_source(input, &abap(), &Options::default(), &fix_config());
+        let r = fixed.result;
+        assert!(!r.changed);
+        assert_eq!(r.output.as_deref(), Some(&input[..]));
+        let codes: Vec<Code> = r.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, [Code::W007]);
+        let f = FileReport {
+            path: "z.prog.abap".into(),
+            language: r.language,
+            changed: r.changed,
+            status: r.status,
+            diagnostics: r.diagnostics,
+            source: None,
+        };
+        assert_eq!(exit_code(&f, true, false), 0);
+        assert_eq!(exit_code(&f, true, true), 5);
+        // `--review` shows no view for it.
+        let args = Args {
+            fix: true,
+            review: true,
+            ..Args::default()
+        };
+        let cfg = fix_config();
+        let (_, view) = fix_with_view(
+            &args,
+            "z.prog.abap",
+            input,
+            &abap(),
+            (&Options::default(), &cfg),
+            false,
+        );
+        assert_eq!(view.as_deref(), Some(""));
+    }
+
+    /// `--review` notes a finding of a file that changes below the line of
+    /// its token in the output; a withdrawn finding is W005.
+    #[test]
+    fn review_notes_a_finding_below_its_output_line() {
+        let input = b"IF 1 = 1.\nDATA lv_unused TYPE i.\nDATA lv_x TYPE i.\nENDIF.\n";
+        let args = Args {
+            fix: true,
+            review: true,
+            ..Args::default()
+        };
+        let cfg = fix_config();
+        let (r, view) = fix_with_view(
+            &args,
+            "z.prog.abap",
+            input,
+            &abap(),
+            (&Options::default(), &cfg),
+            false,
+        );
+        let view = view.unwrap();
+        let codes: Vec<Code> = r.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, [Code::W005, Code::W007], "{:?}", r.diagnostics);
+        assert_eq!(
+            r.diagnostics[0].message,
+            "Warning of TEST-UNUSED withdrawn: failed check TEST.1 (the name is used)"
+        );
+        let lines: Vec<&str> = view.lines().collect();
+        let note = lines
+            .iter()
+            .position(|l| l.ends_with("↳ TEST-UNUSED: variable LV_UNUSED is never used"))
+            .unwrap_or_else(|| panic!("{view}"));
+        assert!(lines[note - 1].contains("│+{+  +}DATA lv_unused"), "{view}");
+        assert!(view.contains("notes)") || view.contains("note)"), "{view}");
     }
 }

@@ -185,11 +185,10 @@ MAP = {
 PLANNED = """
 COMPARISON_OPERATOR NOT_IS MOVE_TO ADD_TO_ETC CALCULATION_ASSIGNMENT CREATE_OBJECT
 RAISE_TYPE CALL_METHOD DESCRIBE_TABLE EQUALS_SIGN_CHAIN STRING_TEMPLATE VALUE_STATEMENT
-CONDENSE TRANSLATE
 CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK_AT_METHOD_END
 CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
 NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
-RECEIVING_KEYWORD SELF_REFERENCE_ME COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
+RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
 ASSERT_PARAMETER_ORDER ASSERT_EQUALS_BOOLEAN ASSERT_EQUALS_SUBRC DDL_ANNO_NESTING
 CAMEL_CASE_NAME TYPO UNUSED_PARAMETERS UNUSED_VARIABLES
 """.split()
@@ -261,6 +260,12 @@ FIX = {
         "\"#EC IDs of the system's list become pragmas from release 7.02, behind a period or a comma of a chain element; Code Inspector pseudo comments are left."),
     "TYPO": ("fixed", ["ABAP-FIX-039"],
         "Frequent typos in comments of text are corrected, with the word list of ABAP Cleaner; comments that look like code, ABAP Doc, pseudo comments and lines in front of MESSAGE are left, and British spellings are not changed."),
+    "CONDENSE": ("fixed", ["ABAP-FIX-040"],
+        "CONDENSE becomes v = condense( v ) from release 7.02, for a variable or parameter of type string or c that the procedure declares; other types and attributes are left."),
+    "TRANSLATE": ("fixed", ["ABAP-FIX-041"],
+        "TRANSLATE ... TO UPPER or LOWER CASE and USING a literal mask become to_upper( ), to_lower( ) and translate( ) from release 7.02, for the same operands; chains, a character that starts two pairs and a blank to replace on a text field are left."),
+    "SELF_REFERENCE_ME": ("fixed", ["ABAP-FIX-042"],
+        "me-> is removed in front of an attribute or a method call in a method whose signature the file shows, where no local name hides the member; after IF, as an argument and in a WHERE it stays."),
     "DDL_ANNO_NESTING": ("fixed", ["CDS-FIX-001"],
         "Annotations from the third level on become one structured annotation, in DDLS and DDLX files; the order of the annotations is kept."),
     "READ_TABLE": ("unplanned", [],

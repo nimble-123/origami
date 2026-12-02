@@ -65,7 +65,7 @@ fn shape(terms: &Terms, k: usize, stmt: &Range<usize>) -> Option<Shape> {
         || !terms.is_name(o)
         || terms.glued(o)
         || terms.text(o).starts_with('<')
-        || terms.text(o).contains('-')
+        || terms.text(o).contains(['-', '+'])
         || (terms.kind(o + 1) != PERIOD && terms.glued(o + 1))
     {
         return None;
@@ -422,6 +422,13 @@ mod tests {
         // a parameter named like the target in the statement itself
         unchanged("  CREATE OBJECT lo EXPORTING lo = 1.\n");
         unchanged("  CREATE OBJECT lo EXPORTING a = lo-b.\n");
+        // with an offset, or as the offset of another word (not valid for a
+        // reference, but a use by the tokens)
+        unchanged("  lv = lo+2(1).\n  CREATE OBJECT lo.\n");
+        unchanged("  lv = lv_s+lo.\n  CREATE OBJECT lo.\n");
+        unchanged("  CREATE OBJECT lo EXPORTING a = lo+2(1).\n");
+        // a target with an offset
+        unchanged("  CREATE OBJECT lo+2.\n");
         // a word that only contains the name is another variable
         rewritten(
             "  lo2 = 1.\n  xlo = lo_x.\n  CREATE OBJECT lo.\n",

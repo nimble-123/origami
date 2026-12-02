@@ -123,16 +123,19 @@ fn check(name: &str, path: &PathBuf, runs: &[(&'static str, Vec<FixRule>)]) -> C
 /// the rule makes them (docs/REWRITES.md), and only in a run with that rule
 /// (or `all`): abaplint reads an assignment as `Move`, so the statement that
 /// ABAP-FIX-005 (`ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`), ABAP-FIX-010
-/// (`CreateObject`), ABAP-FIX-013 (the `Call` with `RECEIVING`) and
-/// ABAP-FIX-014 (`Describe`) write as an assignment becomes a `Move`. The
-/// rules ABAP-FIX-006, 011, 012 and 015 keep the type: `Move`, `Raise`,
-/// `Call` and `Data`, `Constant`, `Type`.
+/// (`CreateObject`), ABAP-FIX-013 (the `Call` with `RECEIVING`), ABAP-FIX-014
+/// (`Describe`), ABAP-FIX-040 (`Condense`) and ABAP-FIX-041 (`Translate`)
+/// write as an assignment becomes a `Move`. The rules ABAP-FIX-006, 011, 012,
+/// 015 and 042 keep the type: `Move`, `Raise`, `Call`, `Data`, `Constant`,
+/// `Type`, and for 042 the `Move` or `Call` the statement was.
 fn becomes_assignment(run: &str, from: &str, to: &str) -> bool {
     let rule = match from {
         "Add" | "Subtract" | "Multiply" | "Divide" => "ABAP-FIX-005",
         "CreateObject" => "ABAP-FIX-010",
         "Call" => "ABAP-FIX-013",
         "Describe" => "ABAP-FIX-014",
+        "Condense" => "ABAP-FIX-040",
+        "Translate" => "ABAP-FIX-041",
         _ => return false,
     };
     to == "Move" && (run == rule || run == "all")

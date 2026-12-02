@@ -2,7 +2,7 @@
 //! procedures, loops, local variable), built once per rule call for the
 //! rules of ABAP-FIX-010, 013 and 014.
 
-use super::shared::{elements, variable_name};
+use super::shared::{elements, names};
 use super::structure_level::{StructureLevels, is_pair, lead_at};
 use super::terms::Terms;
 use crate::Step;
@@ -171,11 +171,12 @@ impl<'a> Blocks<'a> {
         })
     }
 
-    /// Whether the word at token `i` has this variable name, in any letter
-    /// case.
+    /// Whether the word at token `i` names this variable name ("Terms"), in
+    /// any letter case: `lv_x`, `lv_x-a`, `lv_x+2` and `lv_y+lv_x` name
+    /// `lv_x`.
     pub fn is_variable(&self, i: usize, name: &str) -> bool {
         self.step.tokens()[i].kind == WORD
-            && variable_name(self.step.token_text(TokenIndex(i as u32))).eq_ignore_ascii_case(name)
+            && names(self.step.token_text(TokenIndex(i as u32)), name)
     }
 }
 

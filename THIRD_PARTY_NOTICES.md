@@ -61,7 +61,9 @@ build time. They are licensed under the Apache License 2.0
 (`SPDX-License-Identifier: Apache-2.0`), Copyright 2023 SAP SE or an SAP
 affiliate company and ABAP cleaner contributors (ABAP Cleaner's
 `REUSE.toml`); a copy of the licence is in `LICENSE-APACHE`. These files are
-under Apache-2.0 only, not under origami's "MIT OR Apache-2.0". Each file's
+under Apache-2.0 only, not under origami's "MIT OR Apache-2.0"; the
+`license` field of `origami_fix` is therefore
+`(MIT OR Apache-2.0) AND Apache-2.0`. Each file's
 first line, which starts with `#`, repeats the source, the licence, the
 copyright and what was changed.
 

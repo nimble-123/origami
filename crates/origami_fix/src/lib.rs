@@ -14,6 +14,14 @@
 //! [`rules::RULES`]; adding its check takes a file in `src/checks/` and a
 //! line in [`checks::CHECKS`]. A rule without a check never changes code:
 //! every edit it reports fails F.3.
+//!
+//! A warning rule ([`WarningRule`], docs/REWRITES.md, "Warnings without a
+//! change") makes no edit: it runs once on the rewritten source and reports
+//! [`Finding`]s, each confirmed by its own check before it is reported; a
+//! finding the check rejects is withdrawn (W005). Adding one takes a file in
+//! `src/rules/` and a line in [`rules::WARNING_RULES`]; its check a file in
+//! `src/checks/` and a line in [`checks::WARNING_CHECKS`]. A warning rule
+//! without a check reports nothing.
 
 mod apply;
 pub mod cds;
@@ -24,12 +32,14 @@ mod pipeline;
 mod release;
 pub mod rules;
 mod step;
+mod warn;
 
 pub use check::Transition;
 pub use notes::{rewrite_note, rule_note};
-pub use pipeline::{Applied, Rewritten, rewrite};
+pub use pipeline::{Applied, Rewritten, rewrite, rewrite_and_warn};
 pub use release::Release;
 pub use step::Step;
+pub use warn::{Confirmed, Finding, FindingCheckFn, FindingsFn, WarningRule};
 
 use origami_syntax::{TokenIndex, TriviaPosition};
 use std::ops::Range;
@@ -101,6 +111,26 @@ pub fn rule(id: &str) -> Option<Rule> {
 /// The IDs of all registered rules, in order.
 pub fn rule_ids() -> impl Iterator<Item = &'static str> {
     rules::RULES.iter().map(|(id, ..)| *id)
+}
+
+/// The warning rule with this ID and its check, if the ID is registered.
+pub fn warning_rule(id: &str) -> Option<WarningRule> {
+    let &(id, code, findings) = rules::WARNING_RULES.iter().find(|(r, ..)| *r == id)?;
+    let check = checks::WARNING_CHECKS
+        .iter()
+        .find(|(c, _)| *c == id)
+        .map(|&(_, f)| f);
+    Some(WarningRule {
+        id,
+        code,
+        findings,
+        check,
+    })
+}
+
+/// The IDs of all registered warning rules, in order.
+pub fn warning_rule_ids() -> impl Iterator<Item = &'static str> {
+    rules::WARNING_RULES.iter().map(|(id, ..)| *id)
 }
 
 /// One change a rule makes (F.1): the tokens of `range`, all of one
@@ -281,9 +311,28 @@ mod tests {
         for ids in [
             super::rules::RULES.iter().map(|r| r.0).collect::<Vec<_>>(),
             super::checks::CHECKS.iter().map(|c| c.0).collect(),
+            super::rules::WARNING_RULES.iter().map(|r| r.0).collect(),
+            super::checks::WARNING_CHECKS.iter().map(|c| c.0).collect(),
         ] {
             assert!(ids.iter().all(|id| ok(id)), "{ids:?}");
             assert!(ids.windows(2).all(|w| w[0] < w[1]), "not sorted: {ids:?}");
         }
+    }
+
+    /// A warning rule reports W006 or W007 and is no rewrite rule; a
+    /// warning check is no check of a rewrite rule. A check may come before
+    /// its rule, which is written apart from it.
+    #[test]
+    fn warning_rules_are_apart_from_rewrite_rules() {
+        use origami_syntax::Code;
+        for &(id, code, _) in super::rules::WARNING_RULES {
+            assert!(matches!(code, Code::W006 | Code::W007), "{id}");
+            assert!(super::rule(id).is_none(), "{id}");
+        }
+        for &(id, _) in super::checks::WARNING_CHECKS {
+            assert!(super::rule(id).is_none(), "{id}");
+            assert!(super::checks::CHECKS.iter().all(|c| c.0 != id), "{id}");
+        }
+        assert!(super::warning_rule("ABAP-FIX-001").is_none());
     }
 }

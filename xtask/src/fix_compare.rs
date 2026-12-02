@@ -356,6 +356,47 @@ const RULES: &[(&str, &str, &[&str])] = &[
             "not-english",
         ],
     ),
+    (
+        "ABAP-FIX-040",
+        "CONDENSE",
+        &[
+            "inheriting",
+            "type-unknown",
+            "field-symbol",
+            "inline",
+            "chain",
+            "comment",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-041",
+        "TRANSLATE",
+        &[
+            "chain",
+            "inheriting",
+            "type-unknown",
+            "field-symbol",
+            "inline",
+            "duplicate-from",
+            "blank-from",
+            "comment",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-042",
+        "SELF_REFERENCE_ME",
+        &[
+            "signature",
+            "opener-pragma",
+            "where",
+            "not-closed",
+            "definition-load",
+            "expression-name",
+            "macro-body",
+        ],
+    ),
 ];
 
 /// The comparison operators among the reserved words.
@@ -832,6 +873,12 @@ fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
         "ABAP-FIX-014" => {
             pairs(&a, "DESCRIBE", "TABLE") > pairs(&b, "DESCRIBE", "TABLE") && y.contains("LINES(")
         }
+        "ABAP-FIX-040" => words(&a, "CONDENSE") > words(&b, "CONDENSE") && y.contains("CONDENSE("),
+        "ABAP-FIX-041" => {
+            words(&a, "TRANSLATE") > words(&b, "TRANSLATE")
+                && (y.contains("TO_UPPER(") || y.contains("TO_LOWER(") || y.contains("TRANSLATE("))
+        }
+        "ABAP-FIX-042" => x.matches("ME->").count() > y.matches("ME->").count(),
         "ABAP-FIX-016" | "ABAP-FIX-017" => {
             // the same words in another order
             let bare = |w: &[&str]| -> Vec<String> {
@@ -1072,6 +1119,22 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
             .map(|(key, line, i, o, c)| diff(key, *line, i, o, c))
             .collect();
         return r;
+    }
+    // ABAP-FIX-042 counts the `me->` it and ABAP Cleaner remove
+    if id == "ABAP-FIX-042"
+        && let (Some(si), Some(so), Some(sc)) = (
+            statements(&input_text),
+            statements(&ours),
+            statements(&theirs),
+        )
+        && si.len() == so.len()
+        && si.len() == sc.len()
+    {
+        for k in 0..si.len() {
+            if let Some((a, b, c)) = crate::fix_classify::me_units(&si[k], &so[k], &sc[k]) {
+                (r.units.0, r.units.1, r.units.2) = (r.units.0 + a, r.units.1 + b, r.units.2 + c);
+            }
+        }
     }
     if norm(&ours) == norm(&theirs) {
         r.identical = true;
@@ -1389,7 +1452,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         let per_key: Vec<String> = keys.iter().map(|k| format!("{k} {}", of(k))).collect();
         let units = if matches!(
             *id,
-            "ABAP-FIX-032" | "ABAP-FIX-033" | "ABAP-FIX-034" | "ABAP-FIX-039"
+            "ABAP-FIX-032" | "ABAP-FIX-033" | "ABAP-FIX-034" | "ABAP-FIX-039" | "ABAP-FIX-042"
         ) {
             let sum = |f: fn(&FileResult) -> usize| mine.iter().map(|x| f(x)).sum::<usize>();
             format!(
@@ -1524,6 +1587,13 @@ mod tests {
                 "DATA &1 TYPE i. DATA &2 TYPE i.",
             ),
             ("ABAP-FIX-026", "&1 = &2 = &3.", "&2 = &3. &1 = &2."),
+            ("ABAP-FIX-040", "CONDENSE &1.", "&1 = condense( &1 )."),
+            (
+                "ABAP-FIX-041",
+                "TRANSLATE &1 TO UPPER CASE.",
+                "&1 = to_upper( &1 ).",
+            ),
+            ("ABAP-FIX-042", "me->&1 = 1.", "&1 = 1."),
             (
                 "ABAP-FIX-021",
                 "&1 = VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) ).",

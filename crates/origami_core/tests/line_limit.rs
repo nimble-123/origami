@@ -237,3 +237,30 @@ fn unit_left_as_written_settles_with_its_keywords_in_their_case() {
     let out = output(&run_with(&src, &opts)).to_string();
     assert!(out.contains("call method"), "{out}");
 }
+
+/// Whether a comment line moves left to fit must not depend on how long its
+/// input line was. Here the input line is over 255 characters (the comment
+/// is indented far to the right) while its text is not. The first run could
+/// not move it, so the constructor did not fit on one line and broke after
+/// `#(`; the second run read a shorter line, moved the comment, and joined
+/// the first row to `#(` (stress seed 139).
+#[test]
+fn comment_that_fits_when_moved_left_is_spared_whatever_its_input_line() {
+    let comment = format!("\"{}", "x".repeat(242));
+    let src = format!(
+        "x = VALUE #(\n  a = 1 \" c\n{}{comment}\n  b = 2 ).\n",
+        " ".repeat(20)
+    );
+    for style in [Style::Aligned, Style::Compact] {
+        let mut opts = Options::default();
+        opts.lang.line_width = 255;
+        opts.lang.style = style;
+        let hint = LanguageHint::Path("z.prog.abap".into());
+        let r = format(src.as_bytes(), &hint, &opts);
+        let out = output(&r);
+        let again = format(out.as_bytes(), &hint, &opts);
+        assert_eq!(again.output.as_deref(), Some(out.as_bytes()), "{style:?}");
+        assert!(out.starts_with("x = VALUE #( a = 1 \" c\n"), "{out}");
+        assert_eq!(w002_lines(&r, "Comment line"), [3], "{:?}", r.diagnostics);
+    }
+}

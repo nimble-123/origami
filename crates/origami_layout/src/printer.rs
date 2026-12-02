@@ -760,8 +760,8 @@ impl<'c, 'a> Printer<'c, 'a> {
     }
 
     /// An own-line comment `k` about to be written as `text` that would end
-    /// past `PrintOptions::line_limit`, while its input line did not, keeps
-    /// its input text and moves left until it fits (ABAP-COMMENT-003).
+    /// past `PrintOptions::line_limit` keeps its input text and moves left
+    /// until it fits (ABAP-COMMENT-003), if its text alone fits.
     fn fit_line_limit(&mut self, k: usize, text: &mut String) {
         let Some(limit) = self.ctx.opts.line_limit else {
             return;
@@ -770,16 +770,15 @@ impl<'c, 'a> Printer<'c, 'a> {
         if col + text.chars().count() <= limit {
             return;
         }
-        let src = self.ctx.src;
-        let t = &self.ctx.tokens.trivia[k];
-        let (a, b) = (t.start as usize, t.end as usize);
-        let line_start = src[..a].rfind('\n').map_or(0, |p| p + 1);
-        let line_end = src[b..].find('\n').map_or(src.len(), |p| b + p);
-        if src[line_start..line_end].chars().count() > limit {
+        let own = self.ctx.tokens.trivia[k].text(self.ctx.src);
+        // Only a comment that is too long on its own is not spared. How long
+        // its input line was does not matter: whether the comment can move
+        // left to fit must not depend on where the previous run put it, or a
+        // layout chosen because it fits (or not) changes on the next run.
+        let Some(room) = limit.checked_sub(own.chars().count()) else {
             return;
-        }
-        let own = t.text(src);
-        self.pending_indent = Some(col.min(limit - own.chars().count()));
+        };
+        self.pending_indent = Some(col.min(room));
         *text = own.to_string();
         if self.trial.is_none() {
             self.ctx.spared.borrow_mut().insert(k);

@@ -63,8 +63,9 @@ abap_release = "7.54"
   in `rules` that does not run for this reason is reported once per
   configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
   `--strict`), not silently left out. Of the rules of this document,
-  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40), ABAP-FIX-011 (7.52) and
-  ABAP-FIX-034 (7.02) have one; the others have none. ABAP-FIX-020 and ABAP-FIX-021 write string
+  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40), ABAP-FIX-011 (7.52),
+  ABAP-FIX-034, ABAP-FIX-040 and ABAP-FIX-041 (7.02) have one; the others have
+  none. ABAP-FIX-020 and ABAP-FIX-021 write string
   templates and the short form of `VALUE`, but only where the input
   already uses `&&` (which came with string templates) or `VALUE`.
   ABAP-FIX-018 and ABAP-FIX-019 have none; they rest on a released SAP
@@ -178,11 +179,21 @@ Word texts are compared without regard to letter case.
 * **Inline declaration.** The `WORD` `DATA` or `FINAL`, a glued `(`, a glued
   `WORD` and a glued `)`: `DATA(lv_x)`, `FINAL(lv_x)`.
 * **Variable name.** The variable name of a `WORD` is its text up to the
-  first `-`, or its whole text if it has none: `ls_s` for `ls_s-comp`.
-  Variable names are compared without regard to letter case. A name (see
-  "Data object") says that a word is not a number; its variable name says
-  which data object it starts from. The rules compare the variable names of
-  any words with that of a target that is a name.
+  first `-` or `+`, or its whole text if it has neither: `ls_s` for
+  `ls_s-comp`, `lv_x` for `lv_x+2`. The lexer keeps an offset in the word
+  and gives the length a glued bracket of its own: `lv_x+2(3)` is the
+  `WORD` `lv_x+2`, `(`, `3`, `)`; `lv_x(3)` is `lv_x`, `(`, `3`, `)`;
+  `<fs>+2(1)` and `ls_s-comp+2(1)` start with the `WORD`s `<fs>+2` and
+  `ls_s-comp+2`. Variable names are compared without regard to letter case.
+  A name (see "Data object") says that a word is not a number; its variable
+  name says which data object it starts from.
+* **Names.** A `WORD` names a variable name N when its own variable name is
+  N, or when the variable name of the text after one of its `+` is N (an
+  offset given by a variable): `lv_x`, `lv_x-comp`, `lv_x+2`, `lv_y+lv_x`
+  and `ls_s-comp+lv_x` all name `lv_x`. A length given by a variable is a
+  `WORD` of its own inside the glued bracket. Where a rule asks whether a
+  variable is used, it asks which `WORD`s name the variable name of its
+  target.
 * **Tail.** The `PRAGMA` tokens directly in front of a statement's period;
   there may be none. A rule that rewrites up to the end of a statement
   leaves the tail and the period where they are.
@@ -417,10 +428,12 @@ which names are declared in it and what the tokens state about each.
 ABAP-FIX-040, 041 and 042 need it; a rule that asks whether a parameter is
 used (ABAP-FIX-043) can use it as well. E5 changes no token. It is a
 function of a step's input and a procedure P, and it is built at most once
-per step and procedure on each side: the rule builds it once per rule call
-for each procedure it looks at, and the check memoizes it per step input
-and P's opener, so that the checks of a file with n edits do not build it
-n times. Nothing in E5 depends on an edit. The older term "Local variable"
+per step input and procedure on each side: the rule builds it once per
+rule call for each procedure it looks at, and the check memoizes it per
+step input (keyed by the step's text) and, for that input, per P's opener,
+and the facts of the class that condition 5 of ABAP-FIX-040 and 041 reads
+per class, so that the checks of a file with n edits do not build it n
+times. Nothing in E5 depends on an edit. The older term "Local variable"
 (section "Terms") stays as it is for ABAP-FIX-010, 013 and 024; E5 is a
 separate, wider reading.
 
@@ -435,7 +448,11 @@ E5 yields facts of two kinds, and a rule must say which it relies on:
   and the variable must not have been declared there using `DATA`";
   `ABAPLET`: helper fields "are in the same namespace as the data objects
   or field symbols of the current procedure"). A macro, an include or an
-  enhancement that declared N again would make the file not compile.
+  enhancement that declared N again would make the file not compile. One
+  case is not covered: where a data object `data` exists, `DATA(x) = …` is
+  an offset and length access, not a declaration ("Closed", item 4), so
+  E5 gives an inline declaration a type only where it rules that out
+  ("Type").
 * **Absence**: "no name N is declared in P", "N is not used in P". This
   needs P to be **closed** (below), since a declaration or use that the file
   does not show would falsify it.
@@ -450,13 +467,21 @@ a parameter: P's opener) and a type (below). E5 reads these entries:
 1. *Declaration statements.* For each statement of P whose lead word is
    `DATA`, `STATICS`, `CONSTANTS`, `FIELD-SYMBOLS`, `TYPES` or `RANGES`, its
    chain elements (section "Terms", "Local variable"). Their structure level
-   (ABAP-FIX-003) is counted within P, from 0 at P's opener. An element at
-   level 0 that starts with `BEGIN OF` gives an entry for the `WORD` after
-   `OF`, of type unknown; elements at level 1 or more (components,
-   `INCLUDE TYPE`, `INCLUDE STRUCTURE`) and elements that start with `END
-   OF` give none. Any other element at level 0 gives an entry for its first
-   token, which must be a `WORD` (for `FIELD-SYMBOLS` one whose text starts
-   with `<`); otherwise P is not readable (see "Closed"). Kinds: *variable*
+   (ABAP-FIX-003) is counted within P, element by element: the level of an
+   element is the number of `BEGIN OF` minus the number of `END OF`
+   (ABAP-FIX-003, "Structure level") in the elements in front of it, in
+   its own statement and in the statements of P in front of it that this
+   item reads, from 0 at P's opener. In `DATA: BEGIN OF s, a TYPE i, END OF
+   s.` the element `BEGIN OF s` stands at level 0, and `a TYPE i` and `END
+   OF s` at level 1. An element below level 0 (one behind an `END OF`
+   whose `BEGIN OF` is not in P) makes P not readable (see "Closed"). An
+   element at level 0 that starts with `BEGIN OF` gives an entry for the
+   `WORD` after `OF` (when none follows `OF`, P is not readable), of type
+   unknown; elements at level 1 or more (components, `INCLUDE TYPE`,
+   `INCLUDE STRUCTURE`) and elements that start with `END OF` give none.
+   Any other element at level 0 gives an entry for its first token, which
+   must be a `WORD` (for `FIELD-SYMBOLS` one whose text starts with `<`);
+   otherwise P is not readable (see "Closed"). Kinds: *variable*
    (`DATA`, `RANGES`), *static* (`STATICS`), *constant* (`CONSTANTS`),
    *field symbol* (`FIELD-SYMBOLS`), *type* (`TYPES`).
 2. *Inline declarations.* Every inline declaration (section "Terms") in a
@@ -469,7 +494,12 @@ a parameter: P's opener) and a type (below). E5 reads these entries:
    directly after the `OF` of `FOR GROUPS g OF`; and each name (section
    "Terms", "Assignment list") of the assignment list that starts directly
    after a free `LET` or `INIT` and ends before the next free `IN`, `FOR`
-   or `NEXT` at the same depth. Kind *expression name*. These are the local
+   or `NEXT` at the same depth. Read as a name of that list is every `WORD`
+   at depth 0 after the `LET` or `INIT` that is not glued and is directly
+   followed by the free word `=`, up to that `IN`, `FOR` or `NEXT`, or
+   without one up to the end of the bracket that encloses the `LET` or
+   `INIT` (the period outside brackets), also where these tokens do not
+   form an assignment list. Kind *expression name*. These are the local
    helper fields of `FOR`, `LET` and `REDUCE … INIT` (`ABAPLET`,
    `ABENFOR_CONDITIONAL`: "The variables declared in `FOR` expressions are
    local"). The reading is wider than ABAP's (`SET HANDLER h FOR lo` gives an
@@ -485,7 +515,7 @@ namespace of their own.
 every other:
 
 * P's opener is `METHOD m.` with m one `WORD`; P lies in the block of a
-  statement `CLASS c IMPLEMENTATION`; the file holds exactly one statement
+  statement `CLASS c IMPLEMENTATION.`; the file holds exactly one statement
   `CLASS c DEFINITION` that opens a block (the structural pass pairs it
   with `ENDCLASS`: not `DEFERRED`, not `LOAD`, not `LOCAL FRIENDS`); and in
   that block exactly one chain element of a `METHODS` or `CLASS-METHODS`
@@ -496,14 +526,26 @@ every other:
   the form name, only the section words `TABLES`, `USING` and `CHANGING`,
   each followed by parameters of the forms `p`, `VALUE(p)`, `p TYPE t`, `p
   LIKE t`, `p STRUCTURE t`, `VALUE(p) TYPE t` or `p TYPE REF TO t` (t one
-  `WORD`), and at the end optionally `RAISING` with any tokens.
+  `WORD`), and at the end optionally `RAISING` with any tokens. The
+  sections stand in the order `TABLES`, `USING`, `CHANGING`, each at most
+  once and each with at least one parameter; the form name is one `WORD`,
+  and no `PRAGMA` stands in front of `RAISING` (or of the period, without
+  `RAISING`); a p is a name (section "Terms", "Data object") that is none
+  of the words `TABLE` `WITH` `KEY` `TYPE` `LIKE` `STRUCTURE` `REF` `TO`
+  `LINE` `OF` `OPTIONAL` `DEFAULT` `LENGTH` `DECIMALS` `VALUE` `REFERENCE`.
+
+`METHOD m.` and `METHOD i~m.` mean exactly these tokens (`METHOD`, m and
+the period; `METHOD`, i, the `SELECTOR` `~`, m and the period), and `CLASS
+c IMPLEMENTATION.` exactly its four tokens: a `PRAGMA` in the opener, or in
+the statement `CLASS c IMPLEMENTATION.` of a `METHOD m.`, makes the
+signature unknown.
 
 The element of a method is not read when it holds the free word
-`REDEFINITION`, or a free `FOR` that is not followed by `TESTING` or
-`EVENT` (the handler methods of RAP have implicit parameters such as
-`failed` and `reported` that their element does not list); the signature
-is then unknown. Function modules never have a known signature: their
-interface stands in comment lines (`*"`), not in tokens.
+`REDEFINITION`, or a free `FOR` whose next token is not the `WORD`
+`TESTING` or `EVENT` (the handler methods of RAP have implicit parameters
+such as `failed` and `reported` that their element does not list); the
+signature is then unknown. Function modules never have a known signature:
+their interface stands in comment lines (`*"`), not in tokens.
 
 The **parameter names** of a method element are, in its sections after the
 free words `IMPORTING`, `EXPORTING`, `CHANGING` and `RETURNING` (each up to
@@ -528,10 +570,13 @@ are the p of its parameters.
     syntax forms as `TYPES`, see ABAP-FIX-015).
   * Without a length bracket: R `TYPE string`: `string`.
   * R `TYPE c`, or `TYPE c LENGTH` and one token: `c`.
-  * R `LIKE y`, y one `WORD` without `-`, where y names exactly one
-    data-object entry of P, of the kind variable, static, constant or
-    parameter, that is a parameter or is declared in a statement in front
-    of this one: the type of that entry.
+  * R `LIKE y`, y one `WORD` without `-`, where P has exactly one
+    data-object entry named y in total (counted over all kinds and the
+    whole of P), and that entry is of the kind variable, static, constant
+    or parameter and is a parameter or declared in a statement in front of
+    this one (an element in front of it in the same chain statement does
+    not count: in `DATA: a TYPE string, b LIKE a.` b's type is unknown):
+    the type of that entry.
   * Anything else, `BEGIN OF` included: unknown.
 * A variable of an inline declaration that is the first token of its
   statement, followed by the free word `=`, where the rest up to the tail
@@ -539,7 +584,12 @@ are the p of its parameters.
   not followed by a glued `(`, `c`; one string template (a
   `TEMPLATE_FULL`, or a `TEMPLATE_HEAD` up to its `TEMPLATE_TAIL`),
   `string`; or tokens with a free `&&` at depth 0, `string`. Any other
-  inline declaration: unknown.
+  inline declaration: unknown. An inline declaration has one of these
+  types only when P is readable ("Closed", item 4) and P's signature is
+  known; otherwise its type is unknown, since a data object `data` the
+  tokens of P do not show (a parameter of a function module, of a
+  redefinition, of a `FORM` whose parameter part is not simple) would make
+  `DATA(x) = …` an offset and length access.
 * A parameter whose name is followed by the free word `TYPE` (for
   `VALUE(p)` and `REFERENCE(p)`: whose `)` is) and then the `WORD`
   `string`, `c` or `csequence`: that type. Any other parameter: unknown.
@@ -582,12 +632,21 @@ not compile, or holds expression names that E5 does not tell apart).
    `ENHANCEMENT-POINT`, `ENHANCEMENT-SECTION` or `ENHANCEMENT`: code from
    test classes or enhancement implementations is inserted there.
 4. P is not readable: a declaration element of "Entries", item 1, does not
-   start with the token it needs; or a data-object entry of P, a chain element of
-   a `DATA`, `CLASS-DATA`, `STATICS` or `CONSTANTS` statement of the file,
-   or a parameter name of the file is named `data` or `final`. Then
-   `DATA(x)` can be an offset and length access, not a declaration (topic
-   `ABENDATA_INLINE`: "If a data object called `data` already exists in the
-   current context, `DATA(var)` is interpreted as a substring access").
+   start with the token it needs or stands below level 0; or a data-object
+   entry of P, a chain element of a `DATA`, `CLASS-DATA`, `STATICS` or
+   `CONSTANTS` statement of the file, or a parameter name of the file is
+   named `data` or `final`. Then `DATA(x)` can be an offset and length
+   access, not a declaration (topic `ABENDATA_INLINE`: "If a data object
+   called `data` already exists in the current context, `DATA(var)` is
+   interpreted as a substring access"). The parameter names of the file
+   are: for each chain element of each `METHODS` or `CLASS-METHODS`
+   statement, its parameter names as "Signature" reads them, whether or not
+   a signature is known through it, where an element with a free `FOR` and
+   no `WORD` `TESTING` counts as one with `FOR EVENT` (so every `WORD` of
+   the `IMPORTING` section of a RAP handler counts as well); and for each
+   `FORM` statement, simple or not, each of its `WORD`s `data` and `final`
+   (the form name included) that does not directly follow a free `TYPE`,
+   `LIKE`, `STRUCTURE`, `TO` or `OF`.
 
 What a closed P still cannot show, and what every rule that relies on
 absence assumes, as ABAP-FIX-010 does: no macro of a type pool or of the
@@ -605,7 +664,9 @@ glued to the token before it or glued to a `SELECTOR`: `ASSIGN (name) TO`,
 `ASSIGN lo->(name)`, `CALL METHOD (name)`, `WHERE (cond)`, `IMPORT (tab)`.
 Such a name can reach any data object of P (`ABENCLASS_COMPONENTS_ADDRESSING`,
 dynamic access; `ABAPLET`: a helper field "can be addressed dynamically in
-the entire current context").
+the entire current context"). The lexer reads `lo->(name)` as the `WORD`
+`lo->` and a glued `(`, so a `(` glued to a `WORD` whose text ends in
+`->`, `=>` or `~` counts as glued to a `SELECTOR`.
 
 **Occurrences.** For rules that rely on "N is not used": the occurrences of
 an entry are the `WORD`s of P outside its declaring element whose text, a
@@ -2949,8 +3010,8 @@ hold:
    position, and the second token is the free `WORD` `OBJECT`.
 2. The statement contains no `COLON` and no `COMMA` token.
 3. The third token O, the target, is a name (section "Terms", "Data
-   object") that is not glued, does not start with `<` and contains no `-`,
-   and the token after O is the period or not glued.
+   object") that is not glued, does not start with `<` and contains no `-`
+   and no `+`, and the token after O is the period or not glued.
 4. After O follow, in this order and with nothing else between them:
    optionally the free `WORD` `TYPE` and a `WORD` K, the class, whose next
    token is the period or not glued; optionally the free `WORD`
@@ -2966,10 +3027,10 @@ hold:
    block that encloses it is one of these, at any nesting depth.
 8. No `WORD` of the statement after O, and no `WORD` of the statements
    between the procedure's opener and the statement except the first token
-   of the chain element that declares O, has O's variable name. No
-   verbatim token of the file contains O's text as a word: bounded on both
-   sides by the start or end of the token or by a character that is not a
-   letter, a digit or `_` (any letter case).
+   of the chain element that declares O, names O's variable name (section
+   "Terms", "Names"). No verbatim token of the file contains O's text as a
+   word: bounded on both sides by the start or end of the token or by a
+   character that is not a letter, a digit or `_` (any letter case).
 9. No statement of the procedure in front of the statement has the lead
    word `ASSIGN` and contains a `(` that is not glued to the token before it
    (a dynamic name: `ASSIGN (lv_name) TO <fs>`).
@@ -3518,10 +3579,12 @@ these hold:
    R there is no inline declaration (section "Terms") at any depth.
 5. After R follow a `WORD` r that is not glued, the free `WORD` `=`, the
    receiver X and the `)` of B. X is an inline declaration, or a single
-   name (section "Terms", "Data object") that does not start with `<`.
-6. If X is a name: no `WORD` in B in front of R has X's variable name,
-   except a `WORD` directly followed by a free `WORD` `=` (a formal
-   parameter).
+   name (section "Terms", "Data object") that does not start with `<` and
+   contains no `+`.
+6. If X is a name: no `WORD` in B in front of R names X's variable name
+   (section "Terms", "Names"), except a `WORD` directly followed by a free
+   `WORD` `=` (a formal parameter). An offset counts: `IMPORTING e =
+   lv_x+2(1)` and `e = lv_y+lv_x(1)` name `lv_x`.
 7. The statement lies in a procedure and in no block opened by `TRY`, at
    any nesting depth. X is an inline declaration or a local variable (section
    "Terms").
@@ -3596,10 +3659,12 @@ Condition 5 restricts X to a variable or a component of a structure. The
 documentation does not say when the actual parameter of `RECEIVING` is
 resolved; for a field symbol or a reference the method could change which
 data object it designates, and the two forms could then write to different
-places. Condition 6: in which order the outputs of `IMPORTING` and
-`RECEIVING` are assigned is not documented, so a receiver that also takes
-an output stays. Condition 1 keeps the call the whole statement: `RECEIVING`
-is only possible in a standalone call. Condition 8 asks for what section
+places; an offset in X (`lv_x+2`, `ls_s-a+lv_off`) stays for the same
+reason, since the method could change a variable offset. Condition 6: in
+which order the outputs of `IMPORTING` and `RECEIVING` are assigned is not
+documented, so a receiver that also takes an output, whole or in part,
+stays. Condition 1 keeps the call the whole statement: `RECEIVING` is only
+possible in a standalone call. Condition 8 asks for what section
 "Comments of removed and moved tokens" needs and keeps comment lines
 between the parameters, often commented-out parameters, inside the
 bracket; moving them in front of the statement with X would separate them
@@ -3610,8 +3675,9 @@ from the call.
 * `EXCEPTIONS` in the call, another inline declaration in it: condition 4.
 * `CALL METHOD … ( … RECEIVING … )`: its first token is `CALL` in keyword
   position (condition 1); ABAP-FIX-012 removes `CALL METHOD` first.
-* A receiver that is a field symbol, has a selector or a table expression,
-  or is an output parameter as well: conditions 5 and 6.
+* A receiver that is a field symbol, has a selector, a table expression or
+  an offset, or is an output parameter as well, also with an offset or as
+  an offset: conditions 5 and 6.
 * A receiver that is an attribute, a global variable or a parameter, or a
   statement in a `TRY` block or outside a procedure: condition 7.
 * Comments on the moved part and pragmas in it: condition 8.
@@ -3643,6 +3709,7 @@ lo_obj->m( RECEIVING r = lv_x EXCEPTIONS failed = 1 ).     " condition 4
 lo_obj->m( IMPORTING e = DATA(lv_e) RECEIVING r = lv_x ).  " condition 4
 lo_obj->m( RECEIVING r = <ls_line>-value ).                " condition 5
 lo_obj->m( IMPORTING e = lv_x RECEIVING r = lv_x ).        " condition 6
+lo_obj->m( IMPORTING e = lv_x+2(1) RECEIVING r = lv_x ).   " condition 6
 lo_obj->m( RECEIVING r = mv_attribute ).                   " condition 7
 lo_obj->m(
 *   iv_mode = 'A'
@@ -5791,10 +5858,14 @@ statement.
    `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS` or `CLEAR`: S stands at the
    start of the procedure, behind declarations and other `CLEAR`s only.
 3. An element E is **needless** when it is one `WORD` V, a name (section
-   "Terms", "Data object") without `-`, that does not start with `<`, and:
+   "Terms", "Data object") without `-` and without `+`, that does not
+   start with `<`, and:
    * V is a local variable for S (section "Terms"), and the chain element
      that declares it contains no free `WORD` `VALUE` other than in `VALUE
      IS INITIAL`;
+   * no `WORD` of a `CLEAR` statement in front of S in the procedure names
+     V's variable name (section "Terms", "Names"): `CLEAR v WITH 'A'.`,
+     `CLEAR v+2(1) WITH 'A'.` and `CLEAR v+3(4).` are such statements;
    * the next statement after S, with the `PRAGMA` tokens at its start
      skipped, does not start with a `WORD` in name position whose text
      starts with V's text followed by `-` (an assignment to a component of
@@ -5832,11 +5903,17 @@ A local variable lives only during one call of its procedure and starts
 initial in each (section "Terms", "Local variable", and ABAP-FIX-010,
 "Why the conditions"; `STATICS` are not local variables). In
 front of S stand only declarations and other `CLEAR`s (condition 2), and
-no statement in front of S can set V: declarations execute nothing, and a
-`CLEAR` of another data object reaches V only through a field symbol or
-reference to V, which nothing has set yet. So V holds its initial value
-when S runs, and the `CLEAR` changes nothing. Condition 3 takes only the
-variable itself, not a component (`ls_s-a`), a field symbol or a
+no statement in front of S can set V: declarations execute nothing, a
+`CLEAR` that names V is excluded by condition 3, and a `CLEAR` of another
+data object reaches V only through a field symbol or reference to V, which
+nothing has set yet. So V holds its initial value when S runs, and the
+`CLEAR` changes nothing. A `CLEAR` in front that names V can leave V not
+initial: `CLEAR v WITH val` replaces "all places in `dobj`" with the first
+character or byte of `val` (topic `ABAPCLEAR`), on an offset (`v+2(1)`)
+some of them; and topic `ABENOFFSET_LENGTH` gives an offset of a structure
+the type `c`, so `CLEAR s+3(4).` writes blanks into a component of type
+`n`, whose initial value is zeros. Condition 3 takes only the variable
+itself, not a component (`ls_s-a`), a field symbol or a
 dereference, as ABAP Cleaner does (lines 209 to 213), and only the plain
 form of `CLEAR` (no `WITH`, no `WITH NULL`: the element is one word,
 lines 183 to 185). The structure before an assignment to one of its
@@ -5862,7 +5939,11 @@ comments and leaves those statements.
   condition 2.
 * Parameters, attributes, global variables, `STATICS`, structures declared
   with `BEGIN OF`, variables declared with a `VALUE`: condition 3.
-* Components, field symbols, dereferences, `CLEAR … WITH …`: condition 3.
+* Components, field symbols, dereferences, offsets, `CLEAR … WITH …`:
+  condition 3.
+* A variable that a `CLEAR` in front names, also by a `CLEAR` without
+  `WITH`: condition 3. Of `CLEAR v. CLEAR v.` the first goes in one pass
+  and the second in the next.
 * A structure assigned to by the next statement: condition 3.
 * Comments on what would be removed, pragmas: conditions 1 and 5.
 * `CLEAR` at the end of a procedure (ABAP Cleaner's comment).
@@ -5907,6 +5988,10 @@ CLEAR lv_count.                          " not at the start: condition 2
 
 DATA lv_flag TYPE abap_bool VALUE abap_true.
 CLEAR lv_flag.                           " VALUE: condition 3
+
+DATA lv_text TYPE c LENGTH 5.
+CLEAR lv_text+2(1) WITH 'A'.
+CLEAR lv_text.                           " a CLEAR in front: condition 3
 ```
 
 **Interaction.** ABAP-FIX-003 removes the colon of what remains as a chain
@@ -7872,19 +7957,22 @@ release: 7.02. The rule needs engine stage E5 (section "Local declarations
 1. Its first token K is the `WORD` `CONDENSE` in keyword position, and S
    holds no `COLON` and no `COMMA`.
 2. The tokens after K are, in this order: the operand V, one `WORD` that is
-   a name (section "Terms", "Data object") without `-` and `+`, not glued
-   to K, followed by no glued `(`, `[` or `SELECTOR`; optionally the free
-   word `NO-GAPS`; the tail; the period.
+   a name (section "Terms", "Data object") without `-` and `+` that does
+   not start with `<` (no field symbol), not glued to K, followed by no
+   glued `(`, `[` or `SELECTOR`; optionally the free word `NO-GAPS`; the
+   tail; the period.
 3. No `PRAGMA` stands from K to the token before the tail, and no comment is
    attached to these tokens except comments that lead K.
 4. S lies in a procedure P, and V's name resolves in S to an entry e of P
    (E5, "Resolution") of the kind variable, static or parameter, whose type
    is `string`, `c`, or, for a parameter, `csequence`.
 5. If P's opener has the lead word `METHOD`: P lies in the block of a
-   statement `CLASS c IMPLEMENTATION`, the file has a statement `CLASS c
-   DEFINITION` that opens a block, contains no free `WORD` `INHERITING`,
-   and no token of its block is the `WORD` `condense` (any letter case), as
-   condition 6 of ABAP-FIX-014.
+   statement `CLASS c IMPLEMENTATION.` (exactly these four tokens, as in
+   E5, "Signature"), the file has a statement `CLASS c DEFINITION` that
+   opens a block, no statement `CLASS c DEFINITION` of the file holds the
+   free `WORD` `INHERITING`, and no token of the blocks these statements
+   open is the `WORD` `condense` (any letter case), as condition 6 of
+   ABAP-FIX-014.
 
 **After.** The edit names the range from K to the last token in front of
 the tail. Its sequence: V, kept, with K's `glued` flag; a new `WORD` `=`;
@@ -8019,17 +8107,19 @@ the other rules.
 * `type-unknown`: ABAP Cleaner also takes `TYPE char10`, `numc5`, `n`, `d`,
   `t`, character-like system fields and dictionary types it knows by name
   (`VariableInfo.hasUnstructuredCharlikeType`, lines 224 to 291); origami
-  only `string` and `c` (condition 4). On the corpus 4.
+  only `string` and `c` (condition 4). On the corpus 3.
 * `field-symbol`: ABAP Cleaner also rewrites a field symbol typed `string`;
   origami leaves field symbols (condition 2). On the corpus 1.
 * `inline`: ABAP Cleaner types no inline declaration (it reads the token
   after the name, which is `)`, as no `TYPE`), so it leaves `CONDENSE` of a
   variable declared `DATA(x) = 'abc'.`; origami rewrites it (E5, "Type").
   On the corpus 3, which only origami rewrites.
-* `comment`, `chain`, `macro-body`: as in ABAP-FIX-014. Expected: 0.
-* Same in both: 202 of the 216 statements ABAP Cleaner changes, in 42
-  files; 190 of the operands are variables of type `string`, 6 of type
-  `c`, 6 parameters of type `string`.
+* `chain` (ABAP Cleaner unchains `CONDENSE:` and rewrites each element;
+  origami leaves chains, condition 1), `comment` (a comment or a pragma
+  inside, condition 3) and `macro-body` (as for ABAP-FIX-014): on the corpus
+  0.
+* Same in both: 203 of the 216 statements ABAP Cleaner changes, in 42
+  files (origami rewrites 206 statements in 35 files).
 
 ### ABAP-FIX-041: `to_upper( )`, `to_lower( )` and `translate( )` instead of `TRANSLATE`
 
@@ -8054,10 +8144,14 @@ rule needs engine stage E5 and relies on presence only.
 3. As condition 3 of ABAP-FIX-040.
 4. As condition 4 of ABAP-FIX-040.
 5. As condition 5 of ABAP-FIX-040, with the `WORD` `to_upper`, `to_lower`
-   or `translate` that the rule writes.
+   or `translate` that the rule writes: only that one is asked for (for
+   `TO UPPER CASE` a `WORD` `to_lower` or `translate` in the block does
+   not matter).
 6. In the mask form: let m be M's text without its delimiters, with each
    pair of delimiters inside it read as one (`''` in `'…'`, ```` `` ```` in
-   `` `…` ``), all characters kept, trailing blanks included. m has at
+   `` `…` ``), all characters kept, trailing blanks included. m holds no
+   character outside the Basic Multilingual Plane (ABAP counts a text in
+   UTF-16 code units, in which such a character is two), and m has at
    least two characters. The **pairs** are the characters of m at the
    positions 1 and 2, 3 and 4, and so on; a last character without a
    partner is not part of a pair. No character is the first of two pairs.
@@ -8192,8 +8286,9 @@ TRANSLATE: lv_a TO UPPER CASE, lv_b TO LOWER CASE.   " a chain: condition 1
 * `blank-from`: ABAP Cleaner rewrites a mask with a blank to replace on a
   text field, which changes the result for the trailing blanks; origami
   leaves it (condition 6). Expected: 0.
-* `comment`, `macro-body`: as in ABAP-FIX-014. Expected: 0.
-* Same in both: 18 of the 20 statements ABAP Cleaner changes, in 13 files.
+* `comment`, `macro-body`: as in ABAP-FIX-040. On the corpus 0.
+* Same in both: 18 of the 20 statements ABAP Cleaner changes, in 13 files
+  (origami rewrites 20 statements in 12 files).
 
 ### ABAP-FIX-042: No `me->` where no local name hides the member
 
@@ -8206,9 +8301,12 @@ signature known (section "Local declarations (E5)").
 
 1. M is the `WORD` `me`, not glued to a `SELECTOR` in front of it; the
    token after it is the `SELECTOR` `->`, glued; the token after that is a
-   `WORD` N, glued. N's **name** is its text up to the first `-` (`mv_s` for
-   `mv_s-comp`); after N may stand a glued `(` (a method call), a `~` (an
-   interface component), selectors, or anything else.
+   `WORD` N, glued. N's **name** is its variable name (section "Terms",
+   "Variable name"), its text up to the first `-` or `+` (`mv_s` for
+   `mv_s-comp`, `mv_x` for `mv_x+2` in `me->mv_x+2(3)`, which condition 3
+   then leaves next to a local `mv_x`); after N may stand a glued `(` (a
+   method call), a `~` (an interface component), selectors, or anything
+   else.
 2. M lies in a statement S of a procedure P whose opener has the lead word
    `METHOD`; P is closed, and P's signature is known (E5). This covers
    methods whose `METHODS` or `CLASS-METHODS` statement stands in the
@@ -8223,9 +8321,12 @@ signature known (section "Local declarations (E5)").
    the token in front of M is a free `WORD` that is one of `=` `<>` `<`
    `>` `<=` `>=` `><` `=<` `=>` `EQ` `NE` `LT` `GT` `LE` `GE` `?=` `+=`
    `-=` `*=` `/=` `&&=`.
-5. S holds no free `WHERE`, `ON` or `HAVING` (at any depth), and S's first
-   token, if it is in keyword position, is not one of `SELECT` `WITH`
-   `OPEN` `FETCH` `UPDATE` `INSERT` `MODIFY` `DELETE` `LOOP` `READ`.
+5. S holds no free `WHERE`, `ON` or `HAVING` (at any depth), and neither
+   S's first token, if it is in keyword position, nor S's lead word
+   (section ABAP-FIX-003, "Structure level": the first token that is not a
+   `PRAGMA`, in keyword position) is one of `SELECT` `WITH` `OPEN` `FETCH`
+   `UPDATE` `INSERT` `MODIFY` `DELETE` `LOOP` `READ` (so `##P SELECT …` is
+   left too).
 
 Both attributes and method calls are in scope, under the same conditions.
 
@@ -8327,6 +8428,12 @@ a test on a system would show whether an assignment `n = 1.` calls a
 * ABAP SQL, `WHERE` conditions, `LOOP`, `READ`, `DELETE`, `MODIFY`,
   `INSERT`: condition 5.
 * `FORM`, `FUNCTION`: no `me`. Macro bodies: verbatim (F.5).
+* Not valid ABAP: a statement that starts with `me->N` and goes on with
+  neither `=` nor another assignment operator, nor a glued `(`, `[` or
+  selector (`me->endif.`, found by the stress test in a mutated file). The
+  edit would make N the keyword of the statement and change its structure,
+  which F.2 rejects. origami's rule leaves such a statement; the conditions
+  above do not ask for it.
 
 **Examples** (in `METHOD set_text.` of a class whose definition, in the
 file, declares `METHODS set_text IMPORTING iv_text TYPE string.`):
@@ -8368,9 +8475,15 @@ the other rules.
 * `signature`: ABAP Cleaner removes `me->` in front of method calls in
   methods whose signature it does not see; origami leaves them
   (condition 2). On the corpus 32.
+* `opener-pragma`: ABAP Cleaner removes `me->` in front of attributes and
+  calls in a method whose opener holds a pragma (`METHOD constructor
+  ##ADT_SUPPRESS_GENERATION.`, as the exception classes of the ABAP
+  platform's flight reference scenario have it); origami leaves them, since
+  a pragma in the opener makes the signature unknown (E5, "Signature";
+  condition 2). On the corpus 54, in 9 files.
 * `where`: ABAP Cleaner also removes `me->` after a comparison operator in
   the `WHERE` of `LOOP AT`; origami leaves the statement (condition 5). On
-  the corpus 6.
+  the corpus 6 `me->`, in 3 statements.
 * `not-closed`: ABAP Cleaner rewrites in files with a `DEFINE` or an
   `INCLUDE`; origami leaves them (condition 2). On the corpus 7.
 * `definition-load`: in a class whose definition holds a statement `CLASS
@@ -8380,10 +8493,14 @@ the other rules.
   `abap2xlsx/src/zcl_excel_style_cond.clas.abap` (without that statement
   ABAP Cleaner removes them; tried on a copy of the file).
 * `expression-name`: ABAP Cleaner does not count the helper fields of
-  `FOR` and `LET` as local names; origami does (condition 3). Expected: 0.
-* `macro-body`: as in ABAP-FIX-014. Expected: 0.
-* Same in both: 558 of the 603 `me->` ABAP Cleaner removes, in 48 files:
-  358 in front of attributes, 200 in front of method calls.
+  `FOR` and `LET` as local names; origami does (condition 3). On the corpus
+  0.
+* `macro-body`: ABAP Cleaner removes `me->` inside a macro body (as for
+  ABAP-FIX-014); origami never changes a verbatim region (F.5). On the
+  corpus 1 statement, in `ABAP-SDK-for-Azure/src/zadf/
+  zcl_adf_service_reprocess.clas.abap`.
+* Same in both: 504 of the 603 `me->` ABAP Cleaner removes, in 48 files
+  (origami removes 512 in 34 files).
 
 ### Warnings without a change
 
@@ -8412,9 +8529,10 @@ of the warning.
   findings, since that output has the same tokens (F.8, F.10). A warning
   rule makes no edit: it adds no pass, and F.1, F.2 and F.4 to F.6 have
   nothing to check for it.
-* A **finding** names the rule, one token (the name in its declaration) and
-  a message. It is reported as a diagnostic of its own code: **W006** for
-  ABAP-FIX-043, **W007** for ABAP-FIX-044. Severity warning, scope file, the
+* A **finding** names the rule, one token (the name in its declaration), the
+  name as its message gives it (`IV_ID`) and a message. It is reported as
+  a diagnostic of its own code: **W006** for ABAP-FIX-043, **W007** for
+  ABAP-FIX-044. Severity warning, scope file, the
   run continues; exit 0, 5 with `--strict`. A finding is not a change:
   `--check` does not exit 1 because of it. Its range is that of the token
   in the rewritten source, as for every diagnostic of `fix` but W005 (the
@@ -8436,8 +8554,11 @@ of the warning.
 * A token **mentions** a name N when its text contains N, compared without
   regard to letter case, at a place where neither the character in front of
   N nor the character behind it is a letter (`A` to `Z`, `a` to `z`), a
-  digit or `_`. Any token but a `PRAGMA` can mention a name: words,
-  literals and the parts of string templates alike; comments are not
+  digit or `_`. The comparison is on the bytes of the text, with the letter
+  case of `A` to `Z` ignored; a byte outside ASCII (a part of `ä`) is
+  neither a letter nor a digit, so `'äIV_IDä'` mentions `iv_id`. Any token
+  but a `PRAGMA` can mention a name: words, literals, the parts of string
+  templates and verbatim tokens (`OPAQUE`) alike; comments are not
   tokens and never mention a name. `iv_id` is mentioned by `iv_id`, `!iv_id`,
   `iv_id-comp` (one word), `@iv_id`, `lv_x+iv_id`, `<iv_id>`, `'IV_ID'` and
   `|id: { iv_id }|` (a word inside the template), and also by a component or
@@ -8450,28 +8571,53 @@ of the warning.
   is **analysable** when all of these hold:
   1. Its opener is plain: `METHOD name.`, `FORM name …` or `FUNCTION
      name.`; a method `BY DATABASE PROCEDURE`, `BY DATABASE FUNCTION`, `BY
-     DATABASE GRAPH WORKSPACE` or `BY KERNEL MODULE` is not.
+     DATABASE GRAPH WORKSPACE` or `BY KERNEL MODULE` is not. `METHOD name.`
+     means exactly the tokens `METHOD`, a `WORD` and the period, or
+     `METHOD i~m.` (`METHOD`, a `WORD`, the `SELECTOR` `~`, a `WORD`, the
+     period); `FUNCTION name.` exactly `FUNCTION`, a `WORD` and the period;
+     `FORM name …` a statement whose first token is `FORM` and whose second
+     is a `WORD`. A `PRAGMA` anywhere in a `METHOD` or `FUNCTION` opener, or
+     in front of `FORM`, makes the opener not plain.
   2. origami's statement grammar recognizes every statement of the body:
-     `format` would report no W003 for it. A macro call is not recognized,
-     since its first word is the macro's name.
+     `format`, run on the source the rule reads with the default options,
+     reports no W003 for it. A macro call is not recognized, since its first
+     word is the macro's name. Not recognized either: a statement whose
+     first token is glued to the last token of the statement in front of it
+     (`format` leaves it as written, without W003); and every statement of
+     the file when `format` reports W004 (a statement nested too deep)
+     anywhere in it.
   3. No statement of the body starts with the name of a macro that a
-     `DEFINE` of the file defines, and no token of the body is a verbatim
-     region (a macro body, `EXEC SQL`).
+     `DEFINE` of the file defines (the first token of the statement that is
+     not a `PRAGMA` is a `WORD` with the text of the `WORD` behind `DEFINE`,
+     letter case ignored), and no token of the body is a verbatim region (a
+     macro body, `EXEC SQL`).
   4. No statement of the body has the lead word `INCLUDE` (other than
-     `INCLUDE TYPE` and `INCLUDE STRUCTURE`), `TEST-SEAM`,
+     `INCLUDE TYPE` and `INCLUDE STRUCTURE`: the token right after the lead
+     word is the free word `TYPE` or `STRUCTURE`), `TEST-SEAM`,
      `TEST-INJECTION`, `ENHANCEMENT-POINT`, `ENHANCEMENT-SECTION` or
-     `ENHANCEMENT`, and no `ASSIGN` statement holds the free word
-     `INCREMENT`.
+     `ENHANCEMENT`, and no statement with the lead word `ASSIGN` holds the
+     free word `INCREMENT`.
   5. No token of the body is a **dynamic specification**: a `(` whose next
      token is glued to it and which is either not glued to the token before
-     it or glued to a `SELECTOR`. `(name)`, `('IV_ID')`, `(lv_class)=>(lv_attr)`
-     and `lo->(lv_attr)` hold one; `m( a )`, `lv_x+2(3)`, `'Total'(001)`,
-     `DATA(lv_x)` and `VALUE(p)` do not.
-* A declaration is **marked as needed** when it holds a `PRAGMA` whose text
-  is `##NEEDED` (letter case ignored), or a comment attached to one of its
-  tokens starts with `"#EC NEEDED` (letter case ignored); for an element of
-  a chain, the pragmas in front of the chain's colon and the comments
-  attached to the colon count as well. `"#EC NEEDED` and `##NEEDED` are the
+     it or glued to a `SELECTOR`. As in E5 ("Dynamic access"), a `(` glued
+     to a `WORD` whose text ends in `->`, `=>` or `~` counts as glued to a
+     `SELECTOR`. `(name)`, `('IV_ID')`, `(lv_class)=>(lv_attr)`,
+     `lo->(lv_attr)` and, by this wording, the value list of `IN ('A','B')`
+     hold one; `m( a )`, `lv_x+2(3)`, `'Total'(001)`, `DATA(lv_x)`,
+     `VALUE(p)` and `IN ( 'A', 'B' )` do not.
+* A declaration is **marked as needed** when one of its tokens is a
+  `PRAGMA` whose whole text is `##NEEDED` (letter case ignored), or a
+  comment attached to one of its tokens starts with exactly `"#EC NEEDED`
+  (letter case ignored). Its tokens, for this purpose, are those of its
+  statement in front of the statement's first element (the lead word, the
+  pragmas, the colon), those of its element, and the comma or period that
+  ends the element. So for an element of a chain, the pragmas in front of
+  the chain's colon and the comments attached to the lead word and the
+  colon count for every element; for a statement without a chain, the
+  whole statement counts. For a `BEGIN OF` group of ABAP-FIX-044 they are
+  the tokens of its first statement in front of that statement's first
+  element, every token of its extent, and the comma or period that ends
+  its last element. `"#EC NEEDED` and `##NEEDED` are the
   pair of pseudo comment and pragma that the documentation itself names as
   its example (section "ABAP-FIX-032 to ABAP-FIX-037: ABAP Cleaner side",
   "Not verified"); both tell the extended program check that a name is
@@ -8497,7 +8643,9 @@ data objects in text as well. Rather than list which dynamic form can
 reach a local name, condition 5 takes every dynamic specification: abaplint
 reads one (`Dynamic`, `@abaplint/core`) only with no blank after `(` and
 none before `)`, and a `(` that opens anything else, a call or a bracket,
-is followed by a blank or glued to a word or literal in front of it. The
+is usually followed by a blank or glued to a word or literal in front of
+it; one written without blanks (the value list `IN ('A','B')`) counts as a
+dynamic specification as well, which costs warnings, never a false one. The
 cost on the corpus: 726 of the 14,417 procedures are not analysable, 563 of
 them for a dynamic specification (simulation, "ABAP-FIX-043 and
 ABAP-FIX-044: ABAP Cleaner side"). A literal that holds the name counts as
@@ -8510,6 +8658,18 @@ What the file cannot show: an implicit enhancement implementation at the
 start or the end of a procedure, which lives in another object and sees the
 procedure's parameters and local data. A finding is false when such an
 enhancement uses the name; the warning says what the file shows.
+
+What condition 2 leaves out (observed with the check, 2026-12-02): origami's
+grammar does not recognize a pragma next to a comma of a chain in a body
+(`DATA: lv_a TYPE i ##NEEDED, lv_b TYPE i.`; seen for `DATA`, `CONSTANTS`
+and `WRITE`), and so neither a pragma between the components of a chained
+`BEGIN OF` (`DATA: BEGIN OF ls_s, a TYPE i ##NEEDED, END OF ls_s.`); nor
+`EXEC SQL`, a `DEFINE` inside a procedure body, or a macro call. A procedure whose body holds one of these
+is never analysable, and neither rule reports anything in it: a `##NEEDED`
+on a chain element other than the last silences both rules for the whole
+procedure. A pragma in front of a statement's lead word (`##NEEDED DATA
+lv_x TYPE i.`), in front of a chain's colon or in front of the period is
+recognized.
 
 **The check (proof at run time).** Each finding is checked before it is
 reported, by a check written apart from the rule from this document, as
@@ -8594,23 +8754,41 @@ of these hold:
 
 1. M is a procedure whose opener has the lead word `METHOD`, it lies in
    `CLASS c IMPLEMENTATION`, and its name (the word behind `METHOD`) holds
-   no `~`: no interface method.
-2. The file holds `CLASS c DEFINITION` (not `DEFERRED`, not `LOAD`), and in
-   it exactly one **declaration** D of M: a `METHODS` or `CLASS-METHODS`
+   no `~`: no interface method. M is found by c and its name: the file
+   holds exactly one method implementation of that name (letter case
+   ignored) in the blocks of `CLASS c IMPLEMENTATION`. As in E5
+   ("Signature"), the statement `CLASS c IMPLEMENTATION.` M lies in is
+   exactly its four tokens; a `PRAGMA` in it fails this condition.
+2. The file holds exactly one statement `CLASS c DEFINITION` that opens a
+   block (not `DEFERRED`, not `LOAD`, not `LOCAL FRIENDS`), and in its block
+   exactly one **declaration** D of M: a `METHODS` or `CLASS-METHODS`
    statement, or an element of such a chain, whose first word after the
    lead word (and the colon) equals M's name, without a leading `!` and
-   without regard to letter case. D holds neither the free word
-   `REDEFINITION` nor the free words `FOR EVENT` (an event handler).
+   without regard to letter case. D is the declaration E5 finds for M
+   ("Signature"), which E5 reads only for an opener of exactly the tokens
+   `METHOD`, m and the period: a method whose opener holds a `PRAGMA` fails
+   this condition. D holds neither the free word `REDEFINITION` nor a free
+   `FOR` with the word `EVENT` directly behind it (an event handler). P's
+   token lies in an element of a `METHODS` or `CLASS-METHODS` statement in
+   the block of a `CLASS c DEFINITION`; a token anywhere else, in the
+   declaration of an interface method included, fails this condition.
 3. The **parameters** of D. The **signature** is D's tokens up to the first
    free `RAISING` or `EXCEPTIONS`, or its end. A **candidate** is a word
    directly in front of a free word `TYPE` or `LIKE`, or the word inside a
-   glued `VALUE( )` or `REFERENCE( )` directly in front of it. D is taken
-   only if no two words `TYPE` or `LIKE` (letter case ignored) follow each
-   other in the signature: then no parameter is named `type` or `like`, and
-   the candidates are exactly the parameter names. Each candidate is a
-   parameter of the **section** named by the last of the free words
-   `IMPORTING`, `EXPORTING`, `CHANGING`, `RETURNING` in front of it that is
-   not itself a candidate. P's name is the candidate's text without `!`.
+   glued `VALUE( )` or `REFERENCE( )` directly in front of it (the `(`
+   glued to `VALUE` or `REFERENCE`, the word directly behind it and the `)`
+   directly behind the word). D is taken only if no two words `TYPE` or
+   `LIKE` (letter case ignored) follow each other in the signature, with
+   nothing but pragmas between them: then no parameter is named `type` or
+   `like`, and the candidates are exactly the parameter names. Each
+   candidate is a parameter of the **section** named by the last of the
+   free words `IMPORTING`, `EXPORTING`, `CHANGING`, `RETURNING` in front of
+   it that is not itself a candidate. P's name is the candidate's text
+   without `!`. P is taken only where E5 reads the same: M's signature is
+   known to E5 ("Signature") and lists P's token as a parameter of the same
+   section, written `VALUE( )` exactly when the candidate is. A signature
+   E5 does not know (a handler of RAP, `FOR VALIDATE ON SAVE …`) fails this
+   condition.
 4. P is in scope: its section is `IMPORTING` or `CHANGING`, or it is
    `EXPORTING` and P is not written `VALUE(P)`. `RETURNING` and `EXPORTING
    VALUE( )` are not. Optional parameters (`OPTIONAL`, `DEFAULT`) and the
@@ -8621,15 +8799,21 @@ of these hold:
    other than periods, colons, commas and pragmas (unlike an empty
    statement, ABAP-FIX-022), and has a lead word other than `DATA`,
    `TYPES`, `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS`, `ASSERT`,
-   `BREAK-POINT` and `LOG-POINT`.
+   `BREAK-POINT` and `LOG-POINT`. A statement without a lead word (an
+   assignment, a method call, `DATA(x) = …`) has none of these and makes
+   the body not empty.
 8. No token of M's body mentions P's name.
 
 **Finding.** W006 at the token of P's name in D, with the message
 ``ABAP-FIX-043: parameter `IV_ID` is never used in method `GET` `` for
 `IMPORTING`, ``… is never used or changed …`` for `CHANGING` and ``… is
 never assigned or cleared …`` for `EXPORTING`; the names in upper case, as
-ABAP Cleaner writes them. All three say the same: M's body does not name P.
-The check verifies conditions 1 to 8 for the finding (043.1 to 043.8).
+ABAP Cleaner writes them: P's name without `!`, and the method's name as
+the word behind `METHOD` in M's opener. The finding's name is P's name in
+that form (`IV_ID`). All three say the same: M's body does not name P.
+The check verifies conditions 1 to 8 for the finding (043.1 to 043.8), and
+the finding's name and message (043.finding): a finding whose name or
+message is not the one given here is withdrawn.
 
 **Why the conditions.** Conditions 6 and 8 make the claim (section
 "Warnings without a change"): nothing in the body reaches P. Inside the
@@ -8656,7 +8840,8 @@ origami may stay silent where ABAP Cleaner writes.
 
 * Interface methods, aliases, redefinitions, event handlers, methods
   without a declaration in the file: conditions 1 and 2.
-* Signatures with a parameter named `type` or `like`: condition 3.
+* Signatures with a parameter named `type` or `like`, and signatures E5
+  does not know (handlers of RAP): condition 3.
 * `RETURNING` and `EXPORTING VALUE( )` parameters: condition 4.
 * Declarations with `##NEEDED` or `"#EC NEEDED`: condition 5.
 * Methods with a macro call, an include, a test seam or injection, an
@@ -8734,7 +8919,8 @@ of its own reading:
   and the `CLASS … IMPLEMENTATION` it lies in;
 * for a method implementation, its declaration in the same file (condition
   2) and the parameters of condition 3, each with its token, section and
-  `VALUE( )`, or "no signature" when the reading is ambiguous;
+  `VALUE( )`, or "no signature" when the reading is ambiguous (condition 3
+  takes P only where E5's and its own reading agree);
 * analysability of a procedure (section "Warnings without a change"), with
   the condition that fails;
 * the mention test over a body, comments excluded, literals included;
@@ -8778,7 +8964,10 @@ key `assigned`.
 hold:
 
 1. S is a procedure (opener `METHOD`, `FORM` or `FUNCTION`), and S is
-   analysable (section "Warnings without a change").
+   analysable (section "Warnings without a change"). E's name token lies
+   in S's body, inside nested blocks as well; a token in no procedure's
+   body fails this condition, and so does the parameter of a `FORM`, which
+   stands in the opener.
 2. E is a **local declaration** of S: a statement of S's body, or an element
    of such a chain, whose lead word is `DATA`, `CONSTANTS`, `STATICS` or
    `FIELD-SYMBOLS`, at structure level 0 (section ABAP-FIX-003); its **name**
@@ -8786,19 +8975,29 @@ hold:
    `lv_text(30) TYPE c`, `<ls_line>` of a field symbol). An element whose
    first words are `BEGIN OF` declares the word behind them and takes,
    as its **extent**, every element and statement up to the matching `END
-   OF` (nested `BEGIN OF` included); `BEGIN OF COMMON PART` is not taken.
-   The extent of any other E is the element itself, up to its comma or
-   period.
-3. No other local declaration of S has the same name, letter case ignored.
+   OF` (nested `BEGIN OF` included); `BEGIN OF COMMON PART` (the word
+   `COMMON` behind `OF`, the word `PART` next) is not taken. The extent of
+   any other E is the element itself, up to its comma or period. E is the
+   entry E5 reads for that element at level 0 (section "Local declarations
+   (E5)", "Entries", item 1, which gives `BEGIN OF COMMON PART` an entry
+   named `common`); the entries of `RANGES` and `TYPES`, inline
+   declarations and expression names are not taken.
+3. No other entry of S in E5 has the same name, letter case ignored, of
+   any kind: a local declaration, a type, an inline declaration, an
+   expression name, or a parameter of a simple `FORM` or of a known method
+   signature.
 4. E is not marked as needed (section "Warnings without a change"); for a
-   `BEGIN OF` group, no element of its extent is.
+   `BEGIN OF` group, that reads every token of its extent.
 5. No token of S's body outside E's extent mentions the name.
 
 **Finding.** W007 at the token of the name, with the message
 ``ABAP-FIX-044: variable `LV_COUNT` is never used`` (``constant`` for
 `CONSTANTS`, ``field symbol`` for `FIELD-SYMBOLS`, ``static variable`` for
-`STATICS`). The check verifies conditions 1 to 5 for the finding (044.1 to
-044.5).
+`STATICS`); the name in upper case, without `!`. The finding's name is the
+name in that form (`LV_COUNT`). The check verifies conditions 1 to 5 for
+the finding (044.1 to 044.5), and the finding's name and message
+(044.finding): a finding whose name or message is not the one given here
+is withdrawn.
 
 **Why the conditions.** Local data of a procedure is visible only in the
 procedure and is reached by its name in the body or not at all (section
@@ -8811,8 +9010,9 @@ quotes `ABENEVENT_BLOCKS`), which other includes of the program can use.
 The extent of condition 2 keeps the declaration from counting as its own
 use, the `END OF ls_s` of a structure included; a mention in another
 declaration (`DATA lv_b LIKE lv_a.`) is a mention, as in ABAP Cleaner.
-Condition 3 leaves names that the file declares twice in one procedure, which
-the compiler rejects; origami does not decide which is meant. `TYPES` and
+Condition 3 leaves names that the file declares twice in one procedure,
+which the compiler rejects for data objects; origami does not decide which
+is meant, and counts a type or a parameter of that name as well. `TYPES` and
 `RANGES` are not taken: types are not data, and ABAP Cleaner leaves
 `TYPES` as well (line 162); `RANGES` is obsolete and declares a table that
 origami would have to read differently.
@@ -9215,9 +9415,11 @@ same statement type in the output, comment lines left out. The changes
 allowed are those the "After" of a rule makes, each only in the run of its
 rule and in the run with all rules, because abaplint reads an assignment as
 `Move`: ABAP-FIX-005's `Add`, `Subtract`, `Multiply` or `Divide`,
-ABAP-FIX-010's `CreateObject`, ABAP-FIX-013's `Call` with `RECEIVING` and
-ABAP-FIX-014's `Describe`. ABAP-FIX-006, 011, 012 and 015 keep the type
-(`Move`, `Raise`, `Call`, `Data` or `Constant` or `Type`). With engine stage
+ABAP-FIX-010's `CreateObject`, ABAP-FIX-013's `Call` with `RECEIVING`,
+ABAP-FIX-014's `Describe`, ABAP-FIX-040's `Condense` and ABAP-FIX-041's
+`Translate`. ABAP-FIX-006, 011, 012, 015 and 042 keep the type (`Move`,
+`Raise`, `Call`, `Data` or `Constant` or `Type`, and for 042 that of the
+statement). With engine stage
 E2 the proof compares abaplint's statements per statement group (F.6): a
 removed statement may have the type its rule removes (`REMOVED` in
 `xtask/src/fix_oracle.rs`: ABAP-FIX-022 `Empty` and `Unknown`, ABAP-FIX-023
@@ -9261,16 +9463,17 @@ ABAP-FIX-022, 332 by ABAP-FIX-023, 14 by ABAP-FIX-024, 3,345 by ABAP-FIX-025,
 6 by ABAP-FIX-026, 66 by ABAP-FIX-027, 79 by ABAP-FIX-028, 40 by ABAP-FIX-029,
 49 blocks by ABAP-FIX-030, 146 by ABAP-FIX-031, 5,583 comment lines by
 ABAP-FIX-032, 316 comments by ABAP-FIX-033, 674 pseudo comments by
-ABAP-FIX-034 and 91 comments by ABAP-FIX-039 (27,500 with all
-thirty-three together, `abap_release` 7.58; 7 of
+ABAP-FIX-034, 91 comments by ABAP-FIX-039, 206 by ABAP-FIX-040, 20 by ABAP-FIX-041 and 512 `me->` by
+ABAP-FIX-042 (28,251 with all thirty-six together, `abap_release` 7.58; 7 of
 the 84 and 154 are the chains of ABAP-FIX-004 and 005); abaplint compared
-1,409 files with 5,973 rewritten outputs and skipped two, a Web Dynpro view
+1,410 files with 6,055 rewritten outputs and skipped two, a Web Dynpro view
 and an include of comment lines only, which it does not read. No problem; ABAP-FIX-016, 017, 020 and 021 keep
 the statement type (`ClassDefinition`, `Call`, `Move`, `Move`). The allowed
 changes of statement type are, in the runs of the rule: 147 `Add` and 14
 `Subtract` read as `Move` (ABAP-FIX-005), 796
-`CreateObject` (ABAP-FIX-010), 18 `Call` (ABAP-FIX-013) and 25 `Describe`
-(ABAP-FIX-014); in the run with all rules the same, with 36 `Call` instead
+`CreateObject` (ABAP-FIX-010), 18 `Call` (ABAP-FIX-013), 25 `Describe`
+(ABAP-FIX-014), 206 `Condense` (ABAP-FIX-040) and 20 `Translate`
+(ABAP-FIX-041); in the run with all rules the same, with 36 `Call` instead
 of 18, because ABAP-FIX-012 first makes a call of `CALL METHOD … RECEIVING`.
 The removals and splits that abaplint sees: 332 sections removed by
 ABAP-FIX-023 (11 `Public`, 238 `Protected`, 83 `Private`), 7 `Clear` removed
@@ -9331,6 +9534,26 @@ each a discarded file, the kind of W005 the stress test of 2026-11-30 found),
 1 of ABAP-FIX-025 (F.2) and 1 of ABAP-FIX-028 (F.3); none is a W005 of
 ABAP-FIX-039, whose check accepted every edit. They were not analysed here.
 
+**ABAP-FIX-040 to 042 (engine stage E5), 2026-12-02.** `cargo xtask
+fix-oracle` over the 1,920 files: 206, 20 and 512 rewrites, 28,160 with all
+thirty-five rules, abaplint compares 1,410 files and 6,004 outputs, 0
+problems; `Condense` and `Translate` become `Move`, 206 and 20 times, as the
+"After" of the two rules says. The stress test (20,000 inputs, 107 odd seeds
+from 1 to 99,999) found W005 of the new rules in three inputs, each a
+disagreement of rule and check, and all fixed: a chain with an empty element
+(`DATA: a TYPE i, , b TYPE i.`, which E5 reads as not readable), `CLASS c
+perimental_features( ) DEFINITION` (the word `DEFINITION` is the third token
+of `CLASS c DEFINITION`), and `me->endif.` (see ABAP-FIX-042, "Excluded"). It
+found no failure of `fix`; one input (seed 139) is not idempotent under
+`format` alone, which no rule is involved in. E5 is built once per rule call
+and procedure: in a method of 64,000 lines with 16,000 candidates of
+ABAP-FIX-040 (32,000 of ABAP-FIX-042) the rule finds its edits in 16 ms (release
+build, 5 ms for a fourth of the lines; `rules::e5::tests` has a test of the
+same shape), and the generic part of the pipeline takes 0.09 s. The rule's
+check grows faster than the number of edits: ABAP-FIX-040 with its check takes
+1.1 s for these 16,000 edits and 0.3 s for 8,000, a factor of 3.7 for each
+doubling, against 17 s that ABAP-FIX-014's check needs for 4,000 edits.
+
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
 corresponding rule active and its default options, and `fix` with only the
@@ -9378,6 +9601,9 @@ input and both outputs).
 | ABAP-FIX-033 | 54 | 53 | 1,890 | 2 comments | `far` 2 | 0 |
 | ABAP-FIX-034 | 61 | 58 | 1,886 | 8 pseudo comments | `mid-statement` 3, `several-blanks` 5 | 0 |
 | ABAP-FIX-039 | 73 | 51 | 1,861 | 38 (15 words and 23 `TODO` lines) | `code-like` 9, `british` 6, `literal-todo` 23 | 0 |
+| ABAP-FIX-040 | 42 | 35 | 1,882 | 16 | `inheriting` 9, `inline` 3, `type-unknown` 3, `field-symbol` 1 | 0 |
+| ABAP-FIX-041 | 13 | 12 | 1,888 | 4 | `inline` 2, `chain` 1, `inheriting` 1 | 0 |
+| ABAP-FIX-042 | 48 | 34 | 1,868 | 105 | `opener-pragma` 54, `signature` 32, `definition-load` 8, `not-closed` 7, `where` 3, `macro-body` 1 | 0 |
 | CDS-FIX-001 (190 CDS files) | 94 | 30 | 96 | 260 scopes | `sort` 257, `file-kind` 2, `array-element` 1 | 0 |
 | CDS-FIX-001, `SortOrder` kept | 31 | 30 | 187 | 2 scopes | `file-kind` 1, `array-element` 1 | 0 |
 
@@ -9484,6 +9710,24 @@ only origami; specification 18 and 8) and 47 (25 and 22; specification 26 and
 simulation counted as `line-count` has a comment on its `ENDIF` and is a
 `comment` here. The two blocks that ABAP-FIX-030 rewrites in addition to the
 simulation's 47 are not explained by the key beyond `line-count`; `fix-compare-statements.tsv` lists them.
+
+ABAP-FIX-040 to 042 are compared per statement as well
+(`xtask/src/fix_classify/p6.rs`; one statement of the input is one statement of
+each output, a `CONDENSE:` or `TRANSLATE:` chain being the one statement of
+its elements). The keys are those of the specification except for one that
+the simulation of the specification missed, `opener-pragma` (ABAP-FIX-042: 54
+`me->` in 9 files, the exception classes of `abap-platform-refscen-flight`
+whose methods are written `METHOD constructor ##ADT_SUPPRESS_GENERATION.`; E5,
+"Signature", reads a pragma in the opener as an unknown signature), and
+`macro-body` of ABAP-FIX-042 counts 1 where 0 was expected, a macro body in
+`ABAP-SDK-for-Azure`. The counts of ABAP-FIX-042 in the table are statements;
+the three extra columns of `fix-compare.tsv` count its `me->`: ABAP Cleaner
+removes 603, origami 512, both 504 (the 8 only origami removes are
+`definition-load`; the 99 only ABAP Cleaner removes are the 54, 32, 6 and 7
+of `opener-pragma`, `signature`, `where` and `not-closed`, the 6 being the
+`me->` of the 3 statements). The `type-unknown` of ABAP-FIX-040 is 3, not 4,
+and no `blank-from`, `duplicate-from`, `comment` or `chain` of ABAP-FIX-040 or
+041 occurs but the one `chain` of three of ABAP-FIX-041.
 
 ABAP-FIX-016 to 021 match the specification's counts. `fix-compare` takes
 the first failing condition of a statement's chains in the order of the
@@ -10233,16 +10477,18 @@ from its plug-in), `code-like` for a comment that condition 3 of
 ABAP-FIX-039 takes as code; a word that only origami changes is
 `not-english`; a word both change differently is unexplained.
 
+Decided by the owner (2026-12-02): the data stays in `origami_fix`, and the
+crate's `license` field is `(MIT OR Apache-2.0) AND Apache-2.0`: its code
+is under "MIT OR Apache-2.0" as before, the data files taken from ABAP
+Cleaner are under Apache-2.0 only. The other crates keep "MIT OR
+Apache-2.0".
+
 Open for the owner:
 
 * ABAP-FIX-039 and British spellings: ABAP Cleaner converts them by
   default. The first version has no per-rule options ("Configuration"); the
   rule corrects typos only. Converting would need an option (and the 34
   pairs of `frequent_british_english.txt` committed as a fourth file).
-* The licence of `origami_fix`: with the data, the crate contains files
-  under Apache-2.0 only; its `license` field "MIT OR Apache-2.0" would
-  become `(MIT OR Apache-2.0) AND Apache-2.0`, or the data could live in a
-  crate of its own.
 * Size: the two name tables add about 6.4 MB to the repository, about 2.8
   MB to the published crate, and to the binary either 6.4 MB (the text
   included as is) or about 3 MB (378,633 values of 8 bytes, converted when
@@ -10271,9 +10517,10 @@ Not verified:
 
 ### ABAP-FIX-040 to ABAP-FIX-042: ABAP Cleaner side
 
-ABAP-FIX-040, 041 and 042 are specified, not implemented; they need engine
-stage E5 (section "Local declarations (E5)"). What was run on 2026-12-02,
-for the specification:
+ABAP-FIX-040, 041 and 042 are implemented; they need engine stage E5
+(section "Local declarations (E5)"). Their origami side is in the sections
+above and in the table at the top of this section. What was run on
+2026-12-02, for the specification:
 
 * ABAP Cleaner 1.29.2 (the VS Code extension's binaries, through `Compare
   rule` of `scripts/abap-cleaner-compare`), each rule alone with its
@@ -10287,8 +10534,10 @@ for the specification:
 * E5 and the patterns of the three sections, reimplemented for this
   experiment (outside the repository, with an approximation of origami's
   lexer, statements and blocks), over the same files, compared change by
-  change with ABAP Cleaner's. This gives the counts of the table; the
-  implementation's `fix-compare` will count again.
+  change with ABAP Cleaner's. This gave the first counts; `fix-compare`
+  has counted again with the implementation, and the table below holds its
+  numbers (the simulation's were 202, 18 and 558 changes the same, and the
+  keys `type-unknown` 4 and `where` 6; it did not see `opener-pragma`).
 * Snippets through ABAP Cleaner: `CONDENSE` of variables of type `c`,
   `string`, `LIKE` a local and declared inline from a string literal and a
   text field literal; `TRANSLATE … USING` with `' X'` on a text field,
@@ -10323,23 +10572,19 @@ for the specification:
   `ABAPTYPES_IMPLICIT`, `ABAPDATA_SIMPLE`, `ABENMACRO_INCLUDE`,
   `ABAPDEFINE`, `ABENABAP_SQL_HOSTVAR_OBSOLETE`.
 
-| Rule | ABAP Cleaner rule | Files it changes (1,920) | Changes (1,920) | Same in origami | Expected differences |
-|---|---|---:|---:|---:|---|
-| ABAP-FIX-040 | `CONDENSE` | 42 | 216 statements | 202 | `inheriting` 9, `type-unknown` 4, `field-symbol` 1, `inline` 3 (only origami) |
-| ABAP-FIX-041 | `TRANSLATE` | 13 | 20 statements | 18 | `inheriting` 1, `chain` 1 (of three elements), `inline` 2 (only origami) |
-| ABAP-FIX-042 | `SELF_REFERENCE_ME` | 48 | 603 `me->` | 558 | `signature` 32, `not-closed` 7, `where` 6, `definition-load` 8 (only origami) |
+| Rule | ABAP Cleaner rule | Files it changes (1,920) | Files origami changes | Changes of ABAP Cleaner | Changes of origami | Same in both | Differences |
+|---|---|---:|---:|---:|---:|---:|---|
+| ABAP-FIX-040 | `CONDENSE` | 42 | 35 | 216 statements | 206 statements | 203 | `inheriting` 9, `type-unknown` 3, `field-symbol` 1, `inline` 3 (only origami) |
+| ABAP-FIX-041 | `TRANSLATE` | 13 | 12 | 20 statements | 20 statements | 18 | `inheriting` 1, `chain` 1 (of three elements), `inline` 2 (only origami) |
+| ABAP-FIX-042 | `SELF_REFERENCE_ME` | 48 | 34 | 603 `me->` | 512 `me->` | 504 | `opener-pragma` 54, `signature` 32, `not-closed` 7, `where` 6 (3 statements), `macro-body` 1 statement, `definition-load` 8 (only origami) |
 
-The keys not listed are expected at 0, with origami run with
-`abap_release = "7.58"`. origami would rewrite 205 `CONDENSE` and 20
-`TRANSLATE` statements and remove 566 `me->`: 94 %, 90 % and 93 % of ABAP
-Cleaner's changes. The corpus holds 288 `CONDENSE` and 58 `TRANSLATE`
-statements and 1,124 `me->`; ABAP Cleaner leaves the others for an unknown
-type (both tools), for their position (`me->` after `IF`, as an argument),
-or for a local name. Of the 202 `CONDENSE` both rewrite, 190 have an
-operand of type `string` declared with `DATA`, 6 one of type `c`, 6 a
-parameter of type `string`; none relies on an inline declaration or on
-`LIKE`. Every difference is a change only ABAP Cleaner makes, except the
-`inline` and `definition-load` ones.
+The keys not listed count 0, with origami run with `abap_release = "7.58"`.
+origami rewrites 206 of the 288 `CONDENSE` and 20 of the 58 `TRANSLATE`
+statements and removes 512 of the 1,124 `me->`; it makes the same change as
+ABAP Cleaner in 94 %, 90 % and 83 % of its changes. Both tools leave the
+others for an unknown type, for their position (`me->` after `IF`, as an
+argument), or for a local name. Every difference is a change only ABAP
+Cleaner makes, except the `inline` and `definition-load` ones.
 
 Not verified (each settled by a test on a system, with the programs
 below):

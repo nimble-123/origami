@@ -6,7 +6,12 @@
 //! its `mod` line below and its entry in [`CHECKS`], in ID order. A CDS
 //! rule's check: a file `cds_fix_NNN.rs` with
 //! `pub fn check(t: &CdsTransition, edit: &Edit) -> Result<(), Violation>`
-//! and its entry in [`CDS_CHECKS`].
+//! and its entry in [`CDS_CHECKS`]. A warning rule's check (docs/REWRITES.md,
+//! "Warnings without a change"): a file `abap_fix_NNN.rs` with
+//! `pub fn check(step: &Step, finding: &Finding) -> Result<(), Violation>`,
+//! which derives the conditions of the rule's pattern for the one finding
+//! from the tokens of `step`, the rewritten source, with code of its own,
+//! and its entry in [`WARNING_CHECKS`].
 
 mod abap_fix_001;
 mod abap_fix_002;
@@ -41,12 +46,19 @@ mod abap_fix_032;
 mod abap_fix_033;
 mod abap_fix_034;
 mod abap_fix_039;
+mod abap_fix_040;
+mod abap_fix_041;
+mod abap_fix_042;
+mod abap_fix_043;
+mod abap_fix_044;
 mod cds_fix_001;
 mod context;
+mod e5;
 mod terms;
+mod warnings;
 
-use crate::CheckFn;
 use crate::cds::CdsCheckFn;
+use crate::{CheckFn, FindingCheckFn};
 
 /// Every check by rule ID, in ID order. A rule without an entry fails F.3.
 pub static CHECKS: &[(&str, CheckFn)] = &[
@@ -83,8 +95,19 @@ pub static CHECKS: &[(&str, CheckFn)] = &[
     ("ABAP-FIX-033", abap_fix_033::check),
     ("ABAP-FIX-034", abap_fix_034::check),
     ("ABAP-FIX-039", abap_fix_039::check),
+    ("ABAP-FIX-040", abap_fix_040::check),
+    ("ABAP-FIX-041", abap_fix_041::check),
+    ("ABAP-FIX-042", abap_fix_042::check),
 ];
 
 /// Every check of a CDS rule by rule ID, in ID order. A CDS rule without an
 /// entry fails F.3.
 pub static CDS_CHECKS: &[(&str, CdsCheckFn)] = &[("CDS-FIX-001", cds_fix_001::check)];
+
+/// Every check of a warning rule by rule ID, in ID order. A warning rule
+/// without an entry reports nothing: each of its findings is withdrawn
+/// (W005).
+pub static WARNING_CHECKS: &[(&str, FindingCheckFn)] = &[
+    ("ABAP-FIX-043", abap_fix_043::check),
+    ("ABAP-FIX-044", abap_fix_044::check),
+];

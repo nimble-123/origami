@@ -391,6 +391,10 @@ fn fix_010_rejects_what_the_specification_does_not_rewrite() {
         (format!("{decl}GET REFERENCE OF lo_x INTO lr.\nCREATE OBJECT lo_x.\n"), "Pattern 8"),
         // The target passed in the parameters, as a component.
         (format!("{decl}CREATE OBJECT lo_x EXPORTING a = lo_x-b.\n"), "Pattern 8"),
+        // With an offset and a length, or as the offset of another word.
+        (format!("{decl}lv = lo_x+2(1).\nCREATE OBJECT lo_x.\n"), "Pattern 8"),
+        (format!("{decl}lv = lv_s+lo_x.\nCREATE OBJECT lo_x.\n"), "Pattern 8"),
+        (format!("{decl}CREATE OBJECT lo_x EXPORTING a = lo_x+2(1).\n"), "Pattern 8"),
         // A dynamic `ASSIGN` in front.
         (format!("{decl}ASSIGN (lv_name) TO <fs>.\nCREATE OBJECT lo_x.\n"), "Pattern 9"),
         // Additions `NEW` has not; a pragma in front of the parameters.
@@ -405,6 +409,7 @@ fn fix_010_rejects_what_the_specification_does_not_rewrite() {
         ("FIELD-SYMBOLS <lo_x> TYPE REF TO lcl.\nCREATE OBJECT <lo_x>.\n".to_string(), "Pattern 3"),
         (format!("{decl}CREATE OBJECT lo_x-ref.\n"), "Pattern 3"),
         (format!("{decl}CREATE OBJECT me->lo_x.\n"), "Pattern 3"),
+        (format!("{decl}CREATE OBJECT lo_x+2.\n"), "Pattern 3"),
         // A pragma in front of `CREATE`.
         (format!("{decl}##P CREATE OBJECT lo_x.\n"), "Pattern 1"),
     ];

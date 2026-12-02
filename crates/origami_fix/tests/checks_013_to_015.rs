@@ -191,6 +191,24 @@ fn fix_013_rejects_what_the_specification_does_not_rewrite() {
             "DATA ls_s TYPE ty.\nlo->m( IMPORTING e = ls_s-a RECEIVING r = ls_s-b ).\n".to_string(),
             "Pattern 6",
         ),
+        // The receiver with an offset among the outputs, or as the offset
+        // of another word; an offset without a length as the receiver.
+        (
+            format!("{decl}lo->m( IMPORTING e = lv_x+2(1) RECEIVING r = lv_x ).\n"),
+            "Pattern 6",
+        ),
+        (
+            format!("{decl}lo->m( IMPORTING e = lv_y+lv_x(1) RECEIVING r = lv_x ).\n"),
+            "Pattern 6",
+        ),
+        (
+            format!("{decl}lo->m( RECEIVING r = lv_x+2 ).\n"),
+            "Pattern 5",
+        ),
+        (
+            "DATA ls_s TYPE ty.\nlo->m( RECEIVING r = ls_s-a+mv_off ).\n".to_string(),
+            "Pattern 5",
+        ),
         (format!("{decl}lo->m( RECEIVING r = 'x' ).\n"), "Pattern 5"),
         // Not local: declared after, by `STATICS`; in `TRY`, also in
         // `CATCH`.

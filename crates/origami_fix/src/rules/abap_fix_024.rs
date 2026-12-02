@@ -163,13 +163,30 @@ fn is_needless(step: &Step, terms: &Terms, blocks: &Blocks, k: usize, e: &Range<
     }
     let v = e.start;
     let text = terms.text(v);
-    if terms.kind(v) != WORD || !terms.is_name(v) || text.contains('-') || text.starts_with('<') {
+    if terms.kind(v) != WORD
+        || !terms.is_name(v)
+        || text.contains(['-', '+'])
+        || text.starts_with('<')
+    {
         return false;
     }
     let Some(declaration) = blocks.declaration(k, text) else {
         return false;
     };
     if declares_value(step, terms, declaration) {
+        return false;
+    }
+    // a `CLEAR` in front of S names V: `CLEAR v WITH 'A'`, `CLEAR v+2(1)`
+    let clears_v = |j: usize| {
+        blocks.lead(j) == Some("CLEAR")
+            && step.statements[j]
+                .clone()
+                .any(|i| blocks.is_variable(i, text))
+    };
+    if blocks
+        .procedure_before(k)
+        .is_none_or(|mut front| front.any(clears_v))
+    {
         return false;
     }
     // the next statement assigns to a component of V
@@ -389,6 +406,40 @@ mod tests {
         none(&method("DATA a TYPE i.\nCLEAR.\n"));
         // macro bodies
         none("DEFINE m.\n  CLEAR a.\nEND-OF-DEFINITION.\n");
+    }
+
+    #[test]
+    fn a_clear_in_front_that_names_the_variable() {
+        // `CLEAR … WITH`, of the whole variable or of an offset, leaves it
+        // not initial; so does a `CLEAR` of a structure's offset over a
+        // component of type `n` (the substring has type `c`)
+        none(&method(
+            "DATA a TYPE c LENGTH 5.\nCLEAR a WITH 'A'.\nCLEAR a.\n",
+        ));
+        none(&method(
+            "DATA a TYPE c LENGTH 5.\nCLEAR a+2(1) WITH 'A'.\nCLEAR a.\n",
+        ));
+        none(&method(
+            "DATA a TYPE c LENGTH 5.\nCLEAR a WITH NULL.\nCLEAR a.\n",
+        ));
+        none(&method("DATA s TYPE t.\nCLEAR s+3(4).\nCLEAR s.\n"));
+        // the other elements of the chain are still needless
+        case(
+            &method(
+                "DATA a TYPE c LENGTH 5.\nDATA b TYPE i.\nCLEAR a(2) WITH 'A'.\nCLEAR: a, b.\n",
+            ),
+            &method("DATA a TYPE c LENGTH 5.\nDATA b TYPE i.\nCLEAR a(2) WITH 'A'.\nCLEAR: a.\n"),
+            &[", b → "],
+        );
+        // a plain `CLEAR` in front: the first goes in this pass, the second
+        // in the next
+        case(
+            &method("DATA a TYPE i.\nCLEAR a.\nCLEAR a.\n"),
+            &method("DATA a TYPE i.\n"),
+            &["CLEAR a . → "],
+        );
+        // an offset is no variable
+        none(&method("DATA a TYPE c LENGTH 5.\nCLEAR a+2.\n"));
     }
 
     #[test]
