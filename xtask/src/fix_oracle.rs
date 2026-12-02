@@ -352,6 +352,12 @@ const RECLOSING: &[&str] = &["ABAP-FIX-030", "ABAP-FIX-031"];
 /// compared one by one).
 const COMMENTS_ONLY: &[&str] = &["ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-039"];
 
+/// The rules that change only the letter case of words (ABAP-FIX-038): in
+/// their run, the output has the tokens of the input, compared without
+/// regard to case except literals and string templates, comments left out
+/// (and so the statement types, compared one by one).
+const CASE_ONLY: &[&str] = &["ABAP-FIX-038"];
+
 /// The rules that create pragmas for pseudo comments (E3): in their run, the
 /// output has the tokens of the input and new pragmas, each directly in
 /// front of the `.` or `,` that a `"#EC` comment followed, and as many
@@ -510,12 +516,18 @@ impl Judge<'_> {
     }
 
     /// The tokens of a run of a comment rule (E3): `COMMENTS_ONLY` and
-    /// `CREATED_PRAGMAS`.
+    /// `CREATED_PRAGMAS`; and of a rule that changes letter case only
+    /// (`CASE_ONLY`).
     fn comments(&mut self, input: &Lexed, output: &Lexed) {
         let (name, run) = (self.name, self.run);
         if COMMENTS_ONLY.contains(&run) && !same_code(input, output) {
             self.problems.push(format!(
                 "{name} [{run}]: a rule that changes only comments changed the tokens"
+            ));
+        }
+        if CASE_ONLY.contains(&run) && !same_code(input, output) {
+            self.problems.push(format!(
+                "{name} [{run}]: a rule that changes only letter case changed more than the letter case of words"
             ));
         }
         if CREATED_PRAGMAS.contains(&run) {

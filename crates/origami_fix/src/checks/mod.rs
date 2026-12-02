@@ -47,6 +47,10 @@ mod abap_fix_031;
 mod abap_fix_032;
 mod abap_fix_033;
 mod abap_fix_034;
+// ABAP-FIX-038 reads the name tables, which only the feature `cds-names`
+// builds (not the WebAssembly playground).
+#[cfg(feature = "cds-names")]
+mod abap_fix_038;
 mod abap_fix_039;
 mod abap_fix_040;
 mod abap_fix_041;
@@ -98,6 +102,8 @@ pub static CHECKS: &[(&str, CheckFn)] = &[
     ("ABAP-FIX-032", abap_fix_032::check),
     ("ABAP-FIX-033", abap_fix_033::check),
     ("ABAP-FIX-034", abap_fix_034::check),
+    #[cfg(feature = "cds-names")]
+    ("ABAP-FIX-038", abap_fix_038::check),
     ("ABAP-FIX-039", abap_fix_039::check),
     ("ABAP-FIX-040", abap_fix_040::check),
     ("ABAP-FIX-041", abap_fix_041::check),

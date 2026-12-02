@@ -7580,9 +7580,12 @@ plug-in, `camel_case_field_names.txt` (219,442 entries, 3,713,524 bytes) and
 `camel_case_view_names.txt` (159,191 entries, 2,695,632 bytes). They hold no
 names: each line after three header lines (`24`, the technical version
 ABAP Cleaner requires; `28`, the version that wrote the file; the number of
-entries) is one 64-bit value in 16 hexadecimal digits, whose upper 32 bits
-are a hash of the name in upper case and whose lower 32 bits are its **case
-bits** (`CamelCaseNames.java`, lines 287 to 326 and 402 to 419). ABAP
+entries) is one 64-bit value in 1 to 16 lower-case hexadecimal digits,
+whose upper 32 bits are a hash of the name in upper case and whose lower 32
+bits are its **case bits** (`CamelCaseNames.java`, lines 287 to 326 and 402
+to 419). ABAP Cleaner writes the values with Java's `Long.toHexString`,
+which drops leading zeros: 15,473 lines of the field table and 9,948 lines
+of the view table have fewer than 16 digits (`4282a2141045`). ABAP
 Cleaner's maintainers derive them from SAP's catalogue of VDM view and
 field names, approved and not yet approved (`preprocessFromGTNC`, lines 176
 to 273; bit 31 of the case bits marks an approved name), and publish them
@@ -7591,8 +7594,12 @@ both read them as committed in
 `crates/origami_fix/data/abap_cleaner_field_names.txt` and
 `abap_cleaner_view_names.txt`: the three header lines replaced by one line
 that starts with `#` (source, tag `v1.29.2`, licence and copyright, and that
-the header was replaced), every other line as in the resource. For a word
-part P (below) of n characters, n at most 30:
+the header was replaced), every other line as in the resource. The build
+converts them into sorted binary tables, and only with the feature
+`cds-names` of `origami_fix` (section "ABAP-FIX-038 and ABAP-FIX-039: ABAP
+Cleaner side"). In this section a **lower-case letter** is one of `a` to
+`z` and an **upper-case letter** one of `A` to `Z`; no other character is
+a letter. For a word part P (below) of n characters, n at most 30:
 
 * U is P with the letters `a` to `z` in upper case, and **h(P)** is Java's
   `String.hashCode` of U as an unsigned 32-bit number: h = U(1)·31^(n−1) +
@@ -7603,9 +7610,10 @@ part P (below) of n characters, n at most 30:
   cleared, equal 2^n plus a sum of distinct powers 2^(i−1), 1 ≤ i ≤ n:
   bit n marks the length, and an entry for a name of another length with
   the same hash is no match (lines 757 to 760).
-* The **spelling** S(P) of a known P is P with its i-th character in upper
-  case where bit i−1 of b is set and in lower case where it is not; digits,
-  `_` and `/` stay as they are.
+* The **spelling** S(P) of a known P is P with each letter changed by its
+  bit: the i-th character in upper case where bit i−1 of b is set and in
+  lower case where it is not. Every other character (a digit, `_`, `/`)
+  stays as it is, whatever its bit. S(P) has the length of P.
 * S is a **sure match** when it holds a lower-case letter directly followed
   by an upper-case letter (`yN` in `CountryName`), or an upper-case letter
   or digit followed by an upper-case letter and a lower-case letter (`IDs`,
@@ -7613,16 +7621,26 @@ part P (below) of n characters, n at most 30:
 
 **Pattern.** A `WORD` token W is a candidate when all of these hold:
 
-1. W is not the first token of its statement in keyword position (section
-   "Terms"), is not glued to a `SELECTOR` in front of it (no `->attr`,
-   `=>attr` or `~comp`), and lies in no verbatim region.
+1. W is not in keyword position as the first token of its statement, nor
+   as the first token of its statement that is no `PRAGMA`
+   (`##NEEDED i_countrytext lv_x.`). Keyword position is the test of
+   "Terms" with W in place of the first token and the token after W in
+   place of the second; a W directly in front of the period is in keyword
+   position. W does not stand behind a selector: the token in front of W
+   is no `SELECTOR`, glued to W or not (no `->attr`, `=>attr` or `~comp`),
+   and no `WORD` whose text ends in `->`, `=>` or `~` (the lexer reads
+   `lo_obj-> attr` as the `WORD` `lo_obj->` and the `WORD` `attr`, as it
+   reads `lo->(name)`; section "Local declarations (E5)", "Dynamic
+   access"). W lies in no verbatim region.
 2. W's text, split at each `-`, gives its **parts**; the first is W's head,
    the others its components. A part is a **name part** when it is not
    empty, has 1 to 30 characters, each an ASCII letter, a digit, `_` or
    `/`, and starts with a letter, `_` or `/` (`/dmo/i_agencytp`,
    `countryname`; not `<ls_x>`, `%element`, `1`, `2(3)`).
 3. A part is **taken** when it is a name part whose letters are all lower
-   case or all upper case (a part already in mixed case is left), and
+   case or all upper case (a part already in mixed case is left; a part
+   without letters counts as one case, but its spelling is never a sure
+   match), and
    either it is a component, known in the field table, with a sure-match
    spelling of 11 or more characters; or it is the head, known in the view
    table, with a sure-match spelling.
@@ -7630,9 +7648,10 @@ part P (below) of n characters, n at most 30:
 
 **After.** The edit names W; its sequence is one new `WORD`, not glued if W
 is not, glued if W is, whose text is W's text with each taken part replaced
-by its spelling S(P), and, when W's text holds no lower-case letter, every
-other part in lower case (letters `A` to `Z`). W keeps its comments as in
-ABAP-FIX-001. The anchor is W.
+by its spelling S(P), and, when W's text holds no lower-case letter (no
+`a` to `z`), every other part in lower case (letters `A` to `Z` become `a`
+to `z`). When W's text holds a lower-case letter, every other part stays as
+it is. W keeps its comments as in ABAP-FIX-001. The anchor is W.
 
 ```abap
 before: DATA lv_name TYPE i_countrytext-countryname.
@@ -7722,15 +7741,17 @@ takes nothing.
 **Run-time check (F.3).** For the edit with range W and the new token N,
 written from this section and the tables alone:
 
-* the range is the one token W, a `WORD` that satisfies condition 1, and
-  the sequence one new `WORD` with W's `glued` flag;
+* the range is the one token W, the anchor, a `WORD` that satisfies
+  condition 1 (both first tokens, a selector in front glued or not, a
+  `WORD` in front that ends in a selector), and the sequence one new `WORD`
+  with W's `glued` flag;
 * N and W have the same length and the same text when letters `a` to `z`
   and `A` to `Z` are compared without regard to case (every other
   character equal);
 * split both at `-`, at the same places; for each part P of W and the part
   Q of N at the same place: if P is taken (conditions 2 and 3, with the
   tables), Q is S(P); otherwise Q is P in lower case when W has no
-  lower-case letter, and Q is P when it has one;
+  lower-case letter (`a` to `z`), and Q is P when it has one;
 * at least one part of W is taken.
 
 **Excluded, and why:**
@@ -7744,8 +7765,9 @@ written from this section and the tables alone:
   (`/DMO/I_Carrier`, `I_Country`): too likely the names of ABAP data
   objects.
 * Parts in mixed case: written on purpose.
-* Words behind `->`, `=>`, `~`, and the first token in keyword position:
-  condition 1.
+* Words behind `->`, `=>`, `~` (also with a blank between), and the first
+  token, or first token that is no pragma, in keyword position: condition
+  1.
 * Literals, string templates' literal text, comments (ABAP Cleaner's
   commented-out rows of `VALUE`), pragmas: not `WORD` tokens; comments
   are not changed by this rule (the commented-out code of "Comment rules
@@ -10643,14 +10665,15 @@ repository, the `#` lines carry the notice and the note, and
 `THIRD_PARTY_NOTICES.md` gets a section for the three files, which also
 corrects its sentence "No source code was copied" (data is taken over;
 code is not). The files are under Apache-2.0 only, while origami is "MIT
-OR Apache-2.0" (open question below).
+OR Apache-2.0" (decided below).
 
 **Keeping the data current.** The files belong to the version of ABAP
 Cleaner that `fix-compare` runs (now 1.29.2). When that version changes,
 the three files are taken from the new tag by an `xtask` step (to be
 written with the rules), which also checks what this document relies on:
 the header numbers (technical version at most what the reader supports,
-entry count equal to the lines), 16 hexadecimal digits per line, unique
+entry count equal to the lines), 1 to 16 lower-case hexadecimal digits
+per line (leading zeros dropped, as `Long.toHexString` writes them), unique
 hashes, a length bit between 1 and 30; none of the words in upper case in
 `grammar.txt` or their parts between hyphens is known in the view table
 with a sure spelling, or in the field table with a sure spelling of 11 or
@@ -10661,17 +10684,25 @@ word, and no key is in `frequent_words_german.txt` or
 and the counts above are updated. ABAP Cleaner's names are refreshed by its
 maintainers from SAP's catalogue; nothing else updates them.
 
-What `cargo xtask fix-oracle` can verify: ABAP-FIX-038 changes the letter
-case of `WORD` tokens only, so the tokens of input and output are equal
-when compared without regard to case and abaplint reads the same statement
-types, one to one (a class `CASE_ONLY` next to `COMMENTS_ONLY`);
-ABAP-FIX-039 changes no token (`COMMENTS_ONLY`, as ABAP-FIX-032 and 033).
-`fix-compare` needs two additions: for ABAP-FIX-038 a comparison that keeps
-letter case, by name part (the comparison of the other rules removes
-letter case), and for ABAP-FIX-039 a comparison by comment and word, as
+What `cargo xtask fix-oracle` verifies: ABAP-FIX-038 changes the letter
+case of `WORD` tokens only. `fix-oracle` has the class `CASE_ONLY` for it
+(`xtask/src/fix_oracle.rs`, next to `COMMENTS_ONLY`). In the rule's own
+run, the tokens of input and output, comments left out, must be equal:
+words compared without regard to letter case, literals and string
+templates compared exactly. abaplint's statement types are then compared
+one to one, as for every run that keeps the statements. The class is in
+place and applies as soon as the rule is registered; it needs nothing from
+the rule. ABAP-FIX-039 changes no token (`COMMENTS_ONLY`, as ABAP-FIX-032
+and 033).
+
+`fix-compare` still needs two additions, which belong to the rules' work:
+for ABAP-FIX-038 a comparison that keeps letter case, by name part, with
+the keys of "Differences from ABAP Cleaner 1.29.2" (the comparison of the
+other rules removes letter case, so it cannot see this rule's changes);
+and for ABAP-FIX-039 a comparison by comment and word, as
 `fix_compare_comments.rs` does for ABAP-FIX-032 to 034, with ABAP Cleaner's
-added `TODO` lines counted as `literal-todo` or `message-todo`. The second
-is written: each comment of the input is paired with the comment at its
+added `TODO` lines counted as `literal-todo` or `message-todo`. The author of ABAP-FIX-038 builds the first. The
+second is written: each comment of the input is paired with the comment at its
 place in both outputs (ABAP Cleaner's `TODO` lines left out first), the
 words of the comment are read anew (not by the rule's code), and the words
 that a tool changes are found by aligning the words of input and output.
@@ -10688,11 +10719,44 @@ is under "MIT OR Apache-2.0" as before, the data files taken from ABAP
 Cleaner are under Apache-2.0 only. The other crates keep "MIT OR
 Apache-2.0".
 
-Decided by the owner (2026-12-02): the data stays in `origami_fix`, and the
-crate's `license` field is `(MIT OR Apache-2.0) AND Apache-2.0`: its code
-is under "MIT OR Apache-2.0" as before, the data files taken from ABAP
-Cleaner are under Apache-2.0 only. The other crates keep "MIT OR
-Apache-2.0".
+Also decided on 2026-12-02 (owner and coordinator). The data, the
+conversion, the feature and the check of ABAP-FIX-038 came with PR #236;
+the rest comes with the rule.
+
+* **Size.** The two name tables add about 6.4 MB to the repository as text
+  and about 2.8 MB to the published crate. The program does not include
+  them as text: `build.rs` of `origami_fix` converts each into
+  `$OUT_DIR/abap_cleaner_field_names.bin` and
+  `$OUT_DIR/abap_cleaner_view_names.bin`. Each holds the table's values
+  as unsigned 64-bit numbers, 8 bytes each in little-endian byte order,
+  sorted in ascending order (so by hash, as an unsigned 32-bit number); a
+  lookup is a binary search. The two files hold 378,633 values, about 3.03
+  MB together. `build.rs` stops the build when a line is no value, a hash
+  is listed twice, a length bit is not between 1 and 30, or a table has
+  another number of values than above.
+* **Playground.** ABAP-FIX-038 is not in the WebAssembly build. The tables,
+  the check and the rule are behind the cargo feature `cds-names` of
+  `origami_fix`. `origami_cli` and `xtask` turn it on; `origami_core` and
+  `origami_wasm` do not, so the CLI has the rule and the playground does
+  not. Measured: the playground's Fix module is 2.70 MB without the
+  feature and would be 5.74 MB with it; the release `origami` binary grows
+  by 3.06 MB with it.
+* **Registration.** The rule is registered behind the same feature as its
+  check: `#[cfg(feature = "cds-names")]` on its `mod` line and on its entry
+  in `RULES`, as on the check's in `CHECKS`. Its note text needs no
+  feature.
+* **Tests.** `origami_fix` takes itself as a dev-dependency with
+  `cds-names`, so its own tests always include ABAP-FIX-038. The tests that
+  list the rules must give the same result whether a crate is tested alone
+  or with the workspace (where the CLI turns the feature on). With the
+  rule, `origami_core` takes `origami_fix` with `cds-names` as a
+  dev-dependency, and the test of `origami_wasm` that counts the rules
+  computes its expected count from whether the registry holds
+  ABAP-FIX-038.
+* **Names outside CDS.** ABAP-FIX-038 changes a name wherever the tables
+  know it, also in structures that are not CDS (`outlinelevel` of
+  abap2xlsx becomes `OutlineLevel`; 74 names on the corpus that ABAP
+  Cleaner leaves). Accepted: safe, and ABAP Cleaner warns of the same.
 
 Open for the owner:
 
@@ -10700,15 +10764,6 @@ Open for the owner:
   default. The first version has no per-rule options ("Configuration"); the
   rule corrects typos only. Converting would need an option (and the 34
   pairs of `frequent_british_english.txt` committed as a fourth file).
-* Size: the two name tables add about 6.4 MB to the repository, about 2.8
-  MB to the published crate, and to the binary either 6.4 MB (the text
-  included as is) or about 3 MB (378,633 values of 8 bytes, converted when
-  building); the WebAssembly module of the playground's Fix grows by the
-  same. Whether ABAP-FIX-038 belongs in the playground is a choice.
-* ABAP-FIX-038 changes a name wherever the tables know it, also in
-  structures that are not CDS (`outlinelevel` of abap2xlsx becomes
-  `OutlineLevel`; 74 names on the corpus that ABAP Cleaner leaves). Safe,
-  but a matter of taste; ABAP Cleaner warns of the same.
 
 Not verified:
 
