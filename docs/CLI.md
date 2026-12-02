@@ -289,6 +289,8 @@ abap_release = "7.54"
 | [ABAP-FIX-040](REWRITES.md#abap-fix-040-condense--instead-of-condense-for-a-text-of-known-type) | `condense( )` instead of `CONDENSE` for a variable or parameter of type `string` or `c` that the procedure declares; from `abap_release` 7.02 | `CONDENSE lv_text.` becomes `lv_text = condense( lv_text ).` |
 | [ABAP-FIX-041](REWRITES.md#abap-fix-041-to_upper--to_lower--and-translate--instead-of-translate) | `to_upper( )`, `to_lower( )` and `translate( )` instead of `TRANSLATE`, for the same operands; from `abap_release` 7.02 | `TRANSLATE lv_text TO UPPER CASE.` becomes `lv_text = to_upper( lv_text ).` |
 | [ABAP-FIX-042](REWRITES.md#abap-fix-042-no-me--where-no-local-name-hides-the-member) | no `me->` where no local name hides the member, in methods whose signature the file shows | `me->mv_count = me->mv_count + 1.` becomes `mv_count = mv_count + 1.` |
+| [ABAP-FIX-043](REWRITES.md#abap-fix-043-warning-for-parameters-a-method-never-uses) | warning (W006) for a parameter of a method that its body never mentions, in methods whose signature the file shows; changes nothing | ``ABAP-FIX-043: parameter `IV_ID` is never used in method `GET` `` |
+| [ABAP-FIX-044](REWRITES.md#abap-fix-044-warning-for-local-data-a-procedure-never-uses) | warning (W007) for local data (`DATA`, `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS`) that its procedure never mentions; changes nothing | ``ABAP-FIX-044: variable `LV_COUNT` is never used`` |
 | [CDS-FIX-001](REWRITES.md#cds-fix-001-structured-annotations-from-the-third-level-on) | structured annotations from the third level on, in DDLS and DDLX files; the order of the annotations is kept | `@A.b.c: 1 @A.b.d: 2` becomes `@A.b: { c: 1, d: 2 }` |
 
 * `rules` is a list of rule IDs; the first version has no per-rule options.
@@ -298,7 +300,7 @@ abap_release = "7.54"
   ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
   ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006,
   ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011,
-  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, CDS-FIX-001``. So is a `rules` value that is not a list of
+  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, CDS-FIX-001``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
 * `abap_release` is the ABAP release the code must compile against:
@@ -413,9 +415,7 @@ opt-in like every rule and changes nothing in the file. Its findings are
 reported at the token of the name in the rewritten source, in every
 diagnostics format, and count against `--max-diagnostics`; the run goes on
 and the exit code is 0 (5 with `--strict`); `--check` does not exit 1
-because of them. A file with a structural error gets none. No warning rule
-is available yet: ABAP-FIX-043 and 044 are specified, not implemented, and
-`rules` does not accept their IDs.
+because of them. A file with a structural error gets none.
 
 ## Streams
 

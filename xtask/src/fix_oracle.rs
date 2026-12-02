@@ -283,6 +283,8 @@ pub fn run() -> Result<(), String> {
         start.elapsed(),
         start.elapsed() - rewritten_in
     );
+    // The warning rules, when any is registered.
+    problems.extend(crate::fix_oracle_warn::run()?);
     // The CDS rules (E4), when any is registered.
     problems.extend(crate::fix_oracle_cds::run()?);
     if problems.is_empty() {

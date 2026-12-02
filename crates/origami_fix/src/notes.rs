@@ -102,6 +102,14 @@ pub const REWRITE_NOTES: &[(&str, &str)] = &[
     ),
     ("ABAP-FIX-042", "needless me-> removed"),
     (
+        "ABAP-FIX-043",
+        "warning: parameter that the method never uses",
+    ),
+    (
+        "ABAP-FIX-044",
+        "warning: local data that the procedure never uses",
+    ),
+    (
         "CDS-FIX-001",
         "annotations of the third level on written as one structured annotation",
     ),
@@ -139,7 +147,10 @@ mod tests {
 
     #[test]
     fn every_registered_rule_has_a_note_text() {
-        let ids: Vec<_> = crate::rule_ids().chain(crate::cds::rule_ids()).collect();
+        let ids: Vec<_> = crate::rule_ids()
+            .chain(crate::warning_rule_ids())
+            .chain(crate::cds::rule_ids())
+            .collect();
         for id in &ids {
             assert!(rule_note(id).is_some(), "{id}");
         }

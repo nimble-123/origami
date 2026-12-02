@@ -397,6 +397,35 @@ const RULES: &[(&str, &str, &[&str])] = &[
             "macro-body",
         ],
     ),
+    (
+        "ABAP-FIX-043",
+        "UNUSED_PARAMETERS",
+        &[
+            "literal",
+            "mentioned",
+            "not-assigned",
+            "empty",
+            "dynamic",
+            "unrecognized",
+            "macro",
+            "type-named",
+            "needed",
+            "interface-method",
+        ],
+    ),
+    (
+        "ABAP-FIX-044",
+        "UNUSED_VARIABLES",
+        &[
+            "assigned",
+            "inline",
+            "not-analysable",
+            "literal",
+            "shared-name",
+            "mentioned",
+            "event-block",
+        ],
+    ),
 ];
 
 /// The comparison operators among the reserved words.
@@ -1056,6 +1085,29 @@ struct FileResult {
 fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult {
     let (id, _, _) = RULES[rule];
     let mut r = FileResult::default();
+    // the warning rules are compared by unit
+    if origami_fix::warning_rule(id).is_some() {
+        let out = crate::fix_compare_warn::compare(id, input, cleaner);
+        r.skipped = out.skipped;
+        r.cleaner_changed = out.cleaner_changed;
+        r.origami_changed = out.origami_changed;
+        r.identical = out.identical;
+        r.units = out.units;
+        r.diffs = out
+            .diffs
+            .iter()
+            .map(|(key, line, i, o, c)| Diff {
+                rule: id,
+                key,
+                file: name.to_string(),
+                line: *line,
+                input: i.clone(),
+                origami: o.clone(),
+                cleaner: c.clone(),
+            })
+            .collect();
+        return r;
+    }
     let bytes = std::fs::read(input).expect("corpus file");
     let hint = LanguageHint::Path(input.to_string_lossy().into_owned());
     let opts = Options::default();
@@ -1452,7 +1504,13 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         let per_key: Vec<String> = keys.iter().map(|k| format!("{k} {}", of(k))).collect();
         let units = if matches!(
             *id,
-            "ABAP-FIX-032" | "ABAP-FIX-033" | "ABAP-FIX-034" | "ABAP-FIX-039" | "ABAP-FIX-042"
+            "ABAP-FIX-032"
+                | "ABAP-FIX-033"
+                | "ABAP-FIX-034"
+                | "ABAP-FIX-039"
+                | "ABAP-FIX-042"
+                | "ABAP-FIX-043"
+                | "ABAP-FIX-044"
         ) {
             let sum = |f: fn(&FileResult) -> usize| mine.iter().map(|x| f(x)).sum::<usize>();
             format!(

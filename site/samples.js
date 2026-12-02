@@ -105,6 +105,29 @@ CLASS zcl_carrier_name IMPLEMENTATION.
 ENDCLASS.
 `,
   },
+  "fix-unused": {
+    label: "Unused data, warnings",
+    lang: "abap",
+    rules: ["ABAP-FIX-043", "ABAP-FIX-044"],
+    text: `CLASS zcl_carrier_price DEFINITION.
+  PUBLIC SECTION.
+    METHODS get_price
+      IMPORTING iv_carrid TYPE s_carr_id
+                iv_mode   TYPE c OPTIONAL
+      RETURNING VALUE(rv_price) TYPE s_price.
+ENDCLASS.
+
+CLASS zcl_carrier_price IMPLEMENTATION.
+  METHOD get_price.
+    DATA lv_count TYPE i.
+    DATA lv_total TYPE s_price.
+    CONSTANTS lc_factor TYPE i VALUE 10.
+    SELECT SINGLE price FROM sflight WHERE carrid = @iv_carrid INTO @lv_total.
+    rv_price = lv_total.
+  ENDMETHOD.
+ENDCLASS.
+`,
+  },
   "fix-cds": {
     label: "Nested annotations (CDS)",
     lang: "cds",

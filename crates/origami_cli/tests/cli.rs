@@ -2603,6 +2603,69 @@ fn same_notes(view: &str, expected: &[(u32, &str)]) {
     assert_eq!(notes_below(view), expected, "{view}");
 }
 
+/// A class whose method never uses its parameter `iv_mode` or its variable
+/// `lv_count`, formatted, so that only the warning rules have something to
+/// say.
+const UNUSED: &str = "CLASS lcl DEFINITION.\n  PUBLIC SECTION.\n    METHODS get\n      IMPORTING iv_id   TYPE i\n                iv_mode TYPE i.\nENDCLASS.\n\n\nCLASS lcl IMPLEMENTATION.\n  METHOD get.\n    DATA lv_count TYPE i.\n\n    WRITE iv_id.\n  ENDMETHOD.\nENDCLASS.\n";
+
+const WARNING_RULES: &str = "[fix]\nrules = [\"ABAP-FIX-043\", \"ABAP-FIX-044\"]\n";
+
+#[test]
+fn fix_warning_rules_report_w006_and_w007_and_change_nothing() {
+    let d = fix_project(WARNING_RULES, UNUSED);
+    let (code, _, err) = fix_in(
+        d.path(),
+        &["--check", "--diagnostics", "json", "z.prog.abap"],
+        None,
+    );
+    // a finding is no change: --check exits 0
+    assert_eq!(code, Some(0), "{err}");
+    let doc = json_of(err.as_bytes());
+    validate(&doc);
+    let diags = doc["files"][0]["diagnostics"].as_array().unwrap();
+    let list: Vec<(&str, u64, &str)> = diags
+        .iter()
+        .map(|d| {
+            (
+                d["code"].as_str().unwrap(),
+                d["range"]["start"]["line"].as_u64().unwrap(),
+                d["message"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        list,
+        [
+            (
+                "W006",
+                5,
+                "ABAP-FIX-043: parameter `IV_MODE` is never used in method `GET`"
+            ),
+            (
+                "W007",
+                11,
+                "ABAP-FIX-044: variable `LV_COUNT` is never used"
+            ),
+        ]
+    );
+    // with --strict the warnings give exit 5
+    let (code, _, _) = fix_in(d.path(), &["--check", "--strict", "z.prog.abap"], None);
+    assert_eq!(code, Some(5));
+    // the file is not written
+    assert_eq!(
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap(),
+        UNUSED
+    );
+}
+
+#[test]
+fn fix_warning_rules_need_to_be_switched_on() {
+    let d = fix_project("[fix]\nrules = [\"ABAP-FIX-001\"]\n", UNUSED);
+    let (code, _, err) = fix_in(d.path(), &["--check", "z.prog.abap"], None);
+    assert_eq!(code, Some(0));
+    assert!(!err.contains("W006") && !err.contains("W007"), "{err}");
+}
+
 #[test]
 fn fix_review_notes_a_rewrite_below_its_output_line() {
     let d = fix_project(ALL_RULES, REWRITABLE);
@@ -2915,7 +2978,7 @@ fn fix_with_an_unknown_rule_lists_the_known_ones() {
         assert_eq!(
             d0["message"],
             format!(
-                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006, ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011, ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, CDS-FIX-001"
+                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006, ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011, ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, CDS-FIX-001"
             )
         );
     }
