@@ -345,6 +345,19 @@ const RULES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "ABAP-FIX-038",
+        "CAMEL_CASE_NAME",
+        &[
+            "head-field",
+            "short",
+            "view-not-sure",
+            "deviation",
+            "comment",
+            "no-context",
+            "custom-names",
+        ],
+    ),
+    (
         "ABAP-FIX-039",
         "TYPO",
         &[
@@ -1077,7 +1090,7 @@ struct FileResult {
     identical: bool,
     diffs: Vec<Diff>,
     /// For the comment rules (ABAP-FIX-032 to 034 and 039), which compare comments
-    /// and count them: the comments ABAP Cleaner changes, those origami
+    /// and count them, and for ABAP-FIX-038, which counts name parts: the comments ABAP Cleaner changes, those origami
     /// changes, and those both change.
     units: (usize, usize, usize),
 }
@@ -1130,6 +1143,7 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         return r;
     };
     let ours = text(&ours);
+    let cleaned_text = text(&cleaned);
     let theirs = text(&format(&cleaned, &hint, &opts).output.unwrap_or(cleaned));
     let theirs = if id == "ABAP-FIX-025" {
         restore_comment_quotes(&input_text, &theirs)
@@ -1145,6 +1159,24 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         origami: o.to_string(),
         cleaner: c.to_string(),
     };
+    // ABAP-FIX-038 changes letter case only, which `norm` hides: it is
+    // compared by name part, with the text as the tools wrote it
+    if id == "ABAP-FIX-038" {
+        let rule = origami_fix::rule(id).expect("registered rule");
+        let written = origami_fix::rewrite(&input_text, &[rule], crate::fix_oracle::RELEASE)
+            .text
+            .unwrap_or_else(|| input_text.clone());
+        let out = crate::fix_compare_names::compare(&input_text, &written, &cleaned_text);
+        r.units = (out.cleaner, out.origami, out.same);
+        r.cleaner_changed = out.cleaner > 0;
+        r.identical = out.diffs.is_empty();
+        r.diffs = out
+            .diffs
+            .iter()
+            .map(|(key, line, i, o, c)| diff(key, *line, i, o, c))
+            .collect();
+        return r;
+    }
     // the rules that change comments are compared by comment
     if matches!(
         id,
@@ -1507,6 +1539,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             "ABAP-FIX-032"
                 | "ABAP-FIX-033"
                 | "ABAP-FIX-034"
+                | "ABAP-FIX-038"
                 | "ABAP-FIX-039"
                 | "ABAP-FIX-042"
                 | "ABAP-FIX-043"

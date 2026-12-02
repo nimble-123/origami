@@ -262,3 +262,15 @@ DATA gv_note TYPE string.
 DATA: gv_p TYPE i, "#EC NEEDED
       gv_q TYPE i.
 gv_note = 'abc'. "#EC NOTEXT texts
+
+CLASS lcl_names DEFINITION.
+  PUBLIC SECTION.
+    METHODS name IMPORTING is_row TYPE i_countrytext RETURNING VALUE(rv_name) TYPE i_countrytext-countryname.
+ENDCLASS.
+
+CLASS lcl_names IMPLEMENTATION.
+  METHOD name.
+    " ABAP-FIX-038, then format prints the words it left in lower case
+    rv_name = IS_ROW-COUNTRYNAME.
+  ENDMETHOD.
+ENDCLASS.

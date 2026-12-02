@@ -324,7 +324,13 @@ mod tests {
     fn rules_come_from_the_registry_with_their_texts_and_releases() {
         let v: serde_json::Value = serde_json::from_str(&rules_json()).unwrap();
         let rules = v.as_array().unwrap();
-        assert_eq!(rules.len(), 39);
+        // ABAP-FIX-038 is in the registry only with the feature `cds-names`
+        // of `origami_fix`, which the playground's build does not turn on
+        // (docs/REWRITES.md, "ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner
+        // side"); the count is the one of the registry, 39 without it.
+        let with_names = origami_fix::rule("ABAP-FIX-038").is_some();
+        assert_eq!(rules.len(), 39 + usize::from(with_names));
+        assert_eq!(rules.iter().any(|r| r["id"] == "ABAP-FIX-038"), with_names);
         assert!(
             rules
                 .iter()

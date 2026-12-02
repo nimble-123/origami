@@ -258,6 +258,8 @@ FIX = {
         "An end-of comment behind a closer that only repeats its opener is removed; the distance counts statements."),
     "PSEUDO_COMMENT": ("fixed", ["ABAP-FIX-034"],
         "\"#EC IDs of the system's list become pragmas from release 7.02, behind a period or a comma of a chain element; Code Inspector pseudo comments are left."),
+    "CAMEL_CASE_NAME": ("fixed", ["ABAP-FIX-038"],
+        "Known CDS view and field names become CamelCase (letter case only), from ABAP Cleaner's tables: a view name only with a spelling that cannot be ABAP style, a field name only behind a - and of 11 or more characters; names behind -> => ~ and parts in mixed case are left. Not in the playground."),
     "TYPO": ("fixed", ["ABAP-FIX-039"],
         "Frequent typos in comments of text are corrected, with the word list of ABAP Cleaner; comments that look like code, ABAP Doc, pseudo comments and lines in front of MESSAGE are left, and British spellings are not changed."),
     "CONDENSE": ("fixed", ["ABAP-FIX-040"],

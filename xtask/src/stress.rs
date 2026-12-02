@@ -14,7 +14,7 @@
 //! rewrite rules at the same settings: no X001 or X002, and a second `fix`
 //! over the output rewrites nothing and returns it unchanged (F.8). A DDLS or
 //! DDLX input does the same with the CDS rules. W005 is counted in the
-//! summary, not a failure.
+//! summary by rule and invariant, not a failure.
 //!
 //! The warning rules (ABAP-FIX-043 and 044) run on the same inputs, alone
 //! and with all rewrite rules: no X001 or X002; with only the warning rules
@@ -174,6 +174,9 @@ struct Outcome {
     error: bool,
     fixed: bool,
     discarded: bool,
+    /// The rules whose rewrites W005 discarded in the run with all rules
+    /// (once per diagnostic), as `ABAP-FIX-038 F.3`.
+    discarded_by: Vec<String>,
     /// The findings the warning rules made, and the failed checks of the
     /// findings they withdrew, as "ABAP-FIX-043 043.6".
     findings: usize,
@@ -191,6 +194,22 @@ fn withdrawn(f: &Fixed) -> Vec<String> {
         .filter_map(|d| {
             let rest = d.message.strip_prefix("Warning of ")?;
             let (rule, rest) = rest.split_once(" withdrawn: failed check ")?;
+            let check = rest.split_once(' ').map_or(rest, |c| c.0);
+            Some(format!("{rule} {check}"))
+        })
+        .collect()
+}
+
+/// The rule and the invariant of each W005 that discards the rewrites of a
+/// statement: `ABAP-FIX-038 F.3`.
+fn discarded_by(f: &Fixed) -> Vec<String> {
+    f.result
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == Code::W005)
+        .filter_map(|d| {
+            let rest = d.message.split_once(" discarded: ")?.1;
+            let (rule, rest) = rest.split_once(" failed check ")?;
             let check = rest.split_once(' ').map_or(rest, |c| c.0);
             Some(format!("{rule} {check}"))
         })
@@ -249,6 +268,7 @@ fn check(mutated: &[u8], hint: &LanguageHint, opts: &Options, rules: Rules) -> O
         } else if let Some(out) = &f.result.output {
             o.fixed = !f.rewrites.is_empty();
             o.discarded = f.result.has(Code::W005);
+            o.discarded_by = discarded_by(&f);
             let again = fix(out);
             if again.result.output.as_deref() != Some(&out[..]) || !again.rewrites.is_empty() {
                 o.problem = Some("fix: not idempotent".into());
@@ -349,6 +369,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     let mut discarded = 0;
     let mut findings = 0;
     let mut withdrawn_checks: BTreeMap<String, usize> = BTreeMap::new();
+    let mut discarded_rules: BTreeMap<String, usize> = BTreeMap::new();
     let warnings: Vec<FixWarningRule> = origami_fix::warning_rule_ids()
         .filter_map(origami_fix::warning_rule)
         .collect();
@@ -377,6 +398,17 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             fixed += o.fixed as usize;
             discarded += o.discarded as usize;
             findings += o.findings;
+            for d in &o.discarded_by {
+                *discarded_rules.entry(d.clone()).or_default() += 1;
+            }
+            // W005 from a rule that must never be withdrawn: keep the input
+            if o.discarded_by
+                .iter()
+                .any(|d| d.starts_with("ABAP-FIX-038 "))
+            {
+                let file = out_dir.join(format!("w005_038_{it}.abap"));
+                std::fs::write(&file, mutated).map_err(|e| e.to_string())?;
+            }
             if !o.withdrawn.is_empty() {
                 let file = out_dir.join(format!("warn{it}.abap"));
                 std::fs::write(&file, mutated).map_err(|e| e.to_string())?;
@@ -404,13 +436,18 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             }
         }
     }
+    let by_rule = discarded_rules
+        .iter()
+        .map(|(k, v)| format!("{k} {v}"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let kinds = withdrawn_checks
         .iter()
         .map(|(k, v)| format!("{k} {v}"))
         .collect::<Vec<_>>()
         .join(", ");
     println!(
-        "stress: {iterations} mutated inputs (seed {seed}): {formatted} formatted, {errors} rejected with E-codes; fix with all rules (ABAP and CDS) rewrote {fixed}, W005 in {discarded}; warning rules: {findings} findings, {} withdrawn ({kinds}); {failures} failures",
+        "stress: {iterations} mutated inputs (seed {seed}): {formatted} formatted, {errors} rejected with E-codes; fix with all rules (ABAP and CDS) rewrote {fixed}, W005 in {discarded} ({by_rule}); warning rules: {findings} findings, {} withdrawn ({kinds}); {failures} failures",
         withdrawn_checks.values().sum::<usize>(),
     );
     if failures > 0 {

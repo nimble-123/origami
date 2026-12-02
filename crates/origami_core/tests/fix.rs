@@ -593,6 +593,7 @@ fn registry_holds_the_specified_rules() {
             "ABAP-FIX-032",
             "ABAP-FIX-033",
             "ABAP-FIX-034",
+            "ABAP-FIX-038",
             "ABAP-FIX-039",
             "ABAP-FIX-040",
             "ABAP-FIX-041",

@@ -97,6 +97,8 @@ if (process.argv[3]) {
 
   const list = take(w.rules());
   assert.equal(list.length, 39);
+  // ABAP-FIX-038 and its tables are behind the cargo feature `cds-names`, which the playground's build leaves off.
+  assert.ok(!list.some((r) => r.id === "ABAP-FIX-038"), "the playground has no ABAP-FIX-038");
   assert.ok(list.every((r) => r.text && Array.isArray(r.kinds)), "every rule has a text and kinds");
   assert.equal(list.find((r) => r.id === "ABAP-FIX-006").min_release, "7.54");
   assert.equal(list.find((r) => r.id === "ABAP-FIX-001").min_release, null);

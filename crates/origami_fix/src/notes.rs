@@ -94,6 +94,7 @@ pub const REWRITE_NOTES: &[(&str, &str)] = &[
         "end-of comment that repeats its opener removed",
     ),
     ("ABAP-FIX-034", "pseudo comment replaced by a pragma"),
+    ("ABAP-FIX-038", "known CDS name written in CamelCase"),
     ("ABAP-FIX-039", "typo corrected in a comment"),
     ("ABAP-FIX-040", "CONDENSE replaced by condense( )"),
     (

@@ -32,6 +32,7 @@ ABAP-FIX-031	IF_BLOCK_AT_METHOD_END	82	80	1842	29	0	70	0	line-count 47, abap-boo
 ABAP-FIX-032	COMMENT_TYPE	596	561	1667	29	0	2278	0	code-like 2210, generated 0, in-statement 0, text-heuristic 68	7695	5553	5485
 ABAP-FIX-033	END_OF_COMMENT	54	53	1890	29	0	2	0	far 2, fuzzy 0	340	338	338
 ABAP-FIX-034	PSEUDO_COMMENT	61	58	1886	29	0	8	0	mid-statement 3, several-blanks 5, comment-line 0, cleaner-only-id 0, system-only-id 0	684	676	676
+ABAP-FIX-038	CAMEL_CASE_NAME	39	41	1844	29	0	592	0	head-field 414, short 69, view-not-sure 43, deviation 1, comment 0, no-context 65, custom-names 0			
 ABAP-FIX-039	TYPO	73	51	1861	29	0	38	0	code-like 9, british 6, literal-todo 23, message-todo 0, abap-doc 0, not-english 0	106	91	91
 ABAP-FIX-040	CONDENSE	42	35	1882	29	0	16	0	inheriting 9, type-unknown 3, field-symbol 1, inline 3, chain 0, comment 0, macro-body 0			
 ABAP-FIX-041	TRANSLATE	13	12	1888	29	0	4	0	chain 1, inheriting 1, type-unknown 0, field-symbol 0, inline 2, duplicate-from 0, blank-from 0, comment 0, macro-body 0			
