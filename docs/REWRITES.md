@@ -1209,9 +1209,13 @@ confirms that `ACT` is typed completely, so that a data object of another
 type than `c LENGTH 1` makes the output of ABAP-FIX-018 fail the syntax
 check instead of changing what the test checks.
 
-**Results.** Not run yet. To be recorded here with the system's
-`SAP_BASIS` release and support package, the date, R1's signatures and the
-methods that failed.
+**Results.** T1 to T10 run on 2026-12-02 on SAP_BASIS 816, support
+package 1. The methods that failed: `t02_equals_exp_0`,
+`t04_subrc_default_on_4`, `t06_true_undefined`, `t07_false_undefined` and
+`t08_true_lower_x`; the other five passed. That is the expected result for
+each of the ten, so U4 (T3 to T5), U5 as far as the condition goes (T6 to
+T10) and U6 (T1, T2) hold on that release. Not run yet: R1 (the
+signatures) and T11 (the complete typing of `ACT`).
 
 ## ABAP
 
@@ -10102,8 +10106,9 @@ only ABAP Cleaner changes. The 1,964 files are those of `rules.tsv`.
 
 Not verified:
 
-* Everything section "Rules that rest on a released SAP class" marks as
-  undocumented, until R1 and T1 to T11 have been run.
+* What section "Rules that rest on a released SAP class" marks as
+  undocumented and R1 and T11 would settle: the signatures, and the
+  complete typing of `ACT`. T1 to T10 have been run (results there).
 * From which release `ASSERT_TRUE`, `ASSERT_FALSE` and `ASSERT_SUBRC`
   exist. The keyword documentation does not date them; the rules follow
   ABAP Cleaner, which requires no release.
@@ -10606,8 +10611,30 @@ others for an unknown type, for their position (`me->` after `IF`, as an
 argument), or for a local name. Every difference is a change only ABAP
 Cleaner makes, except the `inline` and `definition-load` ones.
 
-Not verified (each settled by a test on a system, with the programs
-below):
+Results of the tests below, run on 2026-12-02 on SAP_BASIS 816, support
+package 1:
+
+* Test 1: `TRANSLATE … TO UPPER CASE` and `to_upper( )` gave the same text
+  for `äöüßéıiǆ`, and `TRANSLATE … TO LOWER CASE` and `to_lower( )` for
+  `ÄÖÜẞÉIİǄ` (both comparisons true).
+* Test 2: `TRANSLATE lv_s1 USING 'abac'` and `translate( … from = `aa` to =
+  `bc` )` both gave `bbc`: the function takes the first pair, as the
+  statement does. On a `c LENGTH 6` with `a b`, `TRANSLATE … USING ' X'`
+  gave `aXbXXX` and `translate( )` gave `aXb`: they differ as documented,
+  and ABAP-FIX-041 is right to leave such statements.
+* Test 3: the program activates and writes `method`: a local data object
+  `m` does not hide the method in a call `m( )`.
+* Test 4: the program writes 1: `break = 1.` is an assignment to the
+  attribute, not a call of the macro.
+* Test 5: `DATA iv TYPE i.` in a method with the parameter `iv` is a syntax
+  error ("IV" is already declared).
+
+None of the results contradicts a condition of ABAP-FIX-040 to 044 or of
+E5. Tests 2 (the first pair) and 3 would allow ABAP-FIX-041 and 042 to
+take more cases; the rules were not widened.
+
+What was not verified before these tests (each settled by a test on a
+system, with the programs below):
 
 * That a statement and its function give the same result on characters
   beyond ASCII: the documentation says the case functions include "the
