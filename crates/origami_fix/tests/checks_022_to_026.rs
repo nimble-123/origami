@@ -9,6 +9,7 @@ mod common;
 use common::{accepted, edit, find, ix, kept, new, rejected, rejected_by, rejected_for, run};
 use origami_abap::kinds::{COLON, COMMA};
 use origami_fix::{Edit, Item, Step};
+use origami_syntax::Code;
 use std::ops::Range;
 
 fn text(step: &Step, i: usize) -> &str {
@@ -89,12 +90,71 @@ fn fix_022_examples_pass() {
         &[0],
         "\" next step\nlv_x = 2.\n",
     );
-    // The specification's "Not rewritten": the first two periods of `...`
-    // are removed, the third carries the comment and stays.
+}
+
+#[test]
+fn fix_022_accepts_a_token_behind_that_is_not_glued() {
+    // Condition 3: the token behind is not glued, or there is none.
+    ok22("x = 1..\n", &[1], "x = 1.\n");
+    ok22("...\ny = 2.\n", &[0, 1, 2], "\ny = 2.\n");
+    ok22("x = 1.\n:,.\n", &[1], "x = 1.\n");
+    ok22("x = 1.\n...\n", &[1, 2, 3], "x = 1.\n");
+    ok22(". y = 2.\n", &[0], "y = 2.\n");
+    // A run with a comment in front: the token behind starts the next line.
     ok22(
+        "x = 1.\n\" c\n..\ny = 2.\n",
+        &[1, 2],
+        "x = 1.\n\" c\ny = 2.\n",
+    );
+}
+
+/// Each removed statement rejected by F.3 for condition 3, nothing
+/// rewritten. The pipeline may blame the statement behind as well (F.2:
+/// the glue of its first token changes when the statement in front goes).
+fn no22_glued(src: &str, nths: &'static [usize]) {
+    let r = run(R22, src, removing(R22, nths));
+    assert_eq!(r.text, None, "{src}: rewritten although rejected");
+    let ours = |m: &str| m.contains(R22) && m.contains("F.3") && m.contains("Pattern 3");
+    let messages: Vec<&str> = r.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(
+        messages.iter().filter(|m| ours(m)).count(),
+        nths.len(),
+        "{src} {nths:?}: {messages:?}"
+    );
+    assert!(
+        r.diagnostics.iter().all(|d| d.code == Code::W005
+            && d.message.contains(R22)
+            && (ours(&d.message) || d.message.contains("F.2"))),
+        "{src} {nths:?}: {messages:?}"
+    );
+}
+
+#[test]
+fn fix_022_rejects_a_glued_token_behind() {
+    // Condition 3. Behind a comment line, at the start of the file.
+    no22_glued("\" c\n.y = 2.\n", &[0]);
+    no22_glued(".REPORT z.\n", &[0]);
+    // Behind another statement, also in one line.
+    no22_glued("x = 1.\n.y = 2.\n", &[1]);
+    no22_glued("x = 1..y = 2.\n", &[1]);
+    no22_glued("...y = 2.\n", &[0, 1, 2]);
+    no22_glued(":,.y = 1.\n", &[0]);
+    // The specification's "Not rewritten": the third period carries the
+    // comment and stays (condition 2), glued to the second.
+    no22_glued(
         "LOOP AT lt_items INTO ls_item.\n  ... \" handle the item\nENDLOOP.\n",
         &[1, 2],
-        "LOOP AT lt_items INTO ls_item.. \" handle the item\nENDLOOP.\n",
+    );
+    // The period with the end-of-line comment is not taken; the one after
+    // the line break is, and `y` is glued to it.
+    no22_glued("x = 1.\n. \" c\n.y = 2.\n", &[2]);
+    // Only a part of a run: the token behind the whole run counts.
+    no22_glued("...y = 2.\n", &[0]);
+    no22_glued("...y = 2.\n", &[2]);
+    no22_glued("x = 1.\n..y = 2.\n", &[1]);
+    no22_glued(
+        "LOOP AT lt_items INTO ls_item.\n  ... \" handle the item\nENDLOOP.\n",
+        &[1],
     );
 }
 

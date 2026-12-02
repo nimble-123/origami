@@ -363,7 +363,7 @@
         "p99": 4.972
       }
     },
-    "rewrites": 28780,
+    "rewrites": 28752,
     "slowest": [
       {
         "fix_all_ms": 239.46,
@@ -1323,7 +1323,7 @@
       },
       {
         "files": 1920,
-        "files_rewritten": 17,
+        "files_rewritten": 16,
         "fix_minus_baseline_ms": {
           "max": 29.641,
           "min": 23.153,
@@ -1355,7 +1355,7 @@
           "n": 5,
           "p50": 112.16
         },
-        "rewrites": 133,
+        "rewrites": 105,
         "stage": "statements (E2)",
         "w005_files": 0
       },

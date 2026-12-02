@@ -69,7 +69,7 @@ The library functions `format` and `fix` on one thread, as in an editor server o
 | `fix`, no rule | 0.12 | 1.45 | 4.90 | 72.3 | 887 |
 | `fix`, all 40 rules | 0.38 | 7.90 | 29.7 | 239 | 4447 |
 
-With all rules, `fix` needs 4.63 µs per line at the median (p99 16.6 µs); at the median file it takes 2.8× the time of `format`. On the corpus the rules make 28780 rewrites in 1415 files; 0 files report W005 (a rewrite discarded by the checker).
+With all rules, `fix` needs 4.63 µs per line at the median (p99 16.6 µs); at the median file it takes 2.8× the time of `format`. On the corpus the rules make 28752 rewrites in 1415 files; 0 files report W005 (a rewrite discarded by the checker).
 
 The slowest files with all rules (median of 5 runs):
 
@@ -169,7 +169,7 @@ Each rule alone, in process, one thread, summed over the files it runs on (the 1
 | ABAP-FIX-029 | tokens | 40 | 11 | 28.9 | 26.7–31.9 | 21.1 | 16.4 | 119 |
 | ABAP-FIX-012 | tokens | 291 | 70 | 28.9 | 26.0–30.3 | 12.7 | 2.46 | 35.2 |
 | ABAP-FIX-008 | tokens | 75 | 25 | 27.2 | 26.3–29.7 | 12.2 | 5.49 | 89.7 |
-| ABAP-FIX-022 | statements (E2) | 133 | 17 | 25.0 | 23.2–29.6 | 12.9 | 0.30 | 94.8 |
+| ABAP-FIX-022 | statements (E2) | 105 | 16 | 25.0 | 23.2–29.6 | 12.9 | 0.30 | 120 |
 | ABAP-FIX-018 | tokens | 149 | 35 | 22.8 | 19.9–23.5 | 11.2 | 2.64 | 57.2 |
 | ABAP-FIX-041 | local declarations (E5) | 20 | 12 | 20.6 | 18.8–23.1 | 10.1 | 5.63 | 223 |
 | ABAP-FIX-026 | statements (E2) | 6 | 5 | 20.2 | 19.4–21.8 | 2.99 | 5.31 | – |

@@ -9692,7 +9692,7 @@ ABAP-FIX-006, 24 edits (12 pairs of brackets) by ABAP-FIX-007, 75 by
 ABAP-FIX-008, 4,528 by ABAP-FIX-009, 796 by ABAP-FIX-010, 687 by
 ABAP-FIX-011, 291 by ABAP-FIX-012, 18 by ABAP-FIX-013, 25 by ABAP-FIX-014
 276 edits (in 172 statements) by ABAP-FIX-015, 403 by ABAP-FIX-016, 3,804
-by ABAP-FIX-017, 149 by ABAP-FIX-018, 55 by ABAP-FIX-019, 573 by ABAP-FIX-020, 126 by ABAP-FIX-021, 133 by
+by ABAP-FIX-017, 149 by ABAP-FIX-018, 55 by ABAP-FIX-019, 573 by ABAP-FIX-020, 126 by ABAP-FIX-021, 105 by
 ABAP-FIX-022, 332 by ABAP-FIX-023, 14 by ABAP-FIX-024, 3,345 by ABAP-FIX-025,
 6 by ABAP-FIX-026, 66 by ABAP-FIX-027, 79 by ABAP-FIX-028, 40 by ABAP-FIX-029,
 49 blocks by ABAP-FIX-030, 146 by ABAP-FIX-031, 5,583 comment lines by
@@ -9850,6 +9850,17 @@ were withdrawn by their check, both ABAP-FIX-044, check 044.1, on one input
 of seed 149 (the opener `METHOD validate_currency_ => not_valid .`, which
 the check does not find plain); they were not analysed here.
 
+**ABAP-FIX-022, condition 3 (a glued token behind), 2026-12-02.** With the
+condition in the rule: `cargo xtask fix-oracle` over the 1,920 files finds 105
+rewrites of ABAP-FIX-022 (133 before) and 28,752 with all rewrite rules
+(28,780 before), 0 problems; `cargo xtask fix-compare` finds the same 105
+statements in 16 files, `comment` 15 and `glued` 28, 0 unexplained; the 28
+removals that stay out are the first two periods of 14 of the `... " comment`
+placeholders. `cargo xtask stress 20000` on the 20 odd seeds 201 to 239
+(400,000 mutated inputs): 0 failures and no W005 of ABAP-FIX-022 (35 in 30
+seeds before); the W005 that remain are ABAP-FIX-025 2 (F.2), ABAP-FIX-009 1
+(F.4) and ABAP-FIX-027 1 (F.3).
+
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
 corresponding rule active and its default options, and `fix` with only the
@@ -9885,7 +9896,7 @@ input and both outputs).
 | ABAP-FIX-019 | 8 | 8 | 1,891 | 0 | none | 0 |
 | ABAP-FIX-020 | 199 | 152 | 1,768 | 439 | `text-only` 183, `call` 106, `long` 37, `multi-line` 90, `can-fail` 16, `comment` 2, `embedded` 2, `out-of-scope` 1, `empty-literal` 1, `macro-body` 1 | 0 |
 | ABAP-FIX-021 | 28 | 27 | 1,885 | 23 | `call` 9, `expression-value` 7, `comment` 1, `row-comment` 6 | 0 |
-| ABAP-FIX-022 | 17 | 17 | 1,885 | 15 | `comment` 15 | 0 |
+| ABAP-FIX-022 | 17 | 16 | 1,885 | 43 | `comment` 15, `glued` 28 | 0 |
 | ABAP-FIX-023 | 235 | 221 | 1,870 | 21 | `include-warning` 21 | 0 |
 | ABAP-FIX-024 | 16 | 10 | 1,884 | 9 | `end-of-procedure` 9 | 0 |
 | ABAP-FIX-025 | 715 | 698 | 1,795 | 158 | `structure` 97, `colon-comment` 54, `complex` 6, `macro-body` 1 | 0 |

@@ -708,7 +708,7 @@ pub(crate) fn classify(
         "ABAP-FIX-019" => p7::classify_019(i, o, c, f),
         "ABAP-FIX-020" => p3::classify_020(i, o, c),
         "ABAP-FIX-021" => p3::classify_021(i, o, c),
-        "ABAP-FIX-022" => p4::classify_022(i, o, c),
+        "ABAP-FIX-022" => p4::classify_022(i, o, c, f),
         "ABAP-FIX-023" => p4::classify_023(i, o, c, f),
         "ABAP-FIX-024" => p4::classify_024(i, o, c, f),
         "ABAP-FIX-025" => p4::classify_025(i, o, c),

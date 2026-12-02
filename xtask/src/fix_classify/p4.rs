@@ -164,9 +164,32 @@ fn commented_inside(s: &Stmt) -> bool {
     s.trailing.iter().any(|&t| t) || s.leading.iter().skip(1).any(|&l| l)
 }
 
-pub(super) fn classify_022(i: &Stmt, o: &Stmt, c: &Stmt) -> &'static str {
-    if empty_statement(i) && commented_inside(i) && o.plain() == i.plain() && c.tokens.is_empty() {
+/// Conditions 1 and 2 of ABAP-FIX-022 for statement `k`: empty, with no
+/// comment but leading comments of its first token, and, with such comments,
+/// followed by a statement that is not empty.
+fn taken_022(stmts: &[Stmt], k: usize) -> bool {
+    let s = &stmts[k];
+    empty_statement(s)
+        && !commented_inside(s)
+        && (!s.leading.first().is_some_and(|&l| l)
+            || stmts[k + 1..].iter().any(|n| !empty_statement(n)))
+}
+
+/// Whether the token behind statement `k` (the first token of the first
+/// statement after it that conditions 1 and 2 do not take) is glued.
+fn glued_behind(stmts: &[Stmt], k: usize) -> bool {
+    (k + 1..stmts.len())
+        .find(|&j| !taken_022(stmts, j))
+        .is_some_and(|j| stmts[j].glued(0))
+}
+
+pub(super) fn classify_022(i: &Stmt, o: &Stmt, c: &Stmt, f: &File) -> &'static str {
+    if !empty_statement(i) || o.plain() != i.plain() || !c.tokens.is_empty() {
+        UNEXPLAINED
+    } else if commented_inside(i) {
         "comment"
+    } else if taken_022(f.stmts, f.k) && glued_behind(f.stmts, f.k) {
+        "glued"
     } else {
         UNEXPLAINED
     }
@@ -337,7 +360,7 @@ mod tests {
         };
         let (i, o, c) = (&stmts[k], group(o), group(c));
         match id {
-            "ABAP-FIX-022" => classify_022(i, &o, &c),
+            "ABAP-FIX-022" => classify_022(i, &o, &c, &file),
             "ABAP-FIX-023" => classify_023(i, &o, &c, &file),
             "ABAP-FIX-024" => classify_024(i, &o, &c, &file),
             "ABAP-FIX-025" => classify_025(i, &o, &c),
@@ -359,6 +382,24 @@ mod tests {
         assert_eq!(k(src, 3, "", ""), UNEXPLAINED);
         // a statement that is not empty
         assert_eq!(k("x = 1. \" c\n", 0, "x = 1.", ""), UNEXPLAINED);
+        // the first two periods of `... " c` are glued to the third, which
+        // carries the comment and stays: origami leaves them
+        let glued = "x = 1.\n... \" placeholder\n";
+        assert_eq!(k(glued, 1, ".", ""), "glued");
+        assert_eq!(k(glued, 2, ".", ""), "glued");
+        // a period glued to the next statement, behind a comment line, at
+        // the start of the file, and the empty statements in between
+        assert_eq!(k("\" c\n.y = 2.\n", 0, ".", ""), "glued");
+        assert_eq!(k(".y = 2.\n", 0, ".", ""), "glued");
+        assert_eq!(k("x = 1.\n..y = 2.\n", 1, ".", ""), "glued");
+        // the token behind is not glued: origami should have removed it
+        assert_eq!(k("x = 1.\n. y = 2.\n", 1, ".", ""), UNEXPLAINED);
+        assert_eq!(k("x = 1.\n...\n", 1, ".", ""), UNEXPLAINED);
+        // a statement that conditions 1 and 2 do not take stands behind, so
+        // its token counts, not the later one
+        assert_eq!(k("x = 1.\n.\n. \" c\n.y = 2.\n", 1, ".", ""), UNEXPLAINED);
+        // ABAP Cleaner kept it
+        assert_eq!(k(glued, 1, ".", "."), UNEXPLAINED);
     }
 
     #[test]

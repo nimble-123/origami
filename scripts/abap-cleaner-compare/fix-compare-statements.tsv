@@ -3370,19 +3370,47 @@ ABAP-FIX-021	expression-value	abap-cheat-sheets/src/zcl_demo_abap_rap_ext_num_m.
 ABAP-FIX-021	expression-value	abap-cheat-sheets/src/zcl_demo_abap_rap_ext_num_m.clas.abap	682	rba_dyn = VALUE #(\n( %key-key_field = 1\n%control = VALUE #(\nkey_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on ) )\n( %key-key_field = 2\n%control = VALUE #(\nkey_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on ) ) ).	rba_dyn = VALUE #( ( %key-key_field = 1\n%control       = VALUE #( key_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on ) )\n( %key-key_field = 2\n%control       = VALUE #( key_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on ) ) ).	rba_dyn = VALUE #( %control = VALUE #( key_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on )\n( %key-key_field = 1 )\n( %key-key_field = 2 ) ).
 ABAP-FIX-021	expression-value	abap-cheat-sheets/src/zcl_demo_abap_rap_ext_num_u.clas.abap	695	read_dyn = VALUE #(\n( %key-key_field = 1\n%control = VALUE #(\nfield1 = if_abap_behv=>mk-on\nfield2 = if_abap_behv=>mk-on\nfield3 = if_abap_behv=>mk-on\nfield4 = if_abap_behv=>mk-on ) )\n( %key-key_field = 2\n%control = VALUE #(\nfield1 = if_abap_behv=>mk-on\nfield2 = if_abap_behv=>mk-on\nfield3 = if_abap_behv=>mk-on\nfield4 = if_abap_behv=>mk-on ) ) ).	read_dyn = VALUE #( ( %key-key_field = 1\n%control       = VALUE #( field1 = if_abap_behv=>mk-on\nfield2 = if_abap_behv=>mk-on\nfield3 = if_abap_behv=>mk-on\nfield4 = if_abap_behv=>mk-on ) )\n( %key-key_field = 2\n%control       = VALUE #( field1 = if_abap_behv=>mk-on\nfield2 = if_abap_behv=>mk-on\nfield3 = if_abap_behv=>mk-on\nfield4 = if_abap_behv=>mk-on ) ) ).	read_dyn = VALUE #( %control = VALUE #( field1 = if_abap_behv=>mk-on\nfield2 = if_abap_behv=>mk-on\nfield3 = if_abap_behv=>mk-on\nfield4 = if_abap_behv=>mk-on )\n( %key-key_field = 1 )\n( %key-key_field = 2 ) ).
 ABAP-FIX-021	expression-value	abap-cheat-sheets/src/zcl_demo_abap_rap_ext_num_u.clas.abap	709	rba_dyn = VALUE #(\n( %key-key_field = 1\n%control = VALUE #(\nkey_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on ) )\n( %key-key_field = 2\n%control = VALUE #(\nkey_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on ) ) ).	rba_dyn = VALUE #( ( %key-key_field = 1\n%control       = VALUE #( key_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on ) )\n( %key-key_field = 2\n%control       = VALUE #( key_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on ) ) ).	rba_dyn = VALUE #( %control = VALUE #( key_ch    = if_abap_behv=>mk-on\nfield_ch1 = if_abap_behv=>mk-on\nfield_ch2 = if_abap_behv=>mk-on )\n( %key-key_field = 1 )\n( %key-key_field = 2 ) ).
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_dynamic_prog.clas.abap	6822	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_dynamic_prog.clas.abap	6822	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_dynamic_prog.clas.abap	6822	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_dynamic_prog.clas.abap	6830	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_dynamic_prog.clas.abap	6830	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_dynamic_prog.clas.abap	6830	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_internal_tables.clas.abap	967	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_internal_tables.clas.abap	967	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_internal_tables.clas.abap	967	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_internal_tables.clas.abap	1780	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_internal_tables.clas.abap	1780	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_internal_tables.clas.abap	1780	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1161	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1161	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1161	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1165	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1165	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1165	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1185	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1185	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects.clas.abap	1185	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1427	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1427	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1427	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1431	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1431	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1431	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1480	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1480	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1480	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1484	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1484	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1484	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1533	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1533	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1533	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1537	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1537	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_objects_misc.clas.abap	1537	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_structures.clas.abap	1334	.	.	
+ABAP-FIX-022	glued	abap-cheat-sheets/src/zcl_demo_abap_structures.clas.abap	1334	.	.	
 ABAP-FIX-022	comment	abap-cheat-sheets/src/zcl_demo_abap_structures.clas.abap	1334	.	.	
 ABAP-FIX-022	comment	abap2xlsx/src/zcl_excel_graph.clas.abap	45	.	.	
 ABAP-FIX-023	include-warning	abap2xlsx/src/zcl_excel_column.clas.abap	87	*"* protected components of class ZCL_EXCEL_COLUMN\n*"* do not include other source files here!!!\nPROTECTED SECTION.	*"* protected components of class ZCL_EXCEL_COLUMN\n*"* do not include other source files here!!!\nPROTECTED SECTION.	
