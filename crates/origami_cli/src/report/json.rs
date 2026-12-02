@@ -69,4 +69,38 @@ mod tests {
         assert_eq!(d["range"]["end"]["column"], 20);
         assert_eq!(doc["files"][0]["status"], "formatted");
     }
+
+    #[test]
+    fn w006_and_w007_are_warnings_of_an_unchanged_file_and_count_against_the_cap() {
+        let files = [super::super::file_with_findings()];
+        let json = |max_diagnostics| {
+            let run = Run {
+                files: &files,
+                max_diagnostics,
+                check: false,
+                fix: true,
+            };
+            let mut out = Vec::new();
+            write(&run, &mut out).unwrap();
+            serde_json::from_slice::<serde_json::Value>(&out).unwrap()
+        };
+        let doc = json(200);
+        let f = &doc["files"][0];
+        assert_eq!(f["status"], "unchanged");
+        assert_eq!(f["changed"], false);
+        let d = &f["diagnostics"];
+        assert_eq!(d[0]["code"], "W006");
+        assert_eq!(d[0]["severity"], "warning");
+        assert_eq!(
+            d[0]["message"],
+            "ABAP-FIX-043: parameter `IV_ID` is never used in method `GET`"
+        );
+        assert_eq!(d[0]["range"]["start"]["line"], 4);
+        assert_eq!(d[0]["range"]["start"]["column"], 21);
+        assert_eq!(d[1]["code"], "W007");
+        assert_eq!(d[1]["severity"], "warning");
+        let doc = json(1);
+        assert_eq!(doc["truncated"], true);
+        assert_eq!(doc["files"][0]["diagnostics"].as_array().unwrap().len(), 1);
+    }
 }

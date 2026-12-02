@@ -89,8 +89,9 @@ your list is only formatted.
 If no rule is listed, or none applies to the file, there is nothing to
 preview: the extension says that `origami fix` runs only the rules listed in
 `[fix] rules` and offers the documentation. A rule that cannot run without
-`abap_release` (W102) and a rewrite that was discarded because it failed its
-check (W005) appear in the Problems panel, like the other diagnostics. Preview
+`abap_release` (W102), a rewrite that was discarded because it failed its
+check (W005) and the warnings of rules that change nothing (W006, W007)
+appear in the Problems panel, like the other diagnostics. Preview
 Fix needs origami 0.6.0 or later; with an older binary (`origami.path`) it
 says so.
 

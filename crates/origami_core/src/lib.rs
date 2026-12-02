@@ -14,12 +14,12 @@ pub use explain::{Explained, RULE_PHRASES};
 pub use options::Fault;
 pub use options::Options;
 pub use origami_fix::cds::CdsRule as CdsFixRule;
-pub use origami_fix::{Release as AbapRelease, Rule as FixRule};
+pub use origami_fix::{Release as AbapRelease, Rule as FixRule, WarningRule as FixWarningRule};
 pub use origami_syntax::{
     BreakCause, Case, Code, Edition, Language, Note, Position, RuleId, Scope, Severity, Stats,
     Style,
 };
-pub use result::{Fixed, FormatResult, Reported, ReportedRange, Rewrite, Status};
+pub use result::{Finding, Fixed, FormatResult, Reported, ReportedRange, Rewrite, Status};
 
 use origami_syntax::{Diagnostic, LineIndex, SourceText, TriviaPosition};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -83,8 +83,51 @@ pub fn fix_with(
     cds: &[CdsFixRule],
     release: Option<AbapRelease>,
 ) -> Fixed {
-    guarded(|| fix_inner(input, hint, opts, (rules, cds, release), false).0)
-        .unwrap_or_else(fix_failed)
+    let set = FixSet {
+        rules,
+        cds,
+        warnings: &[],
+        release,
+    };
+    fix_set(input, hint, opts, &set)
+}
+
+/// The rules of one `origami fix` run: the ABAP rewrite rules, the CDS
+/// rules (engine stage E4), the warning rules (docs/REWRITES.md, "Warnings
+/// without a change") and the configured `abap_release`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FixSet<'a> {
+    pub rules: &'a [FixRule],
+    pub cds: &'a [CdsFixRule],
+    /// Run on ABAP files only, once after the rewrites; they change
+    /// nothing and report W006 or W007.
+    pub warnings: &'a [FixWarningRule],
+    pub release: Option<AbapRelease>,
+}
+
+impl FixSet<'_> {
+    fn is_empty(&self) -> bool {
+        self.rules.is_empty() && self.cds.is_empty() && self.warnings.is_empty()
+    }
+}
+
+/// Like [`fix_with`], with the warning rules of `set` as well: they run on
+/// an ABAP file after its rewrites, on the rewritten source, and their
+/// confirmed findings are diagnostics of the result (W006, W007) and
+/// [`Fixed::findings`]; a finding their check withdraws is W005.
+pub fn fix_set(input: &[u8], hint: &LanguageHint, opts: &Options, set: &FixSet) -> Fixed {
+    guarded(|| fix_inner(input, hint, opts, set, false).0).unwrap_or_else(fix_failed)
+}
+
+/// Like [`fix_set`], with the notes of [`fix_explained`].
+pub fn fix_set_explained(
+    input: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    set: &FixSet,
+) -> (Fixed, Vec<Note>) {
+    guarded(|| fix_inner(input, hint, opts, set, true))
+        .unwrap_or_else(|d| (fix_failed(d), Vec::new()))
 }
 
 /// Like [`fix`], and explains the line breaks the formatter introduced, as
@@ -115,14 +158,20 @@ pub fn fix_explained_with(
     cds: &[CdsFixRule],
     release: Option<AbapRelease>,
 ) -> (Fixed, Vec<Note>) {
-    guarded(|| fix_inner(input, hint, opts, (rules, cds, release), true))
-        .unwrap_or_else(|d| (fix_failed(d), Vec::new()))
+    let set = FixSet {
+        rules,
+        cds,
+        warnings: &[],
+        release,
+    };
+    fix_set_explained(input, hint, opts, &set)
 }
 
 fn fix_failed(d: Diagnostic) -> Fixed {
     Fixed {
         result: error_result(None, &d, ""),
         rewrites: Vec::new(),
+        findings: Vec::new(),
     }
 }
 
@@ -145,25 +194,32 @@ fn fix_inner(
     input: &[u8],
     hint: &LanguageHint,
     opts: &Options,
-    (rules, cds, release): (&[FixRule], &[CdsFixRule], Option<AbapRelease>),
+    set: &FixSet,
     explain: bool,
 ) -> (Fixed, Vec<Note>) {
     let formatted = |(result, notes)| {
         let fixed = Fixed {
             result,
             rewrites: Vec::new(),
+            findings: Vec::new(),
         };
         (fixed, notes)
     };
-    let none = rules.is_empty() && cds.is_empty();
-    if none || input.len() > MAX_INPUT_LEN || opts.validate().is_err() {
+    let FixSet {
+        rules,
+        cds,
+        warnings,
+        release,
+    } = *set;
+    if set.is_empty() || input.len() > MAX_INPUT_LEN || opts.validate().is_err() {
         return formatted(format_noted(input, hint, opts, explain));
     }
-    // ABAP rules run on ABAP files, CDS rules on the kinds they are
-    // specified for (E4); any other file is only formatted.
+    // ABAP rules and warning rules run on ABAP files, CDS rules on the
+    // kinds they are specified for (E4); any other file is only formatted.
+    let abap = !rules.is_empty() || !warnings.is_empty();
     let (src, lang) = match SourceText::decode(input) {
         Ok(src) => match detect::detect(&src, hint) {
-            Ok(Language::Abap) if !rules.is_empty() => (src, Language::Abap),
+            Ok(Language::Abap) if abap => (src, Language::Abap),
             Ok(lang) if lang != Language::Abap && cds.iter().any(|r| r.kinds.contains(&lang)) => {
                 (src, lang)
             }
@@ -172,75 +228,110 @@ fn fix_inner(
         Err(_) => return formatted(format_noted(input, hint, opts, explain)),
     };
     let rewritten = if lang == Language::Abap {
-        origami_fix::rewrite(src.text(), rules, release)
+        origami_fix::rewrite_and_warn(src.text(), rules, warnings, release)
     } else {
         origami_fix::cds::rewrite(src.text(), lang, cds)
     };
     let index = LineIndex::new(src.text());
-    let warnings = rewritten
+    let discarded = rewritten
         .diagnostics
         .iter()
         .map(|d| Reported::from(d, &index));
-    let Some(text) = rewritten.text else {
-        let (mut result, notes) = format_noted(input, hint, opts, explain);
-        result.diagnostics.splice(0..0, warnings);
-        return formatted((result, notes));
+    // The findings' ranges refer to the rewritten source.
+    let found: Vec<Reported> = if rewritten.findings.is_empty() {
+        Vec::new()
+    } else {
+        let index = LineIndex::new(rewritten.text.as_deref().unwrap_or(src.text()));
+        rewritten
+            .findings
+            .iter()
+            .map(|f| Reported::from(&f.diagnostic(), &index))
+            .collect()
     };
-    // F.10: the formatter and its self-check see the rewritten source.
-    let (mut result, notes) = format_noted(
-        &src.encode(&text),
-        &LanguageHint::Explicit(lang),
-        opts,
-        explain,
-    );
-    result.diagnostics.splice(0..0, warnings);
+    let (mut result, notes) = match &rewritten.text {
+        None => format_noted(input, hint, opts, explain),
+        // F.10: the formatter and its self-check see the rewritten source.
+        Some(text) => format_noted(
+            &src.encode(text),
+            &LanguageHint::Explicit(lang),
+            opts,
+            explain,
+        ),
+    };
+    result.diagnostics.splice(0..0, discarded.chain(found));
+    if rewritten.text.is_none() && rewritten.findings.is_empty() {
+        return formatted((result, notes));
+    }
     let Some(output) = &result.output else {
         return formatted((result, notes));
     };
-    result.changed = output.as_slice() != input;
-    result.status = if result.changed {
-        Status::Formatted
-    } else {
-        Status::Unchanged
-    };
+    if rewritten.text.is_some() {
+        result.changed = output.as_slice() != input;
+        result.status = if result.changed {
+            Status::Formatted
+        } else {
+            Status::Unchanged
+        };
+    }
     // The self-check makes output token k the rewritten source's token k.
-    let mut rewrites = SourceText::decode(output)
-        .ok()
-        .and_then(|out| {
-            let stream = check::relex(lang, out.text()).ok()?;
-            let tokens = &stream.tokens;
-            let index = LineIndex::new(out.text());
-            let at = |a: &origami_fix::Applied| {
-                // A removed statement after which no token stays stands at
-                // the end, on the line of the last token.
-                let k = a.token.0 as usize;
-                let start = match tokens.get(k) {
-                    Some(t) => t.start,
-                    None if k == tokens.len() => tokens.last().map_or(0, |t| t.start),
-                    None => return None,
-                };
-                // A changed or added comment stands on its own line.
-                let start = a
-                    .comment
-                    .and_then(|(lead, n)| {
-                        stream
-                            .trivia
-                            .iter()
-                            .filter(|c| c.is_comment() && c.anchor == a.token)
-                            .filter(|c| (c.position == TriviaPosition::Leading) == lead)
-                            .nth(n)
-                    })
-                    .map_or(start, |c| c.start);
-                Some(Rewrite {
-                    rule: a.rule,
-                    at: index.position(start),
-                })
+    let located = SourceText::decode(output).ok().and_then(|out| {
+        let stream = check::relex(lang, out.text()).ok()?;
+        let tokens = &stream.tokens;
+        let index = LineIndex::new(out.text());
+        let at = |a: &origami_fix::Applied| {
+            // A removed statement after which no token stays stands at
+            // the end, on the line of the last token.
+            let k = a.token.0 as usize;
+            let start = match tokens.get(k) {
+                Some(t) => t.start,
+                None if k == tokens.len() => tokens.last().map_or(0, |t| t.start),
+                None => return None,
             };
-            rewritten.applied.iter().map(at).collect::<Option<Vec<_>>>()
-        })
-        .unwrap_or_default();
+            // A changed or added comment stands on its own line.
+            let start = a
+                .comment
+                .and_then(|(lead, n)| {
+                    stream
+                        .trivia
+                        .iter()
+                        .filter(|c| c.is_comment() && c.anchor == a.token)
+                        .filter(|c| (c.position == TriviaPosition::Leading) == lead)
+                        .nth(n)
+                })
+                .map_or(start, |c| c.start);
+            Some(Rewrite {
+                rule: a.rule,
+                at: index.position(start),
+            })
+        };
+        let rewrites = rewritten
+            .applied
+            .iter()
+            .map(at)
+            .collect::<Option<Vec<_>>>()?;
+        let findings = rewritten
+            .findings
+            .iter()
+            .map(|f| {
+                Some(Finding {
+                    rule: f.rule,
+                    code: f.code,
+                    at: index.position(tokens.get(f.token.0 as usize)?.start),
+                    note: f.message.replace('`', ""),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some((rewrites, findings))
+    });
+    let (mut rewrites, mut findings) = located.unwrap_or_default();
     rewrites.sort_by_key(|r| (r.at.offset, r.rule));
-    (Fixed { result, rewrites }, notes)
+    findings.sort_by_key(|f| (f.at.offset, f.rule));
+    let fixed = Fixed {
+        result,
+        rewrites,
+        findings,
+    };
+    (fixed, notes)
 }
 
 /// Runs `f`; a panic inside becomes an X002 diagnostic.
