@@ -9566,17 +9566,17 @@ ABAP-FIX-006, 24 edits (12 pairs of brackets) by ABAP-FIX-007, 75 by
 ABAP-FIX-008, 4,528 by ABAP-FIX-009, 796 by ABAP-FIX-010, 687 by
 ABAP-FIX-011, 291 by ABAP-FIX-012, 18 by ABAP-FIX-013, 25 by ABAP-FIX-014
 276 edits (in 172 statements) by ABAP-FIX-015, 403 by ABAP-FIX-016, 3,804
-by ABAP-FIX-017, 573 by ABAP-FIX-020, 126 by ABAP-FIX-021, 133 by
+by ABAP-FIX-017, 149 by ABAP-FIX-018, 55 by ABAP-FIX-019, 573 by ABAP-FIX-020, 126 by ABAP-FIX-021, 133 by
 ABAP-FIX-022, 332 by ABAP-FIX-023, 14 by ABAP-FIX-024, 3,345 by ABAP-FIX-025,
 6 by ABAP-FIX-026, 66 by ABAP-FIX-027, 79 by ABAP-FIX-028, 40 by ABAP-FIX-029,
 49 blocks by ABAP-FIX-030, 146 by ABAP-FIX-031, 5,583 comment lines by
 ABAP-FIX-032, 316 comments by ABAP-FIX-033, 674 pseudo comments by
 ABAP-FIX-034, 206 by ABAP-FIX-040, 20 by ABAP-FIX-041 and 512 `me->` by
-ABAP-FIX-042 (28,160 with all thirty-five together, `abap_release` 7.58; 7 of
+ABAP-FIX-042 (28,364 with all thirty-seven together, `abap_release` 7.58; 7 of
 the 84 and 154 are the chains of ABAP-FIX-004 and 005); abaplint compared
-1,410 files with 6,004 rewritten outputs and skipped two, a Web Dynpro view
-and an include of comment lines only, which it does not read. No problem; ABAP-FIX-016, 017, 020 and 021 keep
-the statement type (`ClassDefinition`, `Call`, `Move`, `Move`). The allowed
+1,410 files with 6,047 rewritten outputs and skipped two, a Web Dynpro view
+and an include of comment lines only, which it does not read. No problem; ABAP-FIX-016, 017, 018, 019, 020 and 021 keep
+the statement type (`ClassDefinition`, `Call`, `Call`, `Call`, `Move`, `Move`). The allowed
 changes of statement type are, in the runs of the rule: 147 `Add` and 14
 `Subtract` read as `Move` (ABAP-FIX-005), 796
 `CreateObject` (ABAP-FIX-010), 18 `Call` (ABAP-FIX-013), 25 `Describe`
@@ -9711,6 +9711,8 @@ input and both outputs).
 | ABAP-FIX-015 | 97 | 97 | 1,891 | 0 | none | 0 |
 | ABAP-FIX-016 | 272 | 272 | 1,891 | 0 | none | 0 |
 | ABAP-FIX-017 | 215 | 202 | 1,800 | 832 | `side-effect` 832 | 0 |
+| ABAP-FIX-018 | 61 | 35 | 1,855 | 175 | `act-expression` 172, `act-generic` 3 | 0 |
+| ABAP-FIX-019 | 8 | 8 | 1,891 | 0 | none | 0 |
 | ABAP-FIX-020 | 199 | 152 | 1,768 | 439 | `text-only` 183, `call` 106, `long` 37, `multi-line` 90, `can-fail` 16, `comment` 2, `embedded` 2, `out-of-scope` 1, `empty-literal` 1, `macro-body` 1 | 0 |
 | ABAP-FIX-021 | 28 | 27 | 1,885 | 23 | `call` 9, `expression-value` 7, `comment` 1, `row-comment` 6 | 0 |
 | ABAP-FIX-022 | 17 | 17 | 1,885 | 15 | `comment` 15 | 0 |
@@ -10158,8 +10160,8 @@ Not verified:
 
 ### ABAP-FIX-018 and ABAP-FIX-019: ABAP Cleaner side
 
-ABAP-FIX-018 and 019 are specified, not implemented; `fix-compare` and
-`fix-oracle` will count again once they are. They rest on
+ABAP-FIX-018 and 019 are implemented; their origami side is in the sections
+above. They rest on
 `CL_ABAP_UNIT_ASSERT` (section "Rules that rest on a released SAP class");
 R1 and T1 to T11 there were run on 2026-12-02 ("Results" there). What was
 run on 2026-12-02, for the specification:
