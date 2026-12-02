@@ -119,9 +119,18 @@ pub fn only_chain_comments(terms: &Terms, stmt: &Range<usize>) -> bool {
     })
 }
 
-/// The variable name of a word ("Terms"): its text up to the first `-`.
+/// The variable name of a word ("Terms"): its text up to the first `-` or
+/// `+` (`lv_x` for `lv_x+2`, the word of `lv_x+2(3)`).
 pub fn variable_name(text: &str) -> &str {
-    text.split('-').next().unwrap_or(text)
+    text.split(['-', '+']).next().unwrap_or(text)
+}
+
+/// Whether a word with this text names the variable name `name` ("Terms"):
+/// its own variable name or that of an offset after a `+` is `name`, in any
+/// letter case (`lv_y+lv_x` names `lv_y` and `lv_x`).
+pub fn names(text: &str, name: &str) -> bool {
+    text.split('+')
+        .any(|part| variable_name(part).eq_ignore_ascii_case(name))
 }
 
 /// Whether `text` contains `word` as a word, in any letter case: bounded on
@@ -292,5 +301,21 @@ mod tests {
         assert_eq!(variable_name("ls_s-comp"), "ls_s");
         assert_eq!(variable_name("lo"), "lo");
         assert_eq!(variable_name("-1"), "");
+        assert_eq!(variable_name("lv_x+2"), "lv_x");
+        assert_eq!(variable_name("ls_s-comp+2"), "ls_s");
+        assert_eq!(variable_name("<fs>+2"), "<fs>");
+    }
+
+    #[test]
+    fn names_with_offsets() {
+        assert!(names("lv_x", "LV_X"));
+        assert!(names("lv_x+2", "lv_x"));
+        assert!(names("ls_s-comp+2", "ls_s"));
+        assert!(names("lv_y+lv_x", "lv_x"));
+        assert!(names("ls_s-comp+lv_x", "lv_x"));
+        assert!(names("lv_y+ls_o-off", "ls_o"));
+        assert!(!names("lv_y+2", "lv_x"));
+        assert!(!names("lv_x2", "lv_x"));
+        assert!(!names("+", "lv_x"));
     }
 }

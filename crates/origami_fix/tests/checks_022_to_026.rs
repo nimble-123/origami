@@ -700,6 +700,40 @@ fn fix_024_rejects_the_excluded_forms() {
 }
 
 #[test]
+fn fix_024_rejects_a_variable_a_clear_in_front_names() {
+    // `CLEAR … WITH` of the variable or of an offset of it, a `CLEAR` of an
+    // offset of a structure (type `c` over a component of type `n`): the
+    // variable is not initial when the second `CLEAR` runs.
+    for front in [
+        "CLEAR lv_a WITH 'A'.\n",
+        "CLEAR lv_a+2(1) WITH 'A'.\n",
+        "CLEAR lv_a(2) WITH NULL.\n",
+        "CLEAR LV_A+2.\n",
+    ] {
+        rejected_for(
+            &run(
+                R24,
+                &method(&format!("DATA lv_a TYPE c LENGTH 5.\n{front}CLEAR lv_a.\n")),
+                clear_removed(1),
+            ),
+            R24,
+            "in a `CLEAR` in front of the statement names `lv_a`",
+        );
+    }
+    // A `CLEAR` in front that names another variable is no obstacle.
+    accepted(
+        &run(
+            R24,
+            &method("DATA lv_a TYPE c LENGTH 5.\nCLEAR lv_ab+2(1) WITH 'A'.\nCLEAR lv_a.\n"),
+            clear_removed(1),
+        ),
+        &method("DATA lv_a TYPE c LENGTH 5.\nCLEAR lv_ab+2(1) WITH 'A'.\n"),
+    );
+    // An offset is no variable.
+    no24("DATA lv_a TYPE c LENGTH 5.\nCLEAR lv_a+2.\n", "Pattern 3");
+}
+
+#[test]
 fn fix_024_rejects_wrong_reports() {
     // The whole statement where only an element is needless.
     no24(
