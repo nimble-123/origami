@@ -27,7 +27,7 @@ CLASS lcl_demo IMPLEMENTATION.
     :,.
     lv_x = 2.
 
-    " the third period carries the comment and stays
+    " the third period carries the comment and the first two are glued to it: all stay
     LOOP AT lt_items INTO ls_item.
       ... " handle the item
     ENDLOOP.

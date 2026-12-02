@@ -272,7 +272,11 @@ const RULES: &[(&str, &str, &[&str])] = &[
             "macro-body",
         ],
     ),
-    ("ABAP-FIX-022", "EMPTY_COMMAND", &["comment", "macro-body"]),
+    (
+        "ABAP-FIX-022",
+        "EMPTY_COMMAND",
+        &["comment", "glued", "macro-body"],
+    ),
     (
         "ABAP-FIX-023",
         "EMPTY_SECTIONS",

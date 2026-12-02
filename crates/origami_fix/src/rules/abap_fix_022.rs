@@ -10,17 +10,36 @@ const ID: &str = "ABAP-FIX-022";
 
 pub fn edits(step: &Step) -> Vec<Edit> {
     let terms = Terms::new(step);
+    let statements = &step.statements;
     // the last statement that condition 1 does not take: the empty
     // statements behind it may be removed in the same step
-    let last = step
-        .statements
-        .iter()
-        .rposition(|stmt| !empty(&terms, stmt));
-    step.statements
+    let last = statements.iter().rposition(|stmt| !empty(&terms, stmt));
+    // conditions 1 and 2, read on the input of the step
+    let taken: Vec<bool> = statements
         .iter()
         .enumerate()
-        .filter_map(|(k, stmt)| edit(&terms, stmt, last.is_some_and(|l| l > k)))
-        .collect()
+        .map(|(k, stmt)| taken(&terms, stmt, last.is_some_and(|l| l > k)))
+        .collect();
+    // Condition 3, from the back: the token behind a statement is the first
+    // token of the first statement after it that conditions 1 and 2 do not
+    // take. Statements that they take and that follow each other directly
+    // have the same token behind them, so they are removed whole or not at all.
+    let mut behind: Option<usize> = None;
+    let mut edits = Vec::new();
+    for (k, stmt) in statements.iter().enumerate().rev() {
+        if !taken[k] {
+            behind = Some(stmt.start);
+        } else if behind.is_none_or(|i| !terms.glued(i)) {
+            edits.push(Edit {
+                rule: ID,
+                anchor: TokenIndex(stmt.start as u32),
+                range: stmt.clone(),
+                with: Vec::new(),
+            });
+        }
+    }
+    edits.reverse();
+    edits
 }
 
 /// Condition 1: every token is a `PERIOD`, `COLON` or `COMMA`.
@@ -29,29 +48,18 @@ fn empty(terms: &Terms, stmt: &Range<usize>) -> bool {
         .all(|i| matches!(terms.kind(i), PERIOD | COLON | COMMA))
 }
 
-/// The edit of `stmt`; `followed` says whether a statement that condition 1
-/// does not take stands after it.
-fn edit(terms: &Terms, stmt: &Range<usize>, followed: bool) -> Option<Edit> {
+/// Conditions 1 and 2; `followed` says whether a statement that condition 1
+/// does not take stands after `stmt`.
+fn taken(terms: &Terms, stmt: &Range<usize>, followed: bool) -> bool {
     // 1
     if !empty(terms, stmt) {
-        return None;
+        return false;
     }
     // 2
     let comments = |i: usize| {
         (i != stmt.start && terms.has_leading_comment(i)) || terms.has_trailing_comment(i)
     };
-    if stmt.clone().any(comments) {
-        return None;
-    }
-    if terms.has_leading_comment(stmt.start) && !followed {
-        return None;
-    }
-    Some(Edit {
-        rule: ID,
-        anchor: TokenIndex(stmt.start as u32),
-        range: stmt.clone(),
-        with: Vec::new(),
-    })
+    !stmt.clone().any(comments) && (followed || !terms.has_leading_comment(stmt.start))
 }
 
 #[cfg(test)]
@@ -83,12 +91,30 @@ mod tests {
             "\" next step\nlv_x = 2.\n",
             &[": , . → "],
         );
-        // the third period carries the comment and stays
-        case(
-            "LOOP AT lt_items INTO ls_item.\n  ... \" handle the item\nENDLOOP.\n",
-            "LOOP AT lt_items INTO ls_item.. \" handle the item\nENDLOOP.\n",
-            &[". → ", ". → "],
-        );
+        // the third period carries the comment and stays, glued to the second:
+        // all three stay (condition 3)
+        none("LOOP AT lt_items INTO ls_item.\n  ... \" handle the item\nENDLOOP.\n");
+    }
+
+    #[test]
+    fn removed_where_the_token_behind_is_not_glued() {
+        case("x = 1..\n", "x = 1.\n", &[". → "]);
+        case("...\ny = 2.\n", "\ny = 2.\n", &[". → ", ". → ", ". → "]);
+        case(":,.\n", "\n", &[": , . → "]);
+        case("...\n", "\n", &[". → ", ". → ", ". → "]);
+        case(". y = 2.\n", "y = 2.\n", &[". → "]);
+    }
+
+    #[test]
+    fn left_where_the_token_behind_is_glued() {
+        none("\" c\n.y = 2.\n");
+        none(".REPORT z.\n");
+        none("x = 1.\n.y = 2.\n");
+        none("x = 1..y = 2.\n");
+        none("...y = 2.\n");
+        none("... \" c\n");
+        none(":,.y = 1.\n");
+        none("x = 1.\n. \" c\n.y = 2.\n");
     }
 
     #[test]

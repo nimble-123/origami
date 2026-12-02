@@ -24,8 +24,9 @@ CLASS lcl_demo IMPLEMENTATION.
     " next step
     lv_x = 2.
 
-    " the third period carries the comment and stays
-    LOOP AT lt_items INTO ls_item.. " handle the item
+    " the third period carries the comment and the first two are glued to it: all stay
+    LOOP AT lt_items INTO ls_item.
+      ... " handle the item
     ENDLOOP.
 
     " statements that are not empty
