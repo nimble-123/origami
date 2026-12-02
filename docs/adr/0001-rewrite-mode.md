@@ -197,7 +197,7 @@ limits per rule.
 (`FINAL`, `FOR TESTING`, `RISK LEVEL`, `DURATION`, …), which ABAP Cleaner
 1.29.2 changes on the corpus; its line breaks are a matter for `format`.
 
-`UNUSED_PARAMETERS` and `UNUSED_VARIABLES` are planned as warnings without a
+`UNUSED_PARAMETERS` and `UNUSED_VARIABLES` are implemented as warnings without a
 change (ABAP-FIX-043 and 044, W006 and W007): origami reports a parameter or
 a local declaration that no token of its procedure mentions, and writes no
 TODO comment and deletes no declaration. `UNUSED_VARIABLES` takes only data

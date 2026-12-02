@@ -12,8 +12,10 @@ mod fix_classify;
 mod fix_compare;
 mod fix_compare_cds;
 mod fix_compare_comments;
+mod fix_compare_warn;
 mod fix_oracle;
 mod fix_oracle_cds;
+mod fix_oracle_warn;
 mod freq;
 mod idempotency;
 mod oracle;
@@ -76,6 +78,7 @@ fn main() -> ExitCode {
         ["freq", n] => freq::run(n.parse().unwrap_or(40)),
         ["oracle"] => oracle::run(),
         ["fix-oracle"] => fix_oracle::run(),
+        ["fix-oracle", "warnings"] => fix_oracle_warn::alone(),
         ["fix-compare", rest @ ..] => fix_compare::run(rest),
         ["bench-check", rest @ ..] => bench_check::run(rest),
         ["bench-compare"] => bench_compare::run(),
@@ -89,7 +92,7 @@ fn main() -> ExitCode {
         ["idempotency"] => idempotency::run(),
         ["ci", rest @ ..] => ci::run(rest),
         _ => Err(
-            "usage: cargo xtask <corpus fetch|corpus run [--hashes FILE]|corpus bless|explain FILE|explain --corpus|freq [N]|oracle|fix-oracle|fix-compare [work-dir]|bench-check [hyperfine.json...]|bench-compare [--report]|bench-fix [--report]|bench-matrix [--report]|release-diff [tag]|stress [n] [seed]|idempotency|ci [--full]>"
+            "usage: cargo xtask <corpus fetch|corpus run [--hashes FILE]|corpus bless|explain FILE|explain --corpus|freq [N]|oracle|fix-oracle [warnings]|fix-compare [work-dir]|bench-check [hyperfine.json...]|bench-compare [--report]|bench-fix [--report]|bench-matrix [--report]|release-diff [tag]|stress [n] [seed]|idempotency|ci [--full]>"
                 .into(),
         ),
     };

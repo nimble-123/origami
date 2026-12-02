@@ -116,8 +116,9 @@ pub(super) fn is_pair(step: &Step, i: usize, first: &str) -> bool {
             .is_some_and(|n| tokens[n].kind == WORD && text(n).eq_ignore_ascii_case("OF"))
 }
 
-/// The `BEGIN OF` minus the `END OF` outside brackets in a declaration.
-fn balance(step: &Step, stmt: &Range<usize>) -> i32 {
+/// The `BEGIN OF` minus the `END OF` outside brackets in a declaration, or
+/// in a range of tokens of one.
+pub(super) fn balance(step: &Step, stmt: &Range<usize>) -> i32 {
     let mut depth = 0;
     let mut sum = 0;
     for i in stmt.clone() {
