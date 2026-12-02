@@ -322,6 +322,23 @@ mod comment_tests {
     }
 
     #[test]
+    fn case_only_keeps_the_tokens_but_their_letter_case() {
+        // `CASE_ONLY` of fix-oracle (ABAP-FIX-038): words may change case,
+        // literals and string templates may not.
+        let a = lexed(&[(ID, "ls_x-countryname"), (P, ".")]);
+        let b = lexed(&[(ID, "ls_x-CountryName"), (P, ".")]);
+        assert!(same_code(&a, &b));
+        let c = lexed(&[(ID, "ls_x-CountryNames"), (P, ".")]);
+        assert!(!same_code(&a, &c));
+        let d = lexed(&[("String", "'countryname'"), (P, ".")]);
+        let e = lexed(&[("String", "'CountryName'"), (P, ".")]);
+        assert!(!same_code(&d, &e));
+        let f = lexed(&[("StringTemplate", "|countryname|"), (P, ".")]);
+        let g = lexed(&[("StringTemplate", "|CountryName|"), (P, ".")]);
+        assert!(!same_code(&f, &g));
+    }
+
+    #[test]
     fn created_pragmas_stand_where_their_pseudo_comments_were() {
         let a = lexed(&[
             (ID, "a"),
