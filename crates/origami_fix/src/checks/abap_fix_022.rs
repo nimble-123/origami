@@ -1,6 +1,6 @@
 //! ABAP-FIX-022: no empty statements.
 
-use super::terms::{fail, has_leading_comment, has_trailing_comment, kind, text};
+use super::terms::{fail, glued, has_leading_comment, has_trailing_comment, kind, text};
 use crate::{Edit, Transition, Violation};
 use origami_abap::kinds::{COLON, COMMA, PERIOD};
 
@@ -40,6 +40,26 @@ pub fn check(t: &Transition, edit: &Edit) -> Result<(), Violation> {
         return Err(fail(
             "Pattern 2: comments lead the statement and no statement that condition 1 does not take stands after it",
         ));
+    }
+    // Pattern 3: the token behind, the first token of the first statement
+    // after it that conditions 1 and 2 do not take, read on the input.
+    let last_real = step.statements.iter().rposition(|r| !empty(r));
+    let taken = |j: usize| {
+        let r = &step.statements[j];
+        empty(r)
+            && !r.clone().any(|k| {
+                has_trailing_comment(step, k) || (k != r.start && has_leading_comment(step, k))
+            })
+            && (!has_leading_comment(step, r.start) || last_real.is_some_and(|l| l > j))
+    };
+    if let Some(j) = (s + 1..step.statements.len()).find(|&j| !taken(j)) {
+        let k = step.statements[j].start;
+        if glued(step, k) {
+            return Err(fail(format!(
+                "Pattern 3: the token behind the statement, `{}`, is glued",
+                text(step, k)
+            )));
+        }
     }
 
     // The report: the whole statement removed, anchored at its first token.
