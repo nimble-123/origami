@@ -578,6 +578,8 @@ fn registry_holds_the_specified_rules() {
             "ABAP-FIX-015",
             "ABAP-FIX-016",
             "ABAP-FIX-017",
+            "ABAP-FIX-018",
+            "ABAP-FIX-019",
             "ABAP-FIX-020",
             "ABAP-FIX-021",
             "ABAP-FIX-022",
@@ -600,8 +602,8 @@ fn registry_holds_the_specified_rules() {
     );
     assert!(origami_fix::rule("ABAP-FIX-001").is_some());
     // not planned, not specified as rules
-    assert!(origami_fix::rule("ABAP-FIX-018").is_none());
-    assert!(origami_fix::rule("ABAP-FIX-019").is_none());
+    assert!(origami_fix::rule("ABAP-FIX-035").is_none());
+    assert!(origami_fix::rule("ABAP-FIX-036").is_none());
 }
 
 // ---- F.4 ---------------------------------------------------------------------

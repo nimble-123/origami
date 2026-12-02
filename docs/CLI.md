@@ -270,6 +270,8 @@ abap_release = "7.54"
 | [ABAP-FIX-015](REWRITES.md#abap-fix-015-explicit-type-length-and-decimals-in-declarations) | explicit type, length and decimals in declarations | `DATA lv_text(30).` becomes `DATA lv_text TYPE c LENGTH 30.` |
 | [ABAP-FIX-016](REWRITES.md#abap-fix-016-additions-of-class--definition-in-the-documented-order) | additions of `CLASS … DEFINITION` in the documented order | `CLASS c DEFINITION FOR TESTING FINAL.` becomes `CLASS c DEFINITION FINAL FOR TESTING.` |
 | [ABAP-FIX-017](REWRITES.md#abap-fix-017-expectation-in-front-of-the-actual-value-in-cl_abap_unit_assert-calls) | expectation in front of the actual value in `cl_abap_unit_assert` calls, where the order of evaluation cannot matter | `…=>assert_equals( act = a exp = 1 ).` becomes `…=>assert_equals( exp = 1 act = a ).` |
+| [ABAP-FIX-018](REWRITES.md#abap-fix-018-assert_true-and-assert_false-instead-of-assert_equals) | **proof basis: released SAP class** (`CL_ABAP_UNIT_ASSERT`, ADR 0001); `assert_true` and `assert_false` instead of `assert_equals` with `abap_true` or `abap_false`, for a named data object as `act` | `…=>assert_equals( exp = abap_true act = lv_flag ).` becomes `…=>assert_true( lv_flag ).` |
+| [ABAP-FIX-019](REWRITES.md#abap-fix-019-assert_subrc-instead-of-assert_equals) | **proof basis: released SAP class** (`CL_ABAP_UNIT_ASSERT`, ADR 0001); `assert_subrc` instead of `assert_equals` on `sy-subrc`, for a number as `exp` | `…=>assert_equals( exp = 0 act = sy-subrc ).` becomes `…=>assert_subrc( ).` |
 | [ABAP-FIX-020](REWRITES.md#abap-fix-020-string-template-instead-of-a-concatenation-with-) | string template instead of a concatenation with `&&` | `lv_x = 'Name: ' && lv_name.` becomes `lv_x = \|Name: { lv_name }\|.` |
 | [ABAP-FIX-021](REWRITES.md#abap-fix-021-component-values-common-to-all-rows-of-value-in-front-of-the-rows) | component values common to all rows of `VALUE` in front of the rows | `VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) )` becomes `VALUE #( a = 1 ( b = 2 ) ( b = 3 ) )` |
 | [ABAP-FIX-022](REWRITES.md#abap-fix-022-no-empty-statements) | no empty statements | `lv_x = 1..` becomes `lv_x = 1.` |
@@ -299,7 +301,7 @@ abap_release = "7.54"
   ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
   ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006,
   ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011,
-  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, CDS-FIX-001``. So is a `rules` value that is not a list of
+  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-018, ABAP-FIX-019, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, CDS-FIX-001``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
 * `abap_release` is the ABAP release the code must compile against:

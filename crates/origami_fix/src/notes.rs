@@ -53,6 +53,14 @@ pub const REWRITE_NOTES: &[(&str, &str)] = &[
         "expectation put in front of the actual value in a cl_abap_unit_assert call",
     ),
     (
+        "ABAP-FIX-018",
+        "assert_equals with abap_true or abap_false replaced by assert_true or assert_false",
+    ),
+    (
+        "ABAP-FIX-019",
+        "assert_equals on sy-subrc replaced by assert_subrc",
+    ),
+    (
         "ABAP-FIX-020",
         "concatenation with && replaced by a string template",
     ),

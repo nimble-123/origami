@@ -215,6 +215,34 @@ const RULES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "ABAP-FIX-018",
+        "ASSERT_EQUALS_BOOLEAN",
+        &[
+            "act-expression",
+            "act-generic",
+            "act-literal",
+            "act-system-field",
+            "parameter",
+            "comment",
+            "local-class",
+            "abap-constant",
+            "macro-body",
+        ],
+    ),
+    (
+        "ABAP-FIX-019",
+        "ASSERT_EQUALS_SUBRC",
+        &[
+            "exp-not-number",
+            "side-effect",
+            "parameter",
+            "exporting",
+            "comment",
+            "local-class",
+            "macro-body",
+        ],
+    ),
+    (
         "ABAP-FIX-020",
         "STRING_TEMPLATE",
         &[
@@ -908,6 +936,10 @@ fn classify_macro(id: &str, o: &Stmt, c: &Stmt) -> &'static str {
             z.sort_unstable();
             a != b && x == z
         }
+        // the call of `assert_equals` that ABAP Cleaner replaced
+        "ABAP-FIX-018" | "ABAP-FIX-019" => {
+            x.matches("ASSERT_EQUALS").count() > y.matches("ASSERT_EQUALS").count()
+        }
         "ABAP-FIX-020" => words(&b, "&&") < words(&a, "&&") && y.contains('|'),
         // the statement the rule writes, in the words of the body
         "ABAP-FIX-027" | "ABAP-FIX-028" => {
@@ -1572,6 +1604,16 @@ mod tests {
                 "ABAP-FIX-017",
                 "cl_abap_unit_assert=>assert_equals( act = &1 exp = &2 ).",
                 "cl_abap_unit_assert=>assert_equals( exp = &2 act = &1 ).",
+            ),
+            (
+                "ABAP-FIX-018",
+                "cl_abap_unit_assert=>assert_equals( exp = abap_true act = &1 ).",
+                "cl_abap_unit_assert=>assert_true( &1 ).",
+            ),
+            (
+                "ABAP-FIX-019",
+                "cl_abap_unit_assert=>assert_equals( exp = 0 act = sy-subrc ).",
+                "cl_abap_unit_assert=>assert_subrc( ).",
             ),
             ("ABAP-FIX-020", "&1 = &2 && 'a'.", "&1 = |{ &2 }a|."),
             ("ABAP-FIX-022", "&1 = 1..", "&1 = 1."),

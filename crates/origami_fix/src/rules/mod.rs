@@ -32,6 +32,8 @@ mod abap_fix_014;
 mod abap_fix_015;
 mod abap_fix_016;
 mod abap_fix_017;
+mod abap_fix_018;
+mod abap_fix_019;
 mod abap_fix_020;
 mod abap_fix_021;
 mod abap_fix_022;
@@ -52,6 +54,7 @@ mod abap_fix_041;
 mod abap_fix_042;
 mod abap_fix_043;
 mod abap_fix_044;
+mod assert_call;
 mod blocks;
 pub(crate) mod cds_fix_001;
 mod e5;
@@ -98,6 +101,8 @@ pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
     ("ABAP-FIX-015", abap_fix_015::edits, None),
     ("ABAP-FIX-016", abap_fix_016::edits, None),
     ("ABAP-FIX-017", abap_fix_017::edits, None),
+    ("ABAP-FIX-018", abap_fix_018::edits, None),
+    ("ABAP-FIX-019", abap_fix_019::edits, None),
     ("ABAP-FIX-020", abap_fix_020::edits, None),
     ("ABAP-FIX-021", abap_fix_021::edits, None),
     ("ABAP-FIX-022", abap_fix_022::edits, None),

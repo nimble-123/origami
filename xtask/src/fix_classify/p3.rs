@@ -138,7 +138,7 @@ const METHODS_017: &[(&[&str], &[&str])] = &[
 ];
 
 /// The names and the values of an assignment list.
-fn list(s: &Stmt, range: Range<usize>) -> Option<Vec<(usize, Range<usize>)>> {
+pub(super) fn list(s: &Stmt, range: Range<usize>) -> Option<Vec<(usize, Range<usize>)>> {
     let names: Vec<usize> = s
         .at_depth_0(range.clone())
         .into_iter()
@@ -158,7 +158,7 @@ fn list(s: &Stmt, range: Range<usize>) -> Option<Vec<(usize, Range<usize>)>> {
     Some(out)
 }
 
-fn is_constant(s: &Stmt, r: &Range<usize>) -> bool {
+pub(super) fn is_constant(s: &Stmt, r: &Range<usize>) -> bool {
     r.len() == 1
         && match s.kind(r.start) {
             CHAR_LITERAL | STRING_LITERAL => {
@@ -175,7 +175,7 @@ fn is_constant(s: &Stmt, r: &Range<usize>) -> bool {
         }
 }
 
-fn is_data_object(s: &Stmt, r: &Range<usize>) -> bool {
+pub(super) fn is_data_object(s: &Stmt, r: &Range<usize>) -> bool {
     !r.is_empty() && data_object_end(s, r.start) == Some(r.end)
 }
 

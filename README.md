@@ -120,6 +120,8 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-015 | `DATA lv_text(30).` becomes `DATA lv_text TYPE c LENGTH 30.` (implicit type, length and decimals written out) |
 | ABAP-FIX-016 | `CLASS c DEFINITION FOR TESTING FINAL.` becomes `CLASS c DEFINITION FINAL FOR TESTING.` (the additions in the documented order) |
 | ABAP-FIX-017 | `cl_abap_unit_assert=>assert_equals( act = a exp = b ).` becomes `… ( exp = b act = a ).` (the expectation first, where the order of evaluation cannot matter) |
+| ABAP-FIX-018 | `cl_abap_unit_assert=>assert_equals( exp = abap_true act = lv_flag ).` becomes `…=>assert_true( lv_flag ).` (also `abap_false`; proof basis: released SAP class, see ADR 0001) |
+| ABAP-FIX-019 | `cl_abap_unit_assert=>assert_equals( exp = 0 act = sy-subrc ).` becomes `…=>assert_subrc( ).` (a number other than 0 stays as `exp`; proof basis: released SAP class, see ADR 0001) |
 | ABAP-FIX-020 | `lv_x = 'Name: ' && lv_name.` becomes `lv_x = \|Name: { lv_name }\|.` (a string template instead of a concatenation) |
 | ABAP-FIX-021 | `VALUE #( ( a = 1 b = 2 ) ( a = 1 b = 3 ) )` becomes `VALUE #( a = 1 ( b = 2 ) ( b = 3 ) )` (what every row has, in front of the rows) |
 | ABAP-FIX-022 | `lv_x = 1..` becomes `lv_x = 1.` (empty statements removed) |

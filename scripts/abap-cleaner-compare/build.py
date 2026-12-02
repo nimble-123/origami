@@ -189,7 +189,7 @@ CHECK_IN_LOOP CHECK_OUTSIDE_LOOP EXIT_OUTSIDE_LOOP IF_BLOCK_AT_LOOP_END IF_BLOCK
 CHAIN_OF_ONE DECLARATION_CHAIN ESCAPE_CHAR_FOR_PARAMS EMPTY_SECTIONS IMPLICIT_TYPE
 NEEDLESS_CLEAR CLASS_DEFINITION EMPTY_COMMAND NEEDLESS_PARENTHESES EXPORTING_KEYWORD
 RECEIVING_KEYWORD COMMENT_TYPE END_OF_COMMENT PSEUDO_COMMENT
-ASSERT_PARAMETER_ORDER ASSERT_EQUALS_BOOLEAN ASSERT_EQUALS_SUBRC DDL_ANNO_NESTING
+ASSERT_PARAMETER_ORDER DDL_ANNO_NESTING
 CAMEL_CASE_NAME TYPO UNUSED_PARAMETERS UNUSED_VARIABLES
 """.split()
 
@@ -228,6 +228,10 @@ FIX = {
         "The additions of CLASS ... DEFINITION are put in the documented order; the line breaks are a matter for formatting."),
     "ASSERT_PARAMETER_ORDER": ("fixed", ["ABAP-FIX-017"],
         "The expectation is put in front of the actual value in cl_abap_unit_assert calls, where the order of evaluation cannot matter."),
+    "ASSERT_EQUALS_BOOLEAN": ("fixed", ["ABAP-FIX-018"],
+        "Proof basis: released SAP class. Rests on the behaviour of CL_ABAP_UNIT_ASSERT, documented or tested on a system; assert_equals( exp = abap_true ) becomes assert_true( ) and abap_false assert_false( ), only with a named data object as act."),
+    "ASSERT_EQUALS_SUBRC": ("fixed", ["ABAP-FIX-019"],
+        "Proof basis: released SAP class. Rests on the behaviour of CL_ABAP_UNIT_ASSERT, documented or tested on a system; assert_equals( act = sy-subrc ) becomes assert_subrc( ), only with a number as exp."),
     "STRING_TEMPLATE": ("fixed", ["ABAP-FIX-020"],
         "A concatenation with && becomes a string template when it holds a text literal and a data object; calls and text-only runs are left."),
     "VALUE_STATEMENT": ("fixed", ["ABAP-FIX-021"],
@@ -278,10 +282,6 @@ FIX = {
         "Moving a declaration changes from where a local name hides an attribute."),
     "ASSERT_CLASS": ("unplanned", [],
         "Replaces ASSERT by a project's own class, with different behaviour."),
-    "ASSERT_EQUALS_BOOLEAN": ("planned", ["ABAP-FIX-018"],
-        "Proof basis: released SAP class. Rests on the behaviour of CL_ABAP_UNIT_ASSERT, documented or tested on a system; only a variable as act."),
-    "ASSERT_EQUALS_SUBRC": ("planned", ["ABAP-FIX-019"],
-        "Proof basis: released SAP class. Rests on the behaviour of CL_ABAP_UNIT_ASSERT, documented or tested on a system; only a number as exp."),
     "ABAP_DOC_LANG": ("unplanned", [],
         "Whether lang=\"en\" names the original language is not in the file; removing it loses documented information or hides a syntax check warning."),
     "ABAP_DOC_PARAMETERS": ("unplanned", [],
