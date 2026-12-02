@@ -10249,6 +10249,27 @@ run on 2026-12-02, for the specification:
 The keys not listed are expected at 0. Every difference is a statement
 only ABAP Cleaner changes. The 1,964 files are those of `rules.tsv`.
 
+Results, 2026-12-02, with the implementation (the three proofs of ADR 0001):
+
+* `cargo xtask fix-oracle` over the 1,920 files: 149 rewrites by
+  ABAP-FIX-018 in 35 files and 55 by ABAP-FIX-019 in 8 files, as above; both
+  keep the statement type (`Call`), 28,455 rewrites with all thirty-eight
+  rewrite rules together, abaplint compares 1,410 files and 6,098 outputs;
+  0 problems, and 0 for the warning rules and the CDS rule.
+* `cargo xtask fix-compare`: ABAP Cleaner changes 61 files with
+  ABAP-FIX-018 and origami 35; 175 statements differ, `act-expression` 172
+  and `act-generic` 3, as expected, and the other keys count 0; the 149
+  statements origami rewrites are the ones ABAP Cleaner rewrites the same
+  way. For ABAP-FIX-019 both change the same 8 files, no statement differs.
+  0 unexplained. The keys are read from the tokens in
+  `xtask/src/fix_classify/p7.rs`, with unit tests.
+* `cargo xtask stress 20000` with 25 odd seeds from 1 to 49 (500,000 mutated
+  inputs): no failure, no input that is not idempotent, and no W005 of
+  ABAP-FIX-018 or 019. The W005 that the seeds show (37 inputs) belong to
+  ABAP-FIX-022 (32), 025 (1), 028 (1), 009 (2, seeds 45 and 47) and 027 (1,
+  seed 47); on mutated input the checks of those rules withdraw a rewrite and
+  the file is kept as written.
+
 Not verified:
 
 * From which release `ASSERT_TRUE`, `ASSERT_FALSE` and `ASSERT_SUBRC`
