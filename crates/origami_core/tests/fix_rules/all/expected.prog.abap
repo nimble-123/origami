@@ -306,7 +306,7 @@ CLASS lcl_text IMPLEMENTATION.
 ENDCLASS.
 
 " ABAP-FIX-032: text that the formatter indents
-" and a second line of it
+" and a second line of it, separate from the first
 DATA gv_note TYPE string.
 * kept: code
 * gv_note = 'x'.

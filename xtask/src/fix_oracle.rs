@@ -350,7 +350,7 @@ const RECLOSING: &[&str] = &["ABAP-FIX-030", "ABAP-FIX-031"];
 /// The rules that change only comments (E3): in their run, the output has
 /// the tokens of the input, comments left out (and so the statement types,
 /// compared one by one).
-const COMMENTS_ONLY: &[&str] = &["ABAP-FIX-032", "ABAP-FIX-033"];
+const COMMENTS_ONLY: &[&str] = &["ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-039"];
 
 /// The rules that create pragmas for pseudo comments (E3): in their run, the
 /// output has the tokens of the input and new pragmas, each directly in

@@ -120,7 +120,7 @@ const WORDS: &[&str] = &[
 ];
 
 /// A blank of the code-like test: a blank or a tab.
-fn blank(c: char) -> bool {
+pub(super) fn blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
@@ -131,7 +131,7 @@ fn word_char(c: char) -> bool {
 
 /// Whether the content `k` of a comment line looks like code (conditions 1
 /// to 7).
-fn code_like(k: &str) -> bool {
+pub(super) fn code_like(k: &str) -> bool {
     let chars: Vec<char> = k.chars().collect();
     let at = |i: isize| usize::try_from(i).ok().and_then(|i| chars.get(i)).copied();
     // 1
@@ -207,7 +207,7 @@ fn code_like(k: &str) -> bool {
 }
 
 /// Whether the line is generated (the Workbench writes and regenerates it).
-fn generated(line: &str) -> bool {
+pub(super) fn generated(line: &str) -> bool {
     ["*\"", "*&", "* <SIGNATURE>", "* | ", "* +-"]
         .iter()
         .any(|p| line.starts_with(p))
