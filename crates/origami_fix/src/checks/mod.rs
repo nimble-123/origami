@@ -48,10 +48,13 @@ mod abap_fix_034;
 mod abap_fix_040;
 mod abap_fix_041;
 mod abap_fix_042;
+mod abap_fix_043;
+mod abap_fix_044;
 mod cds_fix_001;
 mod context;
 mod e5;
 mod terms;
+mod warnings;
 
 use crate::cds::CdsCheckFn;
 use crate::{CheckFn, FindingCheckFn};
@@ -102,4 +105,7 @@ pub static CDS_CHECKS: &[(&str, CdsCheckFn)] = &[("CDS-FIX-001", cds_fix_001::ch
 /// Every check of a warning rule by rule ID, in ID order. A warning rule
 /// without an entry reports nothing: each of its findings is withdrawn
 /// (W005).
-pub static WARNING_CHECKS: &[(&str, FindingCheckFn)] = &[];
+pub static WARNING_CHECKS: &[(&str, FindingCheckFn)] = &[
+    ("ABAP-FIX-043", abap_fix_043::check),
+    ("ABAP-FIX-044", abap_fix_044::check),
+];
