@@ -1217,7 +1217,23 @@ each of the ten, so U4 (T3 to T5), U5 as far as the condition goes (T6 to
 T10) and U6 (T1, T2) hold on that release. T11, run the same day: the
 class does not activate, with the syntax error that the type `STRING` of
 `LV_TEXT` is not compatible with the type `C(1)` of `ACT`; `ACT` of
-`ASSERT_TRUE` is typed completely (U5). Not run yet: R1 (the signatures).
+`ASSERT_TRUE` is typed completely (U5).
+
+R1, read the same day on the same system (the class's public section):
+
+| Method | Input parameters | Preferred | Returning |
+|---|---|---|---|
+| `ASSERT_EQUALS` | `VALUE(act) TYPE any`, `VALUE(exp) TYPE any`, `ignore_hash_sequence TYPE abap_bool DEFAULT abap_false`, `tol TYPE f OPTIONAL`, `msg`, `level`, `quit` | none | `VALUE(assertion_failed) TYPE abap_bool` |
+| `ASSERT_TRUE`, `ASSERT_FALSE` | `VALUE(act) TYPE abap_bool`, `msg`, `level`, `quit` | none | the same |
+| `ASSERT_SUBRC` | `VALUE(exp) TYPE sysubrc DEFAULT 0`, `VALUE(act) TYPE sysubrc DEFAULT sy-subrc`, `msg`, `level`, `quit`, `symsg TYPE symsg OPTIONAL` | `act` | the same |
+
+In all four, `msg` is `TYPE csequence OPTIONAL`, `level` is `TYPE int1
+DEFAULT if_abap_unit_constant=>severity-medium` and `quit` is `TYPE int1
+DEFAULT if_abap_unit_constant=>quit-test`. This is what R1 expected, with
+two additions: `ASSERT_EQUALS` has `ignore_hash_sequence` next to `tol`,
+and `ASSERT_SUBRC` has `symsg`. Neither `tol` nor `ignore_hash_sequence`
+exists on the three other methods, so a call that passes one of them has
+no counterpart there. With this, R1 and T1 to T11 are all run.
 
 ## ABAP
 
@@ -10108,9 +10124,6 @@ only ABAP Cleaner changes. The 1,964 files are those of `rules.tsv`.
 
 Not verified:
 
-* What section "Rules that rest on a released SAP class" marks as
-  undocumented and R1 would settle: the signatures. T1 to T11 have been
-  run (results there).
 * From which release `ASSERT_TRUE`, `ASSERT_FALSE` and `ASSERT_SUBRC`
   exist. The keyword documentation does not date them; the rules follow
   ABAP Cleaner, which requires no release.
