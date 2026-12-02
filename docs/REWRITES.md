@@ -1214,8 +1214,10 @@ package 1. The methods that failed: `t02_equals_exp_0`,
 `t04_subrc_default_on_4`, `t06_true_undefined`, `t07_false_undefined` and
 `t08_true_lower_x`; the other five passed. That is the expected result for
 each of the ten, so U4 (T3 to T5), U5 as far as the condition goes (T6 to
-T10) and U6 (T1, T2) hold on that release. Not run yet: R1 (the
-signatures) and T11 (the complete typing of `ACT`).
+T10) and U6 (T1, T2) hold on that release. T11, run the same day: the
+class does not activate, with the syntax error that the type `STRING` of
+`LV_TEXT` is not compatible with the type `C(1)` of `ACT`; `ACT` of
+`ASSERT_TRUE` is typed completely (U5). Not run yet: R1 (the signatures).
 
 ## ABAP
 
@@ -10107,8 +10109,8 @@ only ABAP Cleaner changes. The 1,964 files are those of `rules.tsv`.
 Not verified:
 
 * What section "Rules that rest on a released SAP class" marks as
-  undocumented and R1 and T11 would settle: the signatures, and the
-  complete typing of `ACT`. T1 to T10 have been run (results there).
+  undocumented and R1 would settle: the signatures. T1 to T11 have been
+  run (results there).
 * From which release `ASSERT_TRUE`, `ASSERT_FALSE` and `ASSERT_SUBRC`
   exist. The keyword documentation does not date them; the rules follow
   ABAP Cleaner, which requires no release.
