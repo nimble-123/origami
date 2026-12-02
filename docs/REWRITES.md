@@ -727,7 +727,11 @@ engine stage **E3**.
   from the output. Such a statement holds no `PRAGMA` (an edit never
   removes one), and it opens or closes no block (section "Terms",
   "Blocks"), except the closer of a re-closed block (E2b, below). The edits
-  of other statements may stand directly in front of or after it.
+  of other statements may stand directly in front of or after it. The
+  token that stays behind it keeps its `glued` flag (F.2), now towards the
+  token that stays in front of it: a glued token is written directly
+  behind that token, and behind a comment or as the first token of the
+  file it cannot be glued, so the edit fails F.2.
 * **Split.** A sequence may hold periods: a new token with the text `.`,
   or a `COMMA` of the range kept as a period, a **converted comma**, the
   only kept token whose text changes (to `.`, kind `PERIOD`); it keeps its
@@ -5716,6 +5720,19 @@ Minimum release: none. The rule needs engine stage E2 (removed statements).
    condition 1 does not take stands after it in the file (the statements of
    condition 1 behind it may be removed in the same step, so only such a
    statement is sure to keep a token behind it).
+3. The token behind the statement is not glued (section "Terms"), or
+   there is none. The **token behind** a statement is the first token of
+   the first statement after it that conditions 1 and 2 do not take; there
+   is none when conditions 1 and 2 take every statement after it. The
+   statements in between may be removed in the same step, so the token
+   behind is the first token that is sure to stay. Conditions 1 and 2 do
+   not depend on condition 3: empty statements that conditions 1 and 2
+   take and that follow each other directly have the same token behind
+   them, and the rule removes all of them or none.
+
+The three conditions are read on the input of the step. The check (F.3)
+tests them there, as the rule does, without looking at the other edits of
+the step.
 
 **After.** The edit names the whole statement, its period included, with an
 empty sequence (a removed statement, section "Edits"); its anchor is the
@@ -5745,12 +5762,40 @@ tokens" needs: an end-of-line comment behind a removed period would have
 to move to another line; ABAP Cleaner moves it to the line before or onto
 a line of its own (lines 87 to 110), origami leaves the statement.
 
+Condition 3 asks for what F.2 needs. The token behind a removed statement
+keeps its `glued` flag and follows the token in front of the statement
+(section "Edits", "Removed statement"). A token glued to the removed
+period would be glued to that token. Behind a comment (`" c` ⏎ `.y = 2.`)
+or at the start of the file (`.REPORT z.`) that cannot be written: the
+edit fails F.2, and the fallback discards the edits of the whole file
+(W005). Elsewhere the token joins the line in front: `x = 1.` ⏎ `.y = 2.`
+would become `x = 1.y = 2.`, and `format` never separates glued tokens.
+The token in front of the statement does not matter: a token behind that
+is not glued keeps the blanks or line break in front of it, and `format`
+puts each statement on its own line. Only the token that stays counts. In
+`...` the second and third periods are glued to the period before them,
+but they go in the same step, and the token behind them starts the next
+line. In `... " comment` the third period stays (condition 2) and is glued
+to the second, so all three stay; removing the first two would write
+`LOOP AT lt_items INTO ls_item.. " handle the item`. Empty statements
+that follow each other are decided together, so the rule and its check
+decide each from the input alone, in no order. Removing only the front of
+such a run would help only where a blank or line break separates two of
+its periods (`. ..y = 2.`); the corpus has no such code. Whether ABAP reads a period glued to
+the token after it is not documented (see "Verification"); the rule
+leaves such code as it is either way.
+
 **Excluded, and why:**
 
 * A statement with an end-of-line comment or a comment inside it (`...
   " placeholder`): condition 2.
 * A statement that holds a pragma (`##NEEDED.`) or any other token:
   condition 1.
+* Empty statements whose token behind is glued: `.y = 2.` behind another
+  statement or behind a comment line, `.REPORT z.` at the start of the
+  file (the first token of a file is never glued, so it could not stay
+  glued), `x = 1..y = 2.`, `...y = 2.`, `:,.y = 1.`, and the first two
+  periods of `... " comment`: condition 3.
 * Macro bodies: verbatim (F.5).
 
 **Examples.**
@@ -5780,8 +5825,18 @@ LOOP AT lt_items INTO ls_item.
 ENDLOOP.
 ```
 
-The first two periods of `...` in the last block are removed; the third
-carries the comment and stays.
+The third period of `...` in this block carries the comment and stays. It
+is glued to the second, so the first two stay as well (condition 3).
+
+```abap
+lv_x = 1.
+.lv_x = 2.                                " glued to the period: condition 3
+
+" next step
+.lv_x = 2.                                " the same behind a comment line
+
+lv_x = 1..lv_x = 2.                       " the same in one line
+```
 
 **Interaction.** None: no other rule writes or reads empty statements.
 ABAP-FIX-003 leaves `:,.` (it has a comma).
@@ -5791,10 +5846,20 @@ ABAP-FIX-003 leaves `:,.` (it has a comma).
 * `comment`: ABAP Cleaner removes an empty statement that carries an
   end-of-line comment and moves the comment (condition 2). On the corpus
   15, each the third period of `... " comment`.
+* `glued`: ABAP Cleaner removes an empty statement whose token behind is
+  glued (condition 3) and writes that token in its place: `x = 1.` ⏎
+  `.y = 2.` becomes `x = 1.` ⏎ `y = 2.`, `x = 1. .y = 2.` becomes
+  `x = 1.y = 2.`, `.REPORT z.` becomes `REPORT z.`. On the corpus 28: the
+  first two periods of 14 of the 15 statements of `comment`, whose third
+  period is glued to the second (`... "No implementation added` in the
+  cheat sheets). In the fifteenth (abap2xlsx, `zcl_excel_graph`) blanks
+  separate the periods, and origami removes the first.
 * `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
   changes a verbatim region (F.5). Expected: 0.
-* Same in both: 133 statements in 17 files, almost all the periods of
+* Same in both: 105 statements in 16 files, almost all the periods of
   `...` placeholders, and the second period of `x = 1..`, `ENDIF..`.
+  Before condition 3 these were 133 in 17; the difference are the 28 of
+  `glued`.
 
 ### ABAP-FIX-023: No empty visibility sections
 
@@ -10399,7 +10464,7 @@ of one to one. What was run on 2026-12-01, for the specification:
 
 | Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | Statements it changes (1,920) | Same in origami | Expected differences |
 |---|---|---:|---:|---:|---|
-| ABAP-FIX-022 | `EMPTY_COMMAND` | 17 / 17 | 148 | 133 | `comment` 15 |
+| ABAP-FIX-022 | `EMPTY_COMMAND` | 17 / 17 | 148 | 105 | `comment` 15, `glued` 28 |
 | ABAP-FIX-023 | `EMPTY_SECTIONS` | 236 / 235 | 353 | 332 | `include-warning` 21 |
 | ABAP-FIX-024 | `NEEDLESS_CLEAR` | 16 / 16 | 14, and 9 comments | 14 | `end-of-procedure` 9 |
 | ABAP-FIX-025 | `DECLARATION_CHAIN` | 716 / 715 | 3,449 | 3,345 | `structure` 97, `complex` 6 (one statement not mapped) |
@@ -10416,6 +10481,20 @@ Not verified:
 * ABAP-FIX-022: a statement of a lone period is not described in the
   documentation; the rule rests on such a statement having no token that
   could act. abaplint does not parse `:,.`.
+* ABAP-FIX-022, condition 3: whether ABAP reads a period glued to the
+  token after it (`.lv_x = 2.`) is not documented. ABAP Cleaner removes
+  such a period (`glued`); origami leaves it either way. A test for the
+  owner's system: if the syntax check accepts this program and it writes
+  2, a period glued to the next token is valid ABAP.
+
+  ```abap
+  REPORT z_glued_period.
+  DATA lv_x TYPE i.
+  lv_x = 1.
+  " a comment line
+  .lv_x = 2.
+  WRITE lv_x.
+  ```
 * ABAP-FIX-023: the two exclusions for global classes are ABAP Cleaner's
   (a message of the syntax check and an ADT error it quotes), not the
   documentation's; whether a global final class may omit both sections in
