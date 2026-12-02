@@ -49,8 +49,25 @@ references for statement coverage, test cases and layout conventions:
 | abaplint (`@abaplint/core`) | 2.120.112 | MIT |
 | ABAP Cleaner | 1.29.2 | Apache-2.0 |
 
-No source code was copied. Test inputs taken from abaplint are listed below
-with their license. (None so far.)
+No source code was copied. Data was taken over from ABAP Cleaner; it is
+listed in the section "ABAP Cleaner (data)" below. Test inputs taken from
+abaplint are listed below with their license. (None so far.)
+
+## ABAP Cleaner (data)
+
+`origami_fix` ships data files taken from ABAP Cleaner
+(https://github.com/SAP/abap-cleaner), tag `v1.29.2`, and reads them at
+build time. They are licensed under the Apache License 2.0
+(`SPDX-License-Identifier: Apache-2.0`), Copyright 2023 SAP SE or an SAP
+affiliate company and ABAP cleaner contributors (ABAP Cleaner's
+`REUSE.toml`); a copy of the licence is in `LICENSE-APACHE`. These files are
+under Apache-2.0 only, not under origami's "MIT OR Apache-2.0". Each file's
+first line, which starts with `#`, repeats the source, the licence, the
+copyright and what was changed.
+
+| File in `crates/origami_fix/data/` | Taken from (`com.sap.adt.abapcleaner/resources/`) | Changed |
+|---|---|---|
+| `abap_cleaner_typos.tsv` | `frequent_typos_english.txt` | the 106 lines without a correction left out; the first line added |
 
 ## Test corpus
 

@@ -258,18 +258,20 @@ fn word_char(c: char) -> bool {
 
 /// Whether line `l` is generated: one of the starts, or exactly `* |` (the
 /// line `* | ` with its trailing blank lost).
-fn generated(l: &str) -> bool {
+pub(super) fn generated(l: &str) -> bool {
     GENERATED.iter().any(|g| l.starts_with(g)) || l == "* |"
 }
 
 /// The first condition by which line `l` is code-like, or `None`.
 fn code_like(l: &str) -> Option<u8> {
-    let k: Vec<char> = l
-        .trim_start_matches('*')
-        .trim_matches(blank)
-        .chars()
-        .collect();
-    let ks: String = k.iter().collect();
+    content_code_like(l.trim_start_matches('*').trim_matches(blank))
+}
+
+/// The first of the conditions 1 to 7 that holds for the content `ks` of a
+/// comment (without blanks at both ends), or `None`. ABAP-FIX-039 tests its
+/// comments by them too.
+pub(super) fn content_code_like(ks: &str) -> Option<u8> {
+    let k: Vec<char> = ks.chars().collect();
     // 1.
     if k.first() == Some(&'"') {
         return Some(1);
