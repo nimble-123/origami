@@ -40,6 +40,7 @@ mod abap_fix_031;
 mod abap_fix_032;
 mod abap_fix_033;
 mod abap_fix_034;
+mod abap_fix_039;
 mod blocks;
 pub(crate) mod cds_fix_001;
 mod end_blocks;
@@ -102,4 +103,5 @@ pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
         abap_fix_034::edits,
         Some(Release::new(7, 2)),
     ),
+    ("ABAP-FIX-039", abap_fix_039::edits, None),
 ];

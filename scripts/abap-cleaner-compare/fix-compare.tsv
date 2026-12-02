@@ -32,5 +32,6 @@ ABAP-FIX-031	IF_BLOCK_AT_METHOD_END	82	80	1842	29	0	70	0	line-count 47, abap-boo
 ABAP-FIX-032	COMMENT_TYPE	596	561	1667	29	0	2278	0	code-like 2210, generated 0, in-statement 0, text-heuristic 68	7695	5553	5485
 ABAP-FIX-033	END_OF_COMMENT	54	53	1890	29	0	2	0	far 2, fuzzy 0	340	338	338
 ABAP-FIX-034	PSEUDO_COMMENT	61	58	1886	29	0	8	0	mid-statement 3, several-blanks 5, comment-line 0, cleaner-only-id 0, system-only-id 0	684	676	676
+ABAP-FIX-039	TYPO	73	51	1861	29	0	38	0	code-like 9, british 6, literal-todo 23, message-todo 0, abap-doc 0, not-english 0	106	91	91
 CDS-FIX-001	DDL_ANNO_NESTING	94	30	96	1	0	260	0	sort 257, array-element 1, file-kind 2, comment 0	304	178	44
 CDS-FIX-001-keep	DDL_ANNO_NESTING (SortOrder keep as is)	31	30	187	1	0	2	0	sort 0, array-element 1, file-kind 1, comment 0	179	178	177

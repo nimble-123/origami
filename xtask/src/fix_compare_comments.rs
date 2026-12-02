@@ -1,11 +1,14 @@
-//! The comparison of ABAP-FIX-032, 033 and 034 with ABAP Cleaner, by comment
-//! (docs/REWRITES.md, "ABAP-FIX-032 to ABAP-FIX-037: ABAP Cleaner side"): the
+//! The comparison of ABAP-FIX-032, 033, 034 and 039 with ABAP Cleaner, by
+//! comment (docs/REWRITES.md, "ABAP-FIX-032 to ABAP-FIX-037: ABAP Cleaner
+//! side" and "ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side"): the
 //! rules change comments, not statements, so the statement comparison of
 //! `fix-compare` does not see what they change. Each comment line of the
 //! input (a `*` line for ABAP-FIX-032, an end-of comment behind a closer for
 //! ABAP-FIX-033, a pseudo comment for ABAP-FIX-034) is looked up in the
 //! outputs of both tools; the unit counted is that comment, and a comment that
-//! only one tool changes is a difference with its key.
+//! only one tool changes is a difference with its key. ABAP-FIX-039 is
+//! compared by word: the unit is a word of a comment that a tool corrects,
+//! and the `TODO` lines ABAP Cleaner adds are differences of their own.
 //!
 //! Like the statement classifiers, each key tests its own condition from the
 //! specification's definitions, read anew from the tokens; the rules are not
@@ -15,6 +18,9 @@ use crate::fix_compare::UNEXPLAINED;
 use origami_abap::kinds::*;
 use origami_fix::Step;
 use origami_syntax::{CommentSyntax, Placement, TriviaKind, TriviaPosition};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use unicode_general_category::{GeneralCategory, get_general_category};
 
 /// A comment of a source with what the keys read of it.
 #[derive(Debug, Clone)]
@@ -83,7 +89,7 @@ fn file_problem(why: String) -> Outcome {
 }
 
 pub(crate) fn compare(id: &str, input: &str, ours: &str, theirs: &str) -> Outcome {
-    let (Some((i, si)), Some((o, _)), Some((c, _))) =
+    let (Some((i, si)), Some((o, _)), Some((c, sc))) =
         (comments(input), comments(ours), comments(theirs))
     else {
         return file_problem("(not readable)".into());
@@ -91,6 +97,7 @@ pub(crate) fn compare(id: &str, input: &str, ours: &str, theirs: &str) -> Outcom
     match id {
         "ABAP-FIX-032" => compare_032(&i, &o, &c),
         "ABAP-FIX-033" => compare_033(&i, &si, &o, &c),
+        "ABAP-FIX-039" => compare_039(&i, &o, &c, &sc),
         _ => compare_034(&i, &o, &c),
     }
 }
@@ -537,6 +544,241 @@ fn compare_034(i: &[Comment], o: &[Comment], c: &[Comment]) -> Outcome {
     out
 }
 
+// ---- ABAP-FIX-039 ----------------------------------------------------------
+
+/// ABAP Cleaner's British spellings, `frequent_british_english.txt` of its
+/// plug-in (each line a British word, a tab and the American one), with the
+/// pairs again with their first letter in upper case. Set by
+/// [`set_british`].
+static BRITISH: OnceLock<HashMap<String, String>> = OnceLock::new();
+
+/// Takes ABAP Cleaner's list of British spellings, from the text of its
+/// resource file.
+pub(crate) fn set_british(list: &str) {
+    let upper = |s: &str| {
+        let mut c = s.chars();
+        c.next()
+            .map(|f| f.to_uppercase().chain(c).collect::<String>())
+            .unwrap_or_default()
+    };
+    let mut map = HashMap::new();
+    for (british, american) in list
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('\t'))
+    {
+        map.insert(upper(british), upper(american));
+        map.insert(british.to_string(), american.to_string());
+    }
+    let _ = BRITISH.set(map);
+}
+
+/// The characters a word starts with, and that it runs through (besides `'`):
+/// a letter (Lu, Ll, Lt, Lm, Lo), a decimal digit (Nd), `-`, `_` or `/`.
+fn word_start(c: char) -> bool {
+    matches!(c, '-' | '_' | '/')
+        || matches!(
+            get_general_category(c),
+            GeneralCategory::UppercaseLetter
+                | GeneralCategory::LowercaseLetter
+                | GeneralCategory::TitlecaseLetter
+                | GeneralCategory::ModifierLetter
+                | GeneralCategory::OtherLetter
+                | GeneralCategory::DecimalNumber
+        )
+}
+
+/// The words of a comment, as `TextReader` reads it: a run of word starts
+/// and `'`, without one `'` at its end.
+fn words_of(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let c = text[at..].chars().next().unwrap_or(' ');
+        if !word_start(c) {
+            at += c.len_utf8();
+            continue;
+        }
+        let rest = &text[at..];
+        let run = rest
+            .find(|c: char| !(word_start(c) || c == '\''))
+            .unwrap_or(rest.len());
+        let word = rest[..run].strip_suffix('\'').unwrap_or(&rest[..run]);
+        out.push(word);
+        at += run;
+    }
+    out
+}
+
+/// What a tool changed in the words of a comment: for each word of the
+/// input that is not kept, what stands in its place. The words are aligned
+/// by their longest common subsequence.
+fn changed_words(input: &[&str], output: &[&str]) -> Vec<(usize, String)> {
+    let (n, m) = (input.len(), output.len());
+    let mut lcs = vec![vec![0usize; m + 1]; n + 1];
+    for a in (0..n).rev() {
+        for b in (0..m).rev() {
+            lcs[a][b] = if input[a] == output[b] {
+                lcs[a + 1][b + 1] + 1
+            } else {
+                lcs[a + 1][b].max(lcs[a][b + 1])
+            };
+        }
+    }
+    let mut out = Vec::new();
+    let (mut a, mut b) = (0, 0);
+    while a < n || b < m {
+        if a < n && b < m && input[a] == output[b] {
+            a += 1;
+            b += 1;
+            continue;
+        }
+        // a hunk: up to the next pair of words both sides keep
+        let (from_a, from_b) = (a, b);
+        while (a < n || b < m) && !(a < n && b < m && input[a] == output[b]) {
+            if b >= m || (a < n && lcs[a + 1][b] >= lcs[a][b + 1]) {
+                a += 1;
+            } else {
+                b += 1;
+            }
+        }
+        let new = output[from_b..b].join(" ");
+        let dropped = a - from_a;
+        for (k, i) in (from_a..a).enumerate() {
+            // one word for one word, else what the hunk wrote as a whole
+            let text = if dropped == b - from_b {
+                output[from_b + k].to_string()
+            } else {
+                new.clone()
+            };
+            out.push((i, text));
+        }
+        if dropped == 0 {
+            out.push((from_a, new));
+        }
+    }
+    out
+}
+
+/// The words of condition 8 of ABAP-FIX-039.
+const STATEMENT_WORDS: &[&str] = &[
+    "TYPE", "LIKE", "VALUE", "TO", "INTO", "FROM", "WHERE", "AND", "OR", "EQ", "NE", "IS",
+];
+
+/// Whether the comment is one condition 3 of ABAP-FIX-039 takes as code.
+fn looks_like_code(text: &str) -> bool {
+    let k = if text.starts_with('*') {
+        text.trim_start_matches('*')
+    } else {
+        text.strip_prefix('"').unwrap_or(text)
+    }
+    .trim_matches(blank);
+    code_like(k) || k.split(blank).any(|w| STATEMENT_WORDS.contains(&w))
+}
+
+/// Whether the text is a line ABAP Cleaner adds in front of a literal or a
+/// comment that precedes `MESSAGE`.
+fn todo_line(text: &str) -> bool {
+    text.contains("TODO: check spelling") && text.trim_end().ends_with("(ABAP cleaner)")
+}
+
+fn compare_039(i: &[Comment], o: &[Comment], c: &[Comment], sc: &Step) -> Outcome {
+    if o.len() != i.len() {
+        return file_problem(format!("{} / {} comments", i.len(), o.len()));
+    }
+    // the comments of ABAP Cleaner's output that are in the input, and the
+    // lines it added
+    let mut theirs: Vec<&Comment> = Vec::new();
+    let mut added: Vec<usize> = Vec::new();
+    for (j, line) in c.iter().enumerate() {
+        if todo_line(&line.text) && !i.get(theirs.len()).is_some_and(|x| todo_line(&x.text)) {
+            added.push(j);
+        } else {
+            theirs.push(line);
+        }
+    }
+    if theirs.len() != i.len() {
+        return file_problem(format!(
+            "{} / {} / {} comments",
+            i.len(),
+            o.len(),
+            theirs.len()
+        ));
+    }
+    let mut out = Outcome::default();
+    for (n, &j) in added.iter().enumerate() {
+        // a `TODO` line in front of a comment that leads `MESSAGE`, else in
+        // front of a literal
+        let line = &c[j];
+        let message = line.first
+            && line.statement.is_some_and(|s| {
+                let first = &sc.tokens()[sc.statements[s].start];
+                sc.text[first.start as usize..first.end as usize].eq_ignore_ascii_case("MESSAGE")
+            })
+            && c.get(j + 1)
+                .is_some_and(|x| x.anchor == line.anchor && !todo_line(&x.text));
+        out.diffs.push((
+            if message {
+                "message-todo"
+            } else {
+                "literal-todo"
+            },
+            line.line - n,
+            String::new(),
+            String::new(),
+            line.text.clone(),
+        ));
+    }
+    for (k, line) in i.iter().enumerate() {
+        let words = words_of(&line.text);
+        let change = |text: &str| -> HashMap<usize, String> {
+            changed_words(&words, &words_of(text)).into_iter().collect()
+        };
+        let (by_o, by_c) = (change(&o[k].text), change(&theirs[k].text));
+        out.origami += by_o.len();
+        out.cleaner += by_c.len();
+        let mut all: Vec<usize> = by_o.keys().chain(by_c.keys()).copied().collect();
+        all.sort_unstable();
+        all.dedup();
+        for w in all {
+            let diff = |key| {
+                (
+                    key,
+                    line.line,
+                    line.text.clone(),
+                    o[k].text.clone(),
+                    theirs[k].text.clone(),
+                )
+            };
+            match (by_o.get(&w), by_c.get(&w)) {
+                (Some(x), Some(y)) if x == y => out.same += 1,
+                (Some(_), Some(_)) => out.diffs.push(diff(UNEXPLAINED)),
+                (None, Some(_)) => {
+                    let word = words.get(w).copied().unwrap_or("");
+                    let british = BRITISH.get().is_some_and(|b| b.contains_key(word));
+                    let key = if line.text.starts_with("\"!") {
+                        "abap-doc"
+                    } else if british {
+                        "british"
+                    } else if !line.text.starts_with("\"#")
+                        && !generated(&line.text)
+                        && looks_like_code(&line.text)
+                    {
+                        "code-like"
+                    } else {
+                        UNEXPLAINED
+                    };
+                    out.diffs.push(diff(key));
+                }
+                // the words only origami corrects
+                (Some(_), None) => out.diffs.push(diff("not-english")),
+                (None, None) => {}
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -658,5 +900,71 @@ mod tests {
         // a mid-statement comment keeps its key even with several blanks
         let both = "x = 1 \"#EC NEEDED   later\n  + 2.\n";
         assert_eq!(k(both, both, "x = 1 ##NEEDED\n  + 2.\n"), ["mid-statement"]);
+    }
+
+    #[test]
+    fn words_of_a_comment() {
+        assert_eq!(
+            words_of("\" the adress' name, lv_x-y /a/b it's 1adress 'q'"),
+            [
+                "the", "adress", "name", "lv_x-y", "/a/b", "it's", "1adress", "q"
+            ]
+        );
+        assert_eq!(words_of("\" adress''"), ["adress'"]);
+    }
+
+    #[test]
+    fn changed_words_by_position() {
+        let ch = |a: &str, b: &str| changed_words(&words_of(a), &words_of(b));
+        assert_eq!(
+            ch("\" the adress is seperate", "\" the address is separate"),
+            [(1, "address".to_string()), (3, "separate".to_string())]
+        );
+        assert_eq!(
+            ch("\" fetch atleast one", "\" fetch at least one"),
+            [(1, "at least".to_string())]
+        );
+        assert!(ch("\" the adress", "\"  the adress").is_empty());
+    }
+
+    #[test]
+    fn keys_of_abap_fix_039() {
+        set_british("behaviour\tbehavior\n");
+        let k = |input: &str, ours: &str, theirs: &str| keys("ABAP-FIX-039", input, ours, theirs);
+        let src = "\" the adress\nx = 1.\n";
+        let fixed = "\" the address\nx = 1.\n";
+        let out = compare("ABAP-FIX-039", src, fixed, fixed);
+        assert_eq!((out.cleaner, out.origami, out.same), (1, 1, 1));
+        assert!(out.diffs.is_empty());
+        // code-like: ABAP Cleaner corrects a word in a comment that looks like code
+        let code = "\" lv_x = adress.\nx = 1.\n";
+        assert_eq!(k(code, code, "\" lv_x = address.\nx = 1.\n"), ["code-like"]);
+        let typed = "\" adress TYPE string\nx = 1.\n";
+        assert_eq!(
+            k(typed, typed, "\" address TYPE string\nx = 1.\n"),
+            ["code-like"]
+        );
+        // british
+        let brit = "\" the behaviour\nx = 1.\n";
+        assert_eq!(k(brit, brit, "\" the behavior\nx = 1.\n"), ["british"]);
+        // ABAP Doc
+        let doc = "\"! the adress\nx = 1.\n";
+        assert_eq!(k(doc, doc, "\"! the address\nx = 1.\n"), ["abap-doc"]);
+        // a TODO line in front of a literal, and in front of MESSAGE
+        let lit = "x = 'adress'.\n";
+        let todo = "\" TODO: check spelling: adress (ABAP cleaner)\n";
+        assert_eq!(k(lit, lit, &format!("{todo}{lit}")), ["literal-todo"]);
+        let msg = "\" the adress\nMESSAGE e001(zz).\n";
+        assert_eq!(k(msg, msg, &format!("{todo}{msg}")), ["message-todo"]);
+        // only origami corrects it
+        assert_eq!(k(src, fixed, src), ["not-english"]);
+        // another correction
+        assert_eq!(k(src, fixed, "\" the adresse\nx = 1.\n"), [UNEXPLAINED]);
+        // a word the comment is read with
+        let case = "\" the adress\nx = 1.\n";
+        assert_eq!(
+            k(case, "\" the Address\nx = 1.\n", "\" the address\nx = 1.\n"),
+            [UNEXPLAINED]
+        );
     }
 }

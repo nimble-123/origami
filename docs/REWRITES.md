@@ -33,7 +33,7 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-F
          "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-020", "ABAP-FIX-021", "ABAP-FIX-022",
          "ABAP-FIX-023", "ABAP-FIX-024", "ABAP-FIX-025", "ABAP-FIX-026",
          "ABAP-FIX-027", "ABAP-FIX-028", "ABAP-FIX-029", "ABAP-FIX-030", "ABAP-FIX-031",
-         "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034",
+         "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034", "ABAP-FIX-039",
          "CDS-FIX-001"]
 abap_release = "7.54"
 ```
@@ -73,8 +73,9 @@ abap_release = "7.54"
   ABAP-FIX-022 to 026 have no minimum release; they need engine stage E2
   (section "Edits"). ABAP-FIX-027 to 031 have none either; 027, 028, 030
   and 031 need engine stage E2b. ABAP-FIX-032 and 033 have none, and they
-  and ABAP-FIX-034 need engine stage E3. ABAP-FIX-035 to 037 are not
-  planned (their sections).
+  and ABAP-FIX-034 need engine stage E3, and so does ABAP-FIX-039, which has
+  no minimum release. ABAP-FIX-035 to 037 are not planned (their
+  sections).
   ABAP-FIX-040 and 041 have the minimum release 7.02, ABAP-FIX-042 none;
   all three need engine stage E5 (section "Local declarations (E5)").
 * A rule may also depend on the release in what it writes (for example
@@ -7666,23 +7667,30 @@ typo and correction have two or more characters and no blank, the pair of
 both with their first letter in upper case, unless the typo so formed is
 already a key or the two are equal (`Adress` to `Address`, but not
 `French` to `French`; `CommentIdentifier.java`, lines 241 to 266): 600
-more, 1,217 keys. A word is looked up as written, in its letter case:
-`ADRESS` is not a key. 15 corrections change only the letter case
+more, 1,217 keys. The pair `colour` to `color` is excluded: British
+spellings are no typos (see "Excluded"), so the table has no key `colour`
+and none `Colour`, 616 pairs and 599 more, 1,215 keys. The file keeps its
+617 lines as taken from ABAP Cleaner; the rule and its check leave the pair
+out. A word is looked up as written, in its letter case: `ADRESS` is not a
+key. 15 corrections change only the letter case
 (`french` to `French`, `monday` to `Monday`).
 `frequent_british_english.txt` (34 pairs) is not taken (see "Excluded").
 
 **Words.** As ABAP Cleaner's `TextReader` reads a comment (lines 55 to 98):
 a **word** starts at a character that is a letter (Unicode general category
 Lu, Ll, Lt, Lm or Lo), a decimal digit (Nd), `-`, `_` or `/`, and runs
-while the characters are such characters or `'`; a `'` at its end is not
-part of it. Every other character separates words. So `lv_adress`,
+while the characters are such characters or `'`; exactly one `'` at its end
+is not part of it (`adress''` is the word `adress'`). Every other character
+separates words. A comment is read by Unicode code point, with the general
+categories above (a combining mark, Mn or Mc, is none of them and separates
+words). So `lv_adress`,
 `/dmo/adress` and `ls_x-adress` are one word each, and none is a key.
 
 **Pattern.** A comment C (section "Terms"; comments are not tokens) is
 taken when all of these hold:
 
-1. C lies in no verbatim region (the lexer reads none there) and holds no
-   control character other than a tab.
+1. C lies in no verbatim region (the lexer reads none there) and is attached
+   to no token of one, and C holds no control character other than a tab.
 2. C's text does not start with `"!` (ABAP Doc) or `"#` (pseudo comments
    `"#EC`, `"#AU`, and any other `"#`), and C is not generated: its text
    does not start with `*"`, `*&`, `* <SIGNATURE>`, `* | ` or `* +-` and is
@@ -7693,9 +7701,14 @@ taken when all of these hold:
    of ABAP-FIX-032 holds for it (a tab counts as a blank), or when
    8. K holds one of the words `TYPE` `LIKE` `VALUE` `TO` `INTO` `FROM`
       `WHERE` `AND` `OR` `EQ` `NE` `IS`, in upper case, with a blank or the
-      start of K in front of it and a blank or the end of K behind it.
+      start of K in front of it and a blank or the end of K behind it (a
+      tab counts as a blank).
 4. C is not a comment line that leads the first token of a statement whose
-   first token is the free word `MESSAGE` in keyword position.
+   first token is the free word `MESSAGE` in keyword position. Pragmas may
+   stand in front of `MESSAGE`: for such a statement, a comment that leads
+   the statement's first token, or stands between those pragmas and
+   `MESSAGE`, is left; this is not limited to comment lines (an end-of-line
+   comment behind a pragma in front of `MESSAGE` is left too).
 5. A word of C is a key of the table (a typo).
 
 **After.** One comment edit (a change, E3) per taken comment: its new text
@@ -7740,8 +7753,8 @@ description; pairs without a correction are left out). The words of a
 comment are read in their letter case and only whole words are replaced,
 so identifiers with `_`, `-` or `/` and upper-case names (`ADRESS`, a DDIC
 field) stay. The comment's language is not identified, unlike in ABAP
-Cleaner: no key with a correction is one of the 2,147 words of ABAP
-Cleaner's German word list (`frequent_words_german.txt`, umlauts also as
+Cleaner: no key with a correction is one of the 2,146 distinct words (2,147 lines)
+of ABAP Cleaner's German word list (`frequent_words_german.txt`, umlauts also as
 `ae`, `oe`, `ue`, `ss`) nor of its 5,000 English words
 (`frequent_words_english.txt`), so a key is a misspelling in any comment
 these lists cover. British spellings are no typos: changing them is a
@@ -7775,8 +7788,9 @@ from the rule. No comment that this rule does not name changes (F.4).
   lines: condition 2.
 * Comments that look like code: condition 3.
 * Comment lines in front of `MESSAGE`: condition 4.
-* British spellings (`behaviour`, `initialise`): not typos; ABAP Cleaner's
-  default changes them.
+* British spellings (`behaviour`, `initialise`, and `colour`, which the data
+  file holds as a typo of `color`): not typos; ABAP Cleaner's default
+  changes them.
 * Typos without an unambiguous correction (`activ`, `adhoc`): not in the
   committed table.
 * Verbatim regions, comments with a control character: condition 1.
@@ -7810,6 +7824,9 @@ Not rewritten:
 lv_name = 'the adress is seperate'. (a literal)
 " the adress for the message      (in front of MESSAGE: condition 4)
 MESSAGE e001(zz).
+" the adress for the message      (in front of MESSAGE, behind a pragma)
+##NEEDED MESSAGE e001(zz).
+" the colour of it                 (British English, not a typo)
 " lv_adress, ADRESS                (no word is a key)
 ```
 
@@ -7824,20 +7841,20 @@ reads as any other comment.
 
 * `code-like`: ABAP Cleaner corrects a word in a comment that condition 3
   takes as code (`" Regular lenght is 15 … (%2e)`, `* if non-existant,
-  create it`). On the corpus 9.
+  create it`). On the corpus 9 words.
 * `british`: ABAP Cleaner changes British spellings
-  (`ConvertBritishToAmerican`). On the corpus 6.
+  (`ConvertBritishToAmerican`), the pairs of its
+  `frequent_british_english.txt`, `colour` included. On the corpus 6 words.
 * `literal-todo`: ABAP Cleaner adds a `TODO` comment line in front of a
   literal with a typo. On the corpus 23 lines.
 * `message-todo`: ABAP Cleaner adds a `TODO` comment line in front of a
-  comment line that precedes `MESSAGE`. Expected: 0.
-* `abap-doc`: ABAP Cleaner corrects ABAP Doc. Expected: 0 (none on the
-  corpus).
+  comment line that precedes `MESSAGE`. On the corpus 0.
+* `abap-doc`: ABAP Cleaner corrects ABAP Doc. On the corpus 0.
 * `not-english`: origami corrects a word in a comment that ABAP Cleaner's
-  heuristic does not take as English. Expected: 0; the only key of words
-  only origami corrects.
-* Same in both: 91 of the 106 words ABAP Cleaner corrects in comments (in
-  59 files); origami corrects 91 words in 91 comments (in 51 files).
+  heuristic does not take as English; the only key of words only origami
+  corrects. On the corpus 0.
+* Same in both: 91 of the 106 words ABAP Cleaner corrects in comments;
+  origami corrects 91 words in 91 comments (in 51 files).
 
 ### ABAP-FIX-040: `condense( )` instead of `CONDENSE` for a text of known type
 
@@ -9224,7 +9241,7 @@ of the same group; the statements between a re-closed `If` and its removed
 `EndIf` keep their types. `cargo xtask stress` also runs `fix` with all rules
 on each mutated ABAP input, and with the CDS rules on each mutated DDLS and
 DDLX input: no X001 or X002, and a second run is stable.
-With engine stage E3 the oracle takes ABAP-FIX-032 and 033 as rules that
+With engine stage E3 the oracle takes ABAP-FIX-032, 033 and 039 as rules that
 change only comments (`COMMENTS_ONLY`: in their runs the tokens of input and
 output are the same, so abaplint's statement types are compared one to one) and
 ABAP-FIX-034 as a rule that creates pragmas (`CREATED_PRAGMAS`: the output has
@@ -9243,10 +9260,11 @@ by ABAP-FIX-017, 573 by ABAP-FIX-020, 126 by ABAP-FIX-021, 133 by
 ABAP-FIX-022, 332 by ABAP-FIX-023, 14 by ABAP-FIX-024, 3,345 by ABAP-FIX-025,
 6 by ABAP-FIX-026, 66 by ABAP-FIX-027, 79 by ABAP-FIX-028, 40 by ABAP-FIX-029,
 49 blocks by ABAP-FIX-030, 146 by ABAP-FIX-031, 5,583 comment lines by
-ABAP-FIX-032, 316 comments by ABAP-FIX-033 and 674 pseudo comments by
-ABAP-FIX-034 (27,409 with all thirty-two together, `abap_release` 7.58; 7 of
+ABAP-FIX-032, 316 comments by ABAP-FIX-033, 674 pseudo comments by
+ABAP-FIX-034 and 91 comments by ABAP-FIX-039 (27,500 with all
+thirty-three together, `abap_release` 7.58; 7 of
 the 84 and 154 are the chains of ABAP-FIX-004 and 005); abaplint compared
-1,409 files with 5,922 rewritten outputs and skipped two, a Web Dynpro view
+1,409 files with 5,973 rewritten outputs and skipped two, a Web Dynpro view
 and an include of comment lines only, which it does not read. No problem; ABAP-FIX-016, 017, 020 and 021 keep
 the statement type (`ClassDefinition`, `Call`, `Move`, `Move`). The allowed
 changes of statement type are, in the runs of the rule: 147 `Add` and 14
@@ -9303,6 +9321,16 @@ takes a median of 1.43 s over five runs and 1.53 s with CDS-FIX-001 added;
 with no rule 0.34 s and with CDS-FIX-001 alone 0.30 s, which is within the
 noise.
 
+**ABAP-FIX-039 (engine stage E3), 2026-12-02.** The oracle's runs are in the
+paragraph above: 91 comments, no W005, X001 or X002, a second run changes
+nothing, abaplint reads the same statement types in 1,409 files and 5,973
+outputs. The stress test ran with the rule included on 21 seeds (the odd
+numbers 1 to 41, 20,000 inputs each, 420,000 in all): 0 failures, none of the
+runs not idempotent. The 29 W005 of those runs are 27 of ABAP-FIX-022 (F.2,
+each a discarded file, the kind of W005 the stress test of 2026-11-30 found),
+1 of ABAP-FIX-025 (F.2) and 1 of ABAP-FIX-028 (F.3); none is a W005 of
+ABAP-FIX-039, whose check accepted every edit. They were not analysed here.
+
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
 corresponding rule active and its default options, and `fix` with only the
@@ -9349,6 +9377,7 @@ input and both outputs).
 | ABAP-FIX-032 | 596 | 561 | 1,667 | 2,278 lines | `code-like` 2,210, `text-heuristic` 68 | 0 |
 | ABAP-FIX-033 | 54 | 53 | 1,890 | 2 comments | `far` 2 | 0 |
 | ABAP-FIX-034 | 61 | 58 | 1,886 | 8 pseudo comments | `mid-statement` 3, `several-blanks` 5 | 0 |
+| ABAP-FIX-039 | 73 | 51 | 1,861 | 38 (15 words and 23 `TODO` lines) | `code-like` 9, `british` 6, `literal-todo` 23 | 0 |
 | CDS-FIX-001 (190 CDS files) | 94 | 30 | 96 | 260 scopes | `sort` 257, `file-kind` 2, `array-element` 1 | 0 |
 | CDS-FIX-001, `SortOrder` kept | 31 | 30 | 187 | 2 scopes | `file-kind` 1, `array-element` 1 | 0 |
 
@@ -9411,14 +9440,17 @@ of two elements in a macro body (ABAP-SDK-for-Azure,
 `zcl_adf_service_reprocess`) that ABAP Cleaner unchains and origami, by F.5,
 leaves.
 
-ABAP-FIX-032 to 034 are compared by comment (`fix-compare` counts lines and
-comments, not statements, for them; `scripts/abap-cleaner-compare/
+ABAP-FIX-032 to 034 and 039 are compared by comment (`fix-compare` counts
+lines, comments and words, not statements, for them; `scripts/abap-cleaner-compare/
 fix-compare.tsv` has three more columns for them, the comments ABAP Cleaner
 changes, those origami changes and those both change): 7,695 comment lines
 ABAP Cleaner converts and 5,553 origami converts, 5,485 both; 340 end-of
 comments ABAP Cleaner removes and 338 origami removes, 338 both; 684
-pseudo comments ABAP Cleaner replaces and 676 origami replaces, 676 both. The
-differences are the keys of the table (ABAP-FIX-034's `several-blanks` is the
+pseudo comments ABAP Cleaner replaces and 676 origami replaces, 676 both; for
+ABAP-FIX-039 the unit is a word of a comment: 106 words ABAP Cleaner corrects
+and 91 origami corrects, 91 both, and the 23 `TODO` lines ABAP Cleaner adds in
+front of literals, which are differences of their own (`literal-todo`) and no
+unit. The differences are the keys of the table (ABAP-FIX-034's `several-blanks` is the
 text R behind more than one blank after the ID, which condition 2 leaves as
 written and ABAP Cleaner replaces). The `generated` and `in-statement` keys count 0: a run with a generated
 line also holds a code-like line (the key is the first condition the run
@@ -10066,7 +10098,9 @@ Not verified:
 
 ### ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side
 
-ABAP-FIX-038 and 039 are specified, not implemented. ADR 0001 listed
+ABAP-FIX-038 is specified, not implemented; ABAP-FIX-039 is implemented, and
+its numbers below are those of `cargo xtask fix-compare` and `fix-oracle`
+(2026-12-02, "Differences" in its section). ADR 0001 listed
 `CAMEL_CASE_NAME` and `TYPO` as "not planned: scope, not proof"; the owner
 ordered both on 2026-12-02. What was run on 2026-12-02, for the
 specification:
@@ -10095,8 +10129,9 @@ specification:
   (339, 2 more only origami, none more the same), and the specified one
   (337, 74 only origami). For ABAP-FIX-039 condition 8 was added after
   the measurement of conditions 1 to 7; it leaves no word of the corpus
-  that they take.
-  The counts are simulation numbers; `fix-compare` will count again.
+  that they take. The counts of ABAP-FIX-038 are simulation numbers;
+  `fix-compare` will count again. Those of ABAP-FIX-039 were counted again by
+  `fix-compare` with the rule: the simulation's 91, 9, 6 and 23 were right.
 * The cases the sections attribute to ABAP Cleaner, as a snippet through
   ABAP Cleaner (each rule alone): `TYPE i_countrytext-countryname`, `TABLE
   OF i_countrytext`, `SELECT FROM i_countrytext FIELDS country, countryname
@@ -10128,7 +10163,7 @@ specification:
 | Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | What it changes (1,891 files) | Same in origami | Expected differences |
 |---|---|---:|---:|---:|---|
 | ABAP-FIX-038 | `CAMEL_CASE_NAME` | 39 / 39 | 790 name parts | 263 (origami 337, in 41 files) | `head-field` 377, `short` 106, `view-not-sure` 43, `deviation` 1; `no-context` 74 (only origami) |
-| ABAP-FIX-039 | `TYPO` | 75 / 73 | 106 words in comments (59 files), 23 `TODO` lines | 91 (origami 91, in 91 comments in 51 files) | `code-like` 9, `british` 6, `literal-todo` 23 lines |
+| ABAP-FIX-039 | `TYPO` | 75 / 73 | 106 words in comments, 23 `TODO` lines | 91 (origami 91, in 91 comments in 51 files) | `code-like` 9, `british` 6, `literal-todo` 23 lines |
 
 The keys not listed are 0. ABAP-FIX-039 corrects no word that ABAP Cleaner
 leaves; ABAP Cleaner's language test took every comment origami corrects
@@ -10149,7 +10184,7 @@ was changed:
 |---|---|---:|---:|---|
 | `abap_cleaner_field_names.txt` | `camel_case_field_names.txt` | 219,442 + 1 | about 3.7 MB (1.6 MB compressed) | the three header lines replaced by the `#` line |
 | `abap_cleaner_view_names.txt` | `camel_case_view_names.txt` | 159,191 + 1 | about 2.7 MB (1.2 MB compressed) | the same |
-| `abap_cleaner_typos.tsv` | `frequent_typos_english.txt` | 617 + 1 | about 11 kB | the 106 lines without a correction left out |
+| `abap_cleaner_typos.tsv` | `frequent_typos_english.txt` | 617 + 1 | 12,321 bytes | the 106 lines without a correction left out |
 
 The name tables cannot be stored more readably: they hold hashes, not
 names. A file per table keeps an update a copy and a replacement of the
@@ -10186,7 +10221,17 @@ ABAP-FIX-039 changes no token (`COMMENTS_ONLY`, as ABAP-FIX-032 and 033).
 letter case, by name part (the comparison of the other rules removes
 letter case), and for ABAP-FIX-039 a comparison by comment and word, as
 `fix_compare_comments.rs` does for ABAP-FIX-032 to 034, with ABAP Cleaner's
-added `TODO` lines counted as `literal-todo` or `message-todo`.
+added `TODO` lines counted as `literal-todo` or `message-todo`. The second
+is written: each comment of the input is paired with the comment at its
+place in both outputs (ABAP Cleaner's `TODO` lines left out first), the
+words of the comment are read anew (not by the rule's code), and the words
+that a tool changes are found by aligning the words of input and output.
+A word that only ABAP Cleaner changes gets the first fitting key: `abap-doc`
+for a comment that starts with `"!`, `british` for a word of the pairs of
+ABAP Cleaner's `frequent_british_english.txt` (which `fix-compare` reads
+from its plug-in), `code-like` for a comment that condition 3 of
+ABAP-FIX-039 takes as code; a word that only origami changes is
+`not-english`; a word both change differently is unexplained.
 
 Open for the owner:
 
