@@ -262,6 +262,8 @@ FIX = {
         "An end-of comment behind a closer that only repeats its opener is removed; the distance counts statements."),
     "PSEUDO_COMMENT": ("fixed", ["ABAP-FIX-034"],
         "\"#EC IDs of the system's list become pragmas from release 7.02, behind a period or a comma of a chain element; Code Inspector pseudo comments are left."),
+    "TYPO": ("fixed", ["ABAP-FIX-039"],
+        "Frequent typos in comments of text are corrected, with the word list of ABAP Cleaner; comments that look like code, ABAP Doc, pseudo comments and lines in front of MESSAGE are left, and British spellings are not changed."),
     "CONDENSE": ("fixed", ["ABAP-FIX-040"],
         "CONDENSE becomes v = condense( v ) from release 7.02, for a variable or parameter of type string or c that the procedure declares; other types and attributes are left."),
     "TRANSLATE": ("fixed", ["ABAP-FIX-041"],

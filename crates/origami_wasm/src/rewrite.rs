@@ -324,7 +324,7 @@ mod tests {
     fn rules_come_from_the_registry_with_their_texts_and_releases() {
         let v: serde_json::Value = serde_json::from_str(&rules_json()).unwrap();
         let rules = v.as_array().unwrap();
-        assert_eq!(rules.len(), 40);
+        assert_eq!(rules.len(), 41);
         assert!(
             rules
                 .iter()

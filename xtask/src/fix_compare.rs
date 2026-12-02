@@ -373,6 +373,18 @@ const RULES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "ABAP-FIX-039",
+        "TYPO",
+        &[
+            "code-like",
+            "british",
+            "literal-todo",
+            "message-todo",
+            "abap-doc",
+            "not-english",
+        ],
+    ),
+    (
         "ABAP-FIX-040",
         "CONDENSE",
         &[
@@ -1096,7 +1108,7 @@ struct FileResult {
     origami_changed: bool,
     identical: bool,
     diffs: Vec<Diff>,
-    /// For the comment rules (ABAP-FIX-032 to 034), which compare comments
+    /// For the comment rules (ABAP-FIX-032 to 034 and 039), which compare comments
     /// and count them: the comments ABAP Cleaner changes, those origami
     /// changes, and those both change.
     units: (usize, usize, usize),
@@ -1166,10 +1178,25 @@ fn compare(rule: usize, name: &str, input: &Path, cleaner: &Path) -> FileResult 
         cleaner: c.to_string(),
     };
     // the rules that change comments are compared by comment
-    if matches!(id, "ABAP-FIX-032" | "ABAP-FIX-033" | "ABAP-FIX-034") {
+    if matches!(
+        id,
+        "ABAP-FIX-032" | "ABAP-FIX-033" | "ABAP-FIX-034" | "ABAP-FIX-039"
+    ) {
         let out = crate::fix_compare_comments::compare(id, &input_text, &ours, &theirs);
         r.units = (out.cleaner, out.origami, out.same);
         r.identical = norm(&ours) == norm(&theirs);
+        if id == "ABAP-FIX-039" {
+            // letter case and blanks are what the rule changes, so `norm`
+            // would hide it: ABAP Cleaner changed a file when it corrected a
+            // word or added a `TODO` line, and the files are identical when
+            // the comparison by word finds no difference
+            r.cleaner_changed = out.cleaner > 0
+                || out
+                    .diffs
+                    .iter()
+                    .any(|d| matches!(d.0, "literal-todo" | "message-todo"));
+            r.identical = out.diffs.is_empty();
+        }
         r.diffs = out
             .diffs
             .iter()
@@ -1386,6 +1413,35 @@ fn cell(s: &str) -> String {
         .replace('\t', " ")
 }
 
+/// The text of ABAP Cleaner's `frequent_british_english.txt`, a resource of
+/// its plug-in (a jar), for the key `british` of ABAP-FIX-039.
+fn british_english(plugins: &str) -> Result<String, String> {
+    let jar = std::fs::read_dir(plugins)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name().is_some_and(|n| {
+                let n = n.to_string_lossy();
+                n.starts_with("com.sap.adt.abapcleaner_") && n.ends_with(".jar")
+            })
+        })
+        .ok_or("no com.sap.adt.abapcleaner_*.jar in ABAP_CLEANER_PLUGINS")?;
+    let out = Command::new("unzip")
+        .arg("-p")
+        .arg(&jar)
+        .arg("frequent_british_english.txt")
+        .output()
+        .map_err(|e| format!("unzip: {e}"))?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err(format!(
+            "cannot read frequent_british_english.txt from {}",
+            jar.display()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 fn cleaner_version(plugins: &str) -> String {
     let mut jars: Vec<String> = std::fs::read_dir(plugins)
         .into_iter()
@@ -1430,6 +1486,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     let paths: Vec<String> = todo.iter().map(|t| t.1.display().to_string()).collect();
     std::fs::write(&list, paths.join("\n")).map_err(|e| e.to_string())?;
     let cp = compile_abap_cleaner_bench(&plugins)?;
+    crate::fix_compare_comments::set_british(&british_english(&plugins)?);
     eprintln!(
         "ABAP Cleaner: {} files, {} rules …",
         todo.len(),
@@ -1482,6 +1539,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             "ABAP-FIX-032"
                 | "ABAP-FIX-033"
                 | "ABAP-FIX-034"
+                | "ABAP-FIX-039"
                 | "ABAP-FIX-042"
                 | "ABAP-FIX-043"
                 | "ABAP-FIX-044"
