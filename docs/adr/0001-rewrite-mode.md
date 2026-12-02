@@ -35,7 +35,7 @@ from the tokens, without knowing types, visibility or other objects.
 Rules that need such knowledge are not planned: removing unused variables,
 `FINAL` for inline declarations, `READ TABLE` to a table expression, and
 others of that kind (see "Classification"). Removing `me->`, `CONDENSE`
-and `TRANSLATE` are planned only where the file itself shows what they
+and `TRANSLATE` are implemented only where the file itself shows what they
 need: the type of the operand, or that no local name hides the member
 (engine stage E5, `docs/REWRITES.md`). The reason:
 origami has no type system and reads one file at a time, so it could not tell
@@ -115,7 +115,9 @@ The basis is weaker than the tokens: a later release of the class could
 change a property, and a class of the same name in another include of the
 program is not visible. Rules with this basis: `ASSERT_EQUALS_BOOLEAN`
 (ABAP-FIX-018) and `ASSERT_EQUALS_SUBRC` (ABAP-FIX-019), both on
-`CL_ABAP_UNIT_ASSERT`.
+`CL_ABAP_UNIT_ASSERT`; both are implemented, and the tests of the class
+ran on SAP_BASIS 816 SP 1 (`docs/REWRITES.md`, "Rules that rest on a
+released SAP class", "Results").
 
 ### Pipeline and configuration
 
@@ -178,8 +180,15 @@ On 2026-12-02 `CONDENSE`, `TRANSLATE` and `SELF_REFERENCE_ME` moved to
 absence of a local name that hides the member, is visible in the same
 procedure (engine stage E5; `docs/REWRITES.md`, ABAP-FIX-040 to 042).
 "Planned" often means a restricted form (for example `CREATE_OBJECT` without
-`EXCEPTIONS` and without a dynamic type); `docs/REWRITES.md` will state the
+`EXCEPTIONS` and without a dynamic type); `docs/REWRITES.md` states the
 limits per rule.
+
+The heading "Planned" is the classification as it was made. Since then every
+rule of the table has been built: ABAP-FIX-001 to 034 and 038 to 044 for the
+ABAP rules (ABAP-FIX-043 and 044 as warnings that change nothing) and
+CDS-FIX-001, 42 rules of `origami fix` in all. ABAP-FIX-038 is built only
+with the feature `cds-names` and is not in the playground. The comparison page
+states the present status of each of the 53 rules.
 
 ### Planned (42)
 
@@ -204,7 +213,7 @@ TODO comment and deletes no declaration. `UNUSED_VARIABLES` takes only data
 that is never mentioned, not data that is written but never read.
 
 `TYPO` and `CAMEL_CASE_NAME` were "scope, not proof" until the owner
-ordered them on 2026-12-02. Both are planned in a restricted form that
+ordered them on 2026-12-02. Both are implemented in a restricted form that
 meets the three proofs, each with a word or name list taken over from ABAP
 Cleaner 1.29.2 (`docs/REWRITES.md`, ABAP-FIX-038 and 039): `TYPO` only in
 comments of text, without literals, ABAP Doc and British spellings;

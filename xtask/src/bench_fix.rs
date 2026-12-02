@@ -4,7 +4,7 @@
 //! section of `docs/benchmark-fix.md`.
 //!
 //! Three ways to run on the same inputs: `format`; `fix` with no rule;
-//! `fix` with all 33 rules (32 ABAP rules and CDS-FIX-001) and
+//! `fix` with all 40 rules (39 ABAP rules and CDS-FIX-001) and
 //! `abap_release = "7.58"`. Series, one after another:
 //!
 //! * in process, one thread, 5 passes over the ABAP files: per file the
@@ -811,7 +811,7 @@ fn write_report(d: &Value) -> Result<(), String> {
 const LABELS: [(&str, &str); 3] = [
     ("format", "`format`"),
     ("fix_none", "`fix`, no rule"),
-    ("fix_all", "`fix`, all 33 rules"),
+    ("fix_all", "`fix`, all 40 rules"),
 ];
 
 /// `a / b`, as `2.4×`.
@@ -967,7 +967,7 @@ fn section(d: &Value) -> String {
         ("lex", "· lexing and structural pass of the input"),
         (
             "match",
-            "· one pass of the 32 ABAP rules over the input, finding edits",
+            "· one pass of the 39 ABAP rules over the input, finding edits",
         ),
         (
             "last_pass",

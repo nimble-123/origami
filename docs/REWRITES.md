@@ -30,10 +30,11 @@ specification both are written from.
 [fix]
 rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-FIX-005", "ABAP-FIX-006", "ABAP-FIX-007", "ABAP-FIX-008", "ABAP-FIX-009",
          "ABAP-FIX-010", "ABAP-FIX-011", "ABAP-FIX-012", "ABAP-FIX-013", "ABAP-FIX-014", "ABAP-FIX-015",
-         "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-020", "ABAP-FIX-021", "ABAP-FIX-022",
+         "ABAP-FIX-016", "ABAP-FIX-017", "ABAP-FIX-018", "ABAP-FIX-019", "ABAP-FIX-020", "ABAP-FIX-021", "ABAP-FIX-022",
          "ABAP-FIX-023", "ABAP-FIX-024", "ABAP-FIX-025", "ABAP-FIX-026",
          "ABAP-FIX-027", "ABAP-FIX-028", "ABAP-FIX-029", "ABAP-FIX-030", "ABAP-FIX-031",
-         "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034", "ABAP-FIX-039",
+         "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034", "ABAP-FIX-038", "ABAP-FIX-039",
+         "ABAP-FIX-040", "ABAP-FIX-041", "ABAP-FIX-042", "ABAP-FIX-043", "ABAP-FIX-044",
          "CDS-FIX-001"]
 abap_release = "7.54"
 ```
@@ -69,8 +70,10 @@ abap_release = "7.54"
   templates and the short form of `VALUE`, but only where the input
   already uses `&&` (which came with string templates) or `VALUE`.
   ABAP-FIX-018 and ABAP-FIX-019 have none; they rest on a released SAP
-  class (section "Rules that rest on a released SAP class") and are not
-  implemented yet, so listing them is E020 until they are.
+  class (section "Rules that rest on a released SAP class") and are
+  implemented, tested on SAP_BASIS 816 SP 1. ABAP-FIX-038 has none and is
+  built only with the feature `cds-names` (the `origami` command has it,
+  the playground does not).
   ABAP-FIX-022 to 026 have no minimum release; they need engine stage E2
   (section "Edits"). ABAP-FIX-027 to 031 have none either; 027, 028, 030
   and 031 need engine stage E2b. ABAP-FIX-032 and 033 have none, and they
@@ -4581,17 +4584,22 @@ ABAP-FIX-019: ABAP Cleaner side").
    * the variable name of its head is neither `sy` nor `syst`.
 7. No comment leads or trails a token that the edit removes (below), M
    included. A run of removed tokens is a sequence of removed tokens that
-   stand next to each other in B; M is in no run, since N takes its place,
-   glued. The token after each run is not glued.
+   stand next to each other in B. M itself belongs to no run of removed
+   tokens, although the edit replaces it: N takes its place, glued, so M
+   leaves no gap. The token after each run is not glued.
 8. No statement of the file starts with the words `CLASS` and
    `cl_abap_unit_assert` (any letter case): the file defines no class of
-   that name. Pragmas in front of `CLASS` and a `COLON` between the two
-   words are skipped, and the rest of the statement does not matter:
+   that name. Pragmas anywhere in front of the class name (before `CLASS`
+   or between `CLASS` and the name) and a `COLON` between the two words are
+   skipped, and the rest of the statement does not matter:
    `CLASS cl_abap_unit_assert DEFINITION …`, `… IMPLEMENTATION`, `…
-   DEFINITION DEFERRED` and `CLASS: cl_abap_unit_assert …` all count.
+   DEFINITION DEFERRED`, `CLASS ##X cl_abap_unit_assert DEFINITION
+   DEFERRED.` and `CLASS: cl_abap_unit_assert …` all count.
 9. No statement of the file declares the name `abap_true` or `abap_false`,
-   and the file holds no `DEFINE` statement. A statement declares the name
-   when it holds a `WORD` whose text is the name (any letter case, a
+   and the file holds no `DEFINE` statement. Either name excludes the file,
+   whichever constant the call uses: a file that declares `abap_false` is
+   left whole even where its call passes `abap_true`. A statement declares
+   the name when it holds a `WORD` whose text is the name (any letter case, a
    leading `!` ignored) and
    * the `WORD` is the word of an inline declaration (section "Terms"):
      `DATA(abap_true)`, `FINAL(abap_false)`; or
@@ -4923,10 +4931,11 @@ rule has no options. Minimum release: none, as in ABAP Cleaner.
    data object (section "Terms").
 8. No comment leads or trails a token that the edit removes, M included,
    and the token after each run of removed tokens is not glued (runs as in
-   condition 7 of ABAP-FIX-018; M is in no run).
+   condition 7 of ABAP-FIX-018; M itself belongs to no run of removed
+   tokens, because N takes its place, glued).
 9. No statement of the file starts with the words `CLASS` and
    `cl_abap_unit_assert` (any letter case), read as condition 8 of
-   ABAP-FIX-018.
+   ABAP-FIX-018 (pragmas anywhere in front of the class name are skipped).
 
 **After.** One edit; its anchor is M. N is `assert_subrc`, written all in
 upper case when M has no lower-case letter and all in lower case otherwise.
@@ -7810,6 +7819,8 @@ lv_name = lo_obj->countryname.         " behind ->
 lv_name = 'countryname'.               " a literal
 SELECT FROM /dmo/i_carrier FIELDS …    " /DMO/I_Carrier: no sure match
 METHODS m IMPORTING i_country TYPE i.  " I_Country: no sure match
+DATA x TYPE TABLE FOR READ RESULT /dmo/i_agencytp\\/dmo/zz_review.
+                                       " one word with a \: no name part
 * lv_name = ls_struc-countryname.       " a comment
 ```
 
@@ -7817,16 +7828,21 @@ METHODS m IMPORTING i_country TYPE i.  " I_Country: no sure match
 `WORD` tokens they move, and a copy has the text of the original, which
 this rule then changes like any other. ABAP-FIX-039 changes comments only.
 
-**Differences from ABAP Cleaner 1.29.2** (counted per name part; the
-section "ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side"):
+**Differences from ABAP Cleaner 1.29.2** (counted per name part, by
+`cargo xtask fix-compare`; the section "ABAP-FIX-038 and ABAP-FIX-039: ABAP
+Cleaner side"). The numbers of the specification's first version (377, 106,
+74 and 337) came from a simulation with an approximate lexer, and a short
+field name as the first part of a word counts under `head-field` here, since
+the keys are tested in the order `deviation`, `view-not-sure`, `head-field`
+for a head and `short` for a component:
 
 * `head-field`: ABAP Cleaner changes a field name that is the first part
   of a word, where its parser sees a component (SQL field lists and
   conditions, component names in `VALUE` and `CORRESPONDING`, `SORT … BY`,
-  table keys, parameter names of exception classes). On the corpus 377.
+  table keys, parameter names of exception classes). On the corpus 414.
 * `short`: ABAP Cleaner changes a component whose spelling is no sure
   match or has fewer than 11 characters, because all names of its context
-  are known and one is a sure match. On the corpus 106.
+  are known and one is a sure match. On the corpus 69.
 * `view-not-sure`: ABAP Cleaner changes a view name without a sure
   spelling (`/DMO/I_Carrier`). On the corpus 43.
 * `deviation`: ABAP Cleaner corrects a part already in mixed case to an
@@ -7838,11 +7854,17 @@ section "ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side"):
   its context holds an unknown name or its parser has no structure
   information there (`READ ENTITIES OF /dmo/i_agencytp`, `FOR BEHAVIOR OF`,
   `FROM i_timezone` in the cheat sheets, which ABAP Cleaner leaves). On the
-  corpus 74; the only key of names only origami changes.
+  corpus 65; the only key of names only origami changes. The simulation
+  expected 74: the other 9 parts are `/dmo/i_agencytp` and `/dmo/r_agencytp`
+  in `/dmo/i_agencytp\\/dmo/zz_review`, a path of two CDS entities that the
+  lexer reads as one `WORD` whose head holds a `\`, so condition 2 gives it
+  no name part (`abap-platform-refscen-flight/src/reuse/agency/rev/
+  #dmo#zz_bp_x_review_r_agencytp.clas.testclasses.abap`, lines 75, 84 to 87,
+  186, 187, 259 and 260); the simulation cut the word at the `\`.
 * `custom-names`: names from ABAP Cleaner's custom files. Expected: 0 (none
   by default).
 * Same in both: 263 of the 790 name parts ABAP Cleaner changes (in 39
-  files); origami changes 337 (in 41 files).
+  files); origami changes 328 (in 41 files).
 
 ### ABAP-FIX-039: Typos in comments
 
@@ -9737,6 +9759,32 @@ takes 132 ms against 39 ms for 1,000, and a procedure with 10,000
 declarations 422 ms against 109 ms for 2,500 (debug build; unit tests of the
 two rules), so the time grows with the length of the procedure.
 
+**ABAP-FIX-018, 019 and 038 to 044 on the combined `main`, 2026-12-02.** The
+nine rules were merged one by one, each green alone; these are the proofs on
+`main` at commit `4218f0b`, with all of them registered. `cargo test
+--workspace`: 1,410 tests, 0 failed (`origami_fix` alone 842, `origami_core`
+232 and `origami_wasm` 15, each run with its own set of features); `clippy
+-D warnings`, `cargo fmt --check` and `cargo deny check licenses` are clean,
+the site builds and the WebAssembly smoke test passes. `cargo xtask
+fix-oracle` over the 1,920 files: 28,780 rewrites with all thirty-nine
+rewrite rules (ABAP-FIX-018 149, 019 55, 038 327, 039 91, 040 206, 041 20,
+042 512), abaplint compares 1,413 files and 6,142 outputs and skips 2, 0
+problems; the warning rules alone and with all rules (`fix-oracle
+warnings`): 212 findings of ABAP-FIX-043 and 401 of ABAP-FIX-044 alone, 212
+and 428 with all rules, abaplint confirms 1,217, 36 are unparsed (6 files),
+0 problems; CDS-FIX-001 356 rewrites in 30 files, 0 problems. `cargo xtask
+fix-compare`: 0 unexplained differences in any rule, and the regenerated
+`fix-compare.tsv` and `fix-compare-statements.tsv` are the committed ones,
+byte for byte. `cargo xtask stress 20000` on 30 odd seeds from 101 to 159
+(600,000 mutated inputs): 0 failures and no input that is not idempotent.
+W005 in 40 inputs: ABAP-FIX-022 35 (F.2), ABAP-FIX-009 2 (F.2 and F.4),
+ABAP-FIX-008 1 (F.3), ABAP-FIX-023 1 (F.3) and ABAP-FIX-033 1 (F.3), none of
+ABAP-FIX-018, 019 or 038 to 044; each is a rewrite that its check withdrew,
+the file kept as written. The warning rules gave 134,737 findings, and two
+were withdrawn by their check, both ABAP-FIX-044, check 044.1, on one input
+of seed 149 (the opener `METHOD validate_currency_ => not_valid .`, which
+the check does not find plain); they were not analysed here.
+
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
 corresponding rule active and its default options, and `fix` with only the
@@ -9785,6 +9833,7 @@ input and both outputs).
 | ABAP-FIX-032 | 596 | 561 | 1,667 | 2,278 lines | `code-like` 2,210, `text-heuristic` 68 | 0 |
 | ABAP-FIX-033 | 54 | 53 | 1,890 | 2 comments | `far` 2 | 0 |
 | ABAP-FIX-034 | 61 | 58 | 1,886 | 8 pseudo comments | `mid-statement` 3, `several-blanks` 5 | 0 |
+| ABAP-FIX-038 | 39 | 41 | 1,844 | 592 name parts | `head-field` 414, `short` 69, `no-context` 65, `view-not-sure` 43, `deviation` 1 | 0 |
 | ABAP-FIX-039 | 73 | 51 | 1,861 | 38 (15 words and 23 `TODO` lines) | `code-like` 9, `british` 6, `literal-todo` 23 | 0 |
 | ABAP-FIX-040 | 42 | 35 | 1,882 | 16 | `inheriting` 9, `inline` 3, `type-unknown` 3, `field-symbol` 1 | 0 |
 | ABAP-FIX-041 | 13 | 12 | 1,888 | 4 | `inline` 2, `chain` 1, `inheriting` 1 | 0 |
@@ -10569,10 +10618,10 @@ Not verified:
 
 ### ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner side
 
-ABAP-FIX-038 and ABAP-FIX-039 are implemented; the numbers of ABAP-FIX-039
+ABAP-FIX-038 and ABAP-FIX-039 are implemented; the numbers in the table
 below are those of `cargo xtask fix-compare` and `fix-oracle` (2026-12-02,
-"Differences" in its section), those of ABAP-FIX-038 are the simulation's in
-the table, and what the rule gave on the corpus follows the table. ADR 0001 listed
+"Differences" in the section of each rule); the variants of ABAP-FIX-038 in
+the list are the simulation's. ADR 0001 listed
 `CAMEL_CASE_NAME` and `TYPO` as "not planned: scope, not proof"; the owner
 ordered both on 2026-12-02. What was run on 2026-12-02, for the
 specification:
@@ -10601,9 +10650,12 @@ specification:
   (339, 2 more only origami, none more the same), and the specified one
   (337, 74 only origami). For ABAP-FIX-039 condition 8 was added after
   the measurement of conditions 1 to 7; it leaves no word of the corpus
-  that they take. The counts of ABAP-FIX-038 are simulation numbers;
-  `fix-compare` will count again. Those of ABAP-FIX-039 were counted again by
-  `fix-compare` with the rule: the simulation's 91, 9, 6 and 23 were right.
+  that they take. The counts of the variants of ABAP-FIX-038 are simulation
+  numbers, from an approximate lexer; the table has those of `fix-compare`
+  with the rule (the simulation's first counts for the specified variant were
+  `head-field` 377, `short` 106 and `no-context` 74, origami 337). Those of
+  ABAP-FIX-039 were counted again by `fix-compare` with the rule: the
+  simulation's 91, 9, 6 and 23 were right.
 * The cases the sections attribute to ABAP Cleaner, as a snippet through
   ABAP Cleaner (each rule alone): `TYPE i_countrytext-countryname`, `TABLE
   OF i_countrytext`, `SELECT FROM i_countrytext FIELDS country, countryname
@@ -10634,7 +10686,7 @@ specification:
 
 | Rule | ABAP Cleaner rule | Files it changes (1,964 / 1,920) | What it changes (1,891 files) | Same in origami | Expected differences |
 |---|---|---:|---:|---:|---|
-| ABAP-FIX-038 | `CAMEL_CASE_NAME` | 39 / 39 | 790 name parts | 263 (origami 337, in 41 files) | `head-field` 377, `short` 106, `view-not-sure` 43, `deviation` 1; `no-context` 74 (only origami) |
+| ABAP-FIX-038 | `CAMEL_CASE_NAME` | 39 / 39 | 790 name parts | 263 (origami 328, in 41 files) | `head-field` 414, `short` 69, `view-not-sure` 43, `deviation` 1; `no-context` 65 (only origami) |
 | ABAP-FIX-039 | `TYPO` | 75 / 73 | 106 words in comments, 23 `TODO` lines | 91 (origami 91, in 91 comments in 51 files) | `code-like` 9, `british` 6, `literal-todo` 23 lines |
 
 The keys not listed are 0. ABAP-FIX-039 corrects no word that ABAP Cleaner
@@ -10659,9 +10711,14 @@ fix-compare`: ABAP Cleaner changes 790 name parts in 39 files, origami 328 in
 field name as the first part of a word (`price`, `agency` in the rows of
 `VALUE`) is `head-field`; 37 parts that the simulation counted as `short` are
 `head-field` here. origami changes 328 parts, not 337, so `no-context` is 65,
-not 74; no rewrite was withdrawn, and the cause of the 9 parts was not
-searched further (the simulation used an approximation of origami's lexer
-and statements).
+not 74; no rewrite was withdrawn. The 9 parts are the entity paths of the
+form `/dmo/i_agencytp\\/dmo/zz_review`, in one file (lines 75, 84 to 87, 186,
+187, 259 and 260 of `abap-platform-refscen-flight/src/reuse/agency/rev/
+#dmo#zz_bp_x_review_r_agencytp.clas.testclasses.abap`): the lexer reads such
+a path as one `WORD` with a `\`, which condition 2 does not admit in a name
+part, and the simulation's lexer cut it at the `\`. A scan of the corpus
+with a regular expression for names, run against the rule's output, finds
+no other part that the specification takes and the rule leaves.
 
 **Data taken from ABAP Cleaner.** Three resources of the plug-in at tag
 `v1.29.2`, committed to `crates/origami_fix/data/` next to
