@@ -9533,6 +9533,14 @@ runs not idempotent. The 29 W005 of those runs are 27 of ABAP-FIX-022 (F.2,
 each a discarded file, the kind of W005 the stress test of 2026-11-30 found),
 1 of ABAP-FIX-025 (F.2) and 1 of ABAP-FIX-028 (F.3); none is a W005 of
 ABAP-FIX-039, whose check accepted every edit. They were not analysed here.
+With ABAP-FIX-040 to 042 registered next to it, the same runs over the
+combined set: `cargo xtask fix-oracle` finds 91 comments by ABAP-FIX-039 and
+28,251 rewrites with all thirty-six rules, abaplint compares 1,410 files and
+6,055 outputs, 0 problems; `cargo xtask fix-compare` finds all 91 corrections
+as ABAP Cleaner makes them and 0 unexplained differences in all; the stress
+test on the 22 odd seeds 1 to 43 (20,000 inputs each, 440,000 in all) has 0
+failures and the same 29 W005 as above (27 of ABAP-FIX-022, 1 of ABAP-FIX-025,
+1 of ABAP-FIX-028), none of ABAP-FIX-039 to 042.
 
 **ABAP-FIX-040 to 042 (engine stage E5), 2026-12-02.** `cargo xtask
 fix-oracle` over the 1,920 files: 206, 20 and 512 rewrites, 28,160 with all
