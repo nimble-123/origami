@@ -96,7 +96,7 @@ if (process.argv[3]) {
     take(w.fix(...put(source), cds ? 1 : 0, 120, 2, 0, 0, ...put(JSON.stringify({ rules, release }))));
 
   const list = take(w.rules());
-  assert.equal(list.length, 39);
+  assert.equal(list.length, 41);
   // ABAP-FIX-038 and its tables are behind the cargo feature `cds-names`, which the playground's build leaves off.
   assert.ok(!list.some((r) => r.id === "ABAP-FIX-038"), "the playground has no ABAP-FIX-038");
   assert.ok(list.every((r) => r.text && Array.isArray(r.kinds)), "every rule has a text and kinds");

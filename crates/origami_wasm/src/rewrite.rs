@@ -327,9 +327,9 @@ mod tests {
         // ABAP-FIX-038 is in the registry only with the feature `cds-names`
         // of `origami_fix`, which the playground's build does not turn on
         // (docs/REWRITES.md, "ABAP-FIX-038 and ABAP-FIX-039: ABAP Cleaner
-        // side"); the count is the one of the registry, 39 without it.
+        // side"); the count is the one of the registry, 41 without it.
         let with_names = origami_fix::rule("ABAP-FIX-038").is_some();
-        assert_eq!(rules.len(), 39 + usize::from(with_names));
+        assert_eq!(rules.len(), 41 + usize::from(with_names));
         assert_eq!(rules.iter().any(|r| r["id"] == "ABAP-FIX-038"), with_names);
         assert!(
             rules
