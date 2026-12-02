@@ -325,3 +325,9 @@ Contributions start with an issue. A change to the output needs a rule in
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or
 [MIT](LICENSE-MIT), at your option.
+
+One exception: the crate `origami_fix` contains data files taken from ABAP
+Cleaner that are under Apache-2.0 only, so that crate, and everything built
+with it (the `origami` binary, the VS Code extension, the playground's Fix
+mode), also carries Apache-2.0 for those files. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
