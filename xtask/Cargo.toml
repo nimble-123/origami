@@ -9,12 +9,14 @@ publish = false
 
 [dependencies]
 origami_core.workspace = true
-origami_fix.workspace = true
+# `cds-names`: the corpus runs (fix-oracle, fix-compare) include ABAP-FIX-038.
+origami_fix = { workspace = true, features = ["cds-names"] }
 origami_abap.workspace = true
 origami_syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+unicode-general-category.workspace = true
 
 [lints]
 workspace = true

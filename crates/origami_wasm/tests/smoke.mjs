@@ -96,7 +96,7 @@ if (process.argv[3]) {
     take(w.fix(...put(source), cds ? 1 : 0, 120, 2, 0, 0, ...put(JSON.stringify({ rules, release }))));
 
   const list = take(w.rules());
-  assert.equal(list.length, 38);
+  assert.equal(list.length, 39);
   assert.ok(list.every((r) => r.text && Array.isArray(r.kinds)), "every rule has a text and kinds");
   assert.equal(list.find((r) => r.id === "ABAP-FIX-006").min_release, "7.54");
   assert.equal(list.find((r) => r.id === "ABAP-FIX-001").min_release, null);

@@ -69,7 +69,14 @@ copyright and what was changed.
 
 | File in `crates/origami_fix/data/` | Taken from (`com.sap.adt.abapcleaner/resources/`) | Changed |
 |---|---|---|
+| `abap_cleaner_field_names.txt` | `camel_case_field_names.txt` | the three header lines replaced by the first line |
 | `abap_cleaner_typos.tsv` | `frequent_typos_english.txt` | the 106 lines without a correction left out; the first line added |
+| `abap_cleaner_view_names.txt` | `camel_case_view_names.txt` | the three header lines replaced by the first line |
+
+The two name tables are read by ABAP-FIX-038 only, and only when
+`origami_fix` is built with its feature `cds-names` (the CLI; not the
+WebAssembly playground): `crates/origami_fix/build.rs` converts their values
+into a binary table that the program embeds.
 
 ## Test corpus
 

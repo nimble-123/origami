@@ -814,6 +814,7 @@ version = "0.7.0"
 dependencies = [
  "origami_abap",
  "origami_cds",
+ "origami_fix",
  "origami_syntax",
  "unicode-general-category",
 ]
@@ -1502,6 +1503,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "unicode-general-category",
 ]
 
 [[package]]
