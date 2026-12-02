@@ -116,7 +116,9 @@ rule, the tools only format, and the summary says that no rule was enabled
 (`"No rule was enabled: the source was only formatted. …"`); otherwise it
 reads like `"3 rewrites: ABAP-FIX-001 ×1, ABAP-FIX-002 ×1, ABAP-FIX-003 ×1"`,
 with `"; N statement(s) kept as written (W005)"` appended when a rewrite
-failed its check. The `abap_release` argument (`"7.54"` or `"754"`)
+failed its check. The findings of warning rules (W006, W007) are among the
+`diagnostics` of the file; they are no rewrite, and the summary does not
+count them. The `abap_release` argument (`"7.54"` or `"754"`)
 replaces `fix.abap_release` for the call in the same way; a listed rule
 that does not run at the release adds `"; W102: …"` with the message of
 W102 to the summary, once per call. An unknown rule ID in `rules` and an
@@ -224,10 +226,14 @@ setting makes it do so. The rules are specified in
 4. A checker verifies every edit against the rule's specification. If an edit
    of a statement fails, all rewrites of that statement are discarded and
    W005 is reported (see below).
-5. The formatter runs on the rewritten tokens. Its self-check
+5. The enabled warning rules run once, on the rewritten tokens (the input,
+   if nothing was rewritten). They change nothing and report W006 or W007;
+   each finding is confirmed by a check written apart from the rule first,
+   and one that fails it is reported as W005 instead (see below).
+6. The formatter runs on the rewritten tokens. Its self-check
    ([INVARIANTS.md](INVARIANTS.md)) compares its output with the rewritten
    tokens, not with the input.
-6. As with the plain command, the file is written, or with `--check` and
+7. As with the plain command, the file is written, or with `--check` and
    `--review` only reported.
 
 Run on its own output, `origami fix` changes nothing. A file of the CDS
@@ -361,6 +367,12 @@ line added after the `DATA` statement is layout, not a rewrite. Everything
 else about `--review` (colors, exit codes, stdin, escaping) is as in "Review
 view" above; the wording of the notes may change in any release.
 
+A finding of a warning rule (W006, W007) gets a note as well, placed like
+that of a rewrite at the line of its token in the output: `↳ ABAP-FIX-043:
+parameter IV_ID is never used in method GET`. The view shows only files
+that change; a finding in a file that does not change is reported on
+stderr only.
+
 ### Diagnostics and exit codes
 
 The exit codes are those of the plain command, in the same order of
@@ -368,22 +380,38 @@ precedence:
 
 * 0: nothing to report, or the rewrites were written.
 * 1: with `--check` or `--review`, a rule or the formatter would change a
-  file.
+  file. A finding of a warning rule (W006, W007) is no change.
 * 3: E020 (configuration, including an unknown rule ID) or E021 (`--lines`,
   `--changed`, other usage errors).
-* 5: with `--strict`, any warning, W005 included.
+* 5: with `--strict`, any warning, W005, W006 and W007 included.
 
-**W102** (see "Configuration" above) and **W005** belong to `origami fix`.
-W005 means that a
+**W102** (see "Configuration" above), **W005**, **W006** and **W007**
+belong to `origami fix`. W005 means that a
 rewrite did not pass its check, so origami kept the statement (or, if the
 difference could not be traced to a statement, the whole file) as it was
 written, only formatted. The message names the rule and the check that
 failed, for example ``Rewrites of this statement discarded: ABAP-FIX-001
 failed check F.3 (…)``. The run goes on and the exit code is 0 (5 with
 `--strict`). The statement still gets its layout; only the rewrite is
-missing. A rule that ships is not expected to trigger W005: if it appears,
-it is a bug in that rule, and the statement that caused it is worth an
-issue.
+missing. W005 also reports a finding of a warning rule that its check
+withdrew, once per finding, at the statement that holds the finding's
+token: ``Warning of ABAP-FIX-043 withdrawn: failed check 043.6 (…)``; the
+warning is then not reported. A rule that ships is not expected to trigger
+W005: if it appears, it is a bug in that rule, and the statement that
+caused it is worth an issue.
+
+**W006** and **W007** are the findings of the warning rules (REWRITES.md,
+"Warnings without a change"): W006 a parameter that a method never uses
+(ABAP-FIX-043, ``ABAP-FIX-043: parameter `IV_ID` is never used in method
+`GET` ``), W007 local data that a procedure never uses (ABAP-FIX-044,
+``ABAP-FIX-044: variable `LV_COUNT` is never used``). A warning rule is
+opt-in like every rule and changes nothing in the file. Its findings are
+reported at the token of the name in the rewritten source, in every
+diagnostics format, and count against `--max-diagnostics`; the run goes on
+and the exit code is 0 (5 with `--strict`); `--check` does not exit 1
+because of them. A file with a structural error gets none. No warning rule
+is available yet: ABAP-FIX-043 and 044 are specified, not implemented, and
+`rules` does not accept their IDs.
 
 ## Streams
 
@@ -443,7 +471,9 @@ for the path `<internal>`.
 | W002 | warning | unit, comment line or file left as written because of the 255-character limit (a comment line may be indented less) | 0 / 5 | file | yes |
 | W003 | warning | unknown statement formatted generically | 0 / 5 | file | yes |
 | W004 | warning | nesting-depth or size limit reached; the affected units, or the whole file, are left as written | 0 / 5 | file | yes |
-| W005 | warning | `origami fix` only: a rewrite failed its check; the rewrites of the statement (of the whole file, if the failure cannot be traced to a statement) are discarded and it is only formatted ([`origami fix`](#origami-fix), [REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
+| W005 | warning | `origami fix` only: a rewrite failed its check; the rewrites of the statement (of the whole file, if the failure cannot be traced to a statement) are discarded and it is only formatted; or a finding of a warning rule failed its check and is withdrawn ([`origami fix`](#origami-fix), [REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
+| W006 | warning | `origami fix` only: a parameter that a method never uses (ABAP-FIX-043); nothing is changed ([`origami fix`](#origami-fix), [REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
+| W007 | warning | `origami fix` only: local data that a procedure never uses (ABAP-FIX-044); nothing is changed ([`origami fix`](#origami-fix), [REWRITES.md](REWRITES.md)) | 0 / 5 | file | yes |
 | W101 | warning | unknown config key | 0 / 5 | run | yes |
 | W102 | warning | `origami fix` only: a rule in `fix.rules` does not run because `fix.abap_release` is not set or lower than the rule's minimum release ([`origami fix`](#origami-fix)) | 0 / 5 | run | yes |
 | X001 | internal | self-check failed after quarantine | 70 | file | yes |

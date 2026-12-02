@@ -280,9 +280,12 @@ mod tests {
 
     /// The text without color codes: stderr may be a terminal.
     fn render(fix: bool, check: bool) -> String {
-        let files = [super::super::file_with_w005()];
+        render_files(&[super::super::file_with_w005()], fix, check)
+    }
+
+    fn render_files(files: &[FileReport], fix: bool, check: bool) -> String {
         let run = Run {
-            files: &files,
+            files,
             max_diagnostics: 200,
             check,
             fix,
@@ -310,6 +313,19 @@ mod tests {
             "✎ src/z.prog.abap  would change\n    W005 3:1  ABAP-FIX-001 failed F.3; kept as written\n\n\
              ✎ 1 would change · ! 1 warning  (1 file)\n\
              → run `origami fix` to format, or `origami fix --review` to see the changes\n"
+        );
+    }
+
+    /// A finding is listed under its unchanged file and counted as a
+    /// warning; it is no change, so there is no hint to apply one.
+    #[test]
+    fn w006_and_w007_are_listed_as_warnings_of_an_unchanged_file() {
+        assert_eq!(
+            render_files(&[super::super::file_with_findings()], true, true),
+            "! src/zcl_a.clas.abap  2 warnings\n    \
+             W006 4:21  ABAP-FIX-043: parameter `IV_ID` is never used in method `GET`\n    \
+             W007 9:10  ABAP-FIX-044: variable `LV_COUNT` is never used\n\n\
+             ✓ 1 unchanged · ! 2 warnings  (1 file)\n"
         );
     }
 

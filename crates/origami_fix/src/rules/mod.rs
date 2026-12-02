@@ -5,8 +5,15 @@
 //! entry in [`RULES`], in ID order, with its minimum release (for example
 //! `Some(Release::new(7, 54))`) or `None`. Its check goes into
 //! `src/checks/`.
+//!
+//! To add a warning rule (docs/REWRITES.md, "Warnings without a change"):
+//! a file `abap_fix_NNN.rs` with `pub fn findings(step: &Step) ->
+//! Vec<Finding>`, its `mod` line below and its entry in [`WARNING_RULES`],
+//! in ID order, with the code of its findings. Its check goes into
+//! `src/checks/`, its entry into `checks::WARNING_CHECKS`.
 
-use crate::{Release, RuleFn};
+use crate::{FindingsFn, Release, RuleFn};
+use origami_syntax::Code;
 
 mod abap_fix_001;
 mod abap_fix_002;
@@ -103,3 +110,8 @@ pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
         Some(Release::new(7, 2)),
     ),
 ];
+
+/// Every warning rule by ID, in ID order, with the code of its findings
+/// (W006, W007). None is registered yet: ABAP-FIX-043 and 044 are
+/// specified, not implemented.
+pub static WARNING_RULES: &[(&str, Code, FindingsFn)] = &[];

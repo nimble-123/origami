@@ -16,8 +16,12 @@
 //! round discards at least one more statement or ends, so the rounds
 //! are bounded by the number of statements; in practice a round reports
 //! all failures of its step at once.
+//!
+//! The warning rules run once after the last pass, on its output (see
+//! [`crate::warn`]).
 
 use crate::check::{self, Failures, Mapping, Transition};
+use crate::warn::{self, Confirmed, WarningRule};
 use crate::{CommentChange, CommentEdit, Edit, Item, Release, Rule, Step, Violation, apply};
 use origami_syntax::{Code, Diagnostic, TokenIndex, TriviaPosition};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,12 +34,17 @@ pub struct Rewritten {
     pub text: Option<String>,
     /// The applied edits, in the order of the rules.
     pub applied: Vec<Applied>,
-    /// W005, with byte ranges in the input.
+    /// W005, with byte ranges in the input: for discarded rewrites, and
+    /// for findings of warning rules that their check withdrew.
     pub diagnostics: Vec<Diagnostic>,
     /// With `text`, for each statement of the input the number of
     /// statements of `text` it became (F.6): 0 for a removed statement, more
     /// than 1 for a split one. Empty without `text`.
     pub groups: Vec<usize>,
+    /// The confirmed findings of the warning rules, in source order, with
+    /// byte ranges in the rewritten source (`text`, or the input without
+    /// it).
+    pub findings: Vec<Confirmed>,
 }
 
 /// An applied edit, located in the rewritten source.
@@ -59,6 +68,19 @@ pub struct Applied {
 /// [`Rule::runs_at`]) is left out. A source with a structural error (E001
 /// to E004) is not rewritten (F.9).
 pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritten {
+    rewrite_and_warn(text, rules, &[], release)
+}
+
+/// [`rewrite`], then the warning rules `warnings` once on the rewritten
+/// source, the source the formatter receives (docs/REWRITES.md, "Warnings
+/// without a change"): the input when no rewrite was applied. A source
+/// with a structural error gets no finding (F.9).
+pub fn rewrite_and_warn(
+    text: &str,
+    rules: &[Rule],
+    warnings: &[WarningRule],
+    release: Option<Release>,
+) -> Rewritten {
     let mut rules: Vec<Rule> = rules
         .iter()
         .filter(|r| r.runs_at(release))
@@ -70,12 +92,26 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
         return Rewritten::default();
     };
     input.release = release;
+    let (mut rewritten, last) = passes(&input, &rules);
+    if !warnings.is_empty() {
+        let (step, origin) =
+            last.unwrap_or_else(|| (input.clone(), (0..input.statements.len()).collect()));
+        warn::run(&input, &step, &origin, warnings, &mut rewritten);
+    }
+    rewritten
+}
+
+/// The rewrite of `input` with `rules`, and the output of the last pass
+/// with, for each of its statements, the statement of the input it belongs
+/// to; `None` when all edits of the file were discarded (the output is the
+/// input).
+fn passes(input: &Step, rules: &[Rule]) -> (Rewritten, Option<(Step, Vec<usize>)>) {
     // Statements whose edits are discarded; those reported, with the rule
     // whose step failed (the closer of an edit unit is not reported).
     let mut discarded: BTreeSet<usize> = BTreeSet::new();
     let mut reported: BTreeMap<usize, (&'static str, Violation)> = BTreeMap::new();
     loop {
-        let (rule, failures, units) = match run(&input, &rules, &discarded) {
+        let (rule, failures, units) = match run(input, rules, &discarded) {
             Ok((step, applied, origin)) => {
                 let diagnostics = reported
                     .iter()
@@ -96,21 +132,24 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
                     })
                     .collect();
                 if applied.is_empty() {
-                    return Rewritten {
+                    let rewritten = Rewritten {
                         diagnostics,
                         ..Rewritten::default()
                     };
+                    return (rewritten, Some((step, origin)));
                 }
                 let mut groups = vec![0; input.statements.len()];
-                for o in origin {
+                for &o in &origin {
                     groups[o] += 1;
                 }
-                return Rewritten {
-                    text: Some(step.text),
+                let rewritten = Rewritten {
+                    text: Some(step.text.clone()),
                     applied,
                     diagnostics,
                     groups,
+                    findings: Vec::new(),
                 };
+                return (rewritten, Some((step, origin)));
             }
             Err(failed) => failed,
         };
@@ -133,10 +172,11 @@ pub fn rewrite(text: &str, rules: &[Rule], release: Option<Release>) -> Rewritte
                 .then(|| Violation::new("F.2", "a difference remained in a discarded statement"))
         });
         if let Some(v) = file {
-            return Rewritten {
+            let rewritten = Rewritten {
                 diagnostics: vec![warning("file", rule, &v, 0..0)],
                 ..Rewritten::default()
             };
+            return (rewritten, None);
         }
     }
 }

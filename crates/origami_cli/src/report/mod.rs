@@ -169,6 +169,49 @@ pub(crate) fn file_with_w005() -> FileReport {
     }
 }
 
+/// An unchanged file with a W006 at 4:21 to 4:26 and a W007 at 9:10 to
+/// 9:18, as the warning rules ABAP-FIX-043 and 044 report them. No warning
+/// rule is registered yet, so the tests of the report formats build the
+/// diagnostics.
+#[cfg(test)]
+pub(crate) fn file_with_findings() -> FileReport {
+    let at = |line, column| Position {
+        line,
+        column,
+        offset: 0,
+    };
+    let finding = |code: origami_core::Code, message: &str, line, (start, end)| Reported {
+        code,
+        severity: origami_core::Severity::Warning,
+        message: message.into(),
+        range: origami_core::ReportedRange {
+            start: at(line, start),
+            end: at(line, end),
+        },
+    };
+    FileReport {
+        path: "src/zcl_a.clas.abap".into(),
+        language: Some(Language::Abap),
+        changed: false,
+        status: Status::Unchanged,
+        diagnostics: vec![
+            finding(
+                origami_core::Code::W006,
+                "ABAP-FIX-043: parameter `IV_ID` is never used in method `GET`",
+                4,
+                (21, 26),
+            ),
+            finding(
+                origami_core::Code::W007,
+                "ABAP-FIX-044: variable `LV_COUNT` is never used",
+                9,
+                (10, 18),
+            ),
+        ],
+        source: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{position, shell_quote};

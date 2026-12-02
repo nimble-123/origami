@@ -77,14 +77,33 @@ impl FormatResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fixed {
     /// What `format` returns for the rewritten source, plus W005 for
-    /// discarded rewrites. `changed` and `status` compare the output with
-    /// the input. W005 ranges refer to the input; the ranges of the other
-    /// diagnostics refer to the rewritten source, which has the input's
-    /// lines unless a rewrite moved a comment to another line.
+    /// discarded rewrites and withdrawn findings, and the findings of the
+    /// warning rules (W006, W007). `changed` and `status` compare the output
+    /// with the input. W005 ranges refer to the input; the ranges of the
+    /// other diagnostics refer to the rewritten source, which has the
+    /// input's lines unless a rewrite moved a comment to another line.
     pub result: FormatResult,
     /// The rewrites in the output, in output order. Empty when there is no
     /// output.
     pub rewrites: Vec<Rewrite>,
+    /// The findings of the warning rules, located in the output for the
+    /// notes of `--review`, in output order. Empty when there is no output;
+    /// their diagnostics are in `result` regardless.
+    pub findings: Vec<Finding>,
+}
+
+/// One finding of a warning rule (W006, W007), located in the output like
+/// a [`Rewrite`]. A finding is no change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Finding {
+    /// `ABAP-FIX-043` etc.
+    pub rule: &'static str,
+    pub code: Code,
+    /// Where the finding's token starts in the output.
+    pub at: Position,
+    /// The note of `--review`: the message without its backticks,
+    /// `ABAP-FIX-043: parameter IV_ID is never used in method GET`.
+    pub note: String,
 }
 
 /// One rewrite, located in the output like a [`Note`](crate::Note): the

@@ -103,6 +103,19 @@ test("W102 and W005 do not hide other rewrites", () => {
   assert.equal(classifyFix({ status: "ok", code: 0, text: FIXED, run: r }, ORIGINAL, ORIGINAL).kind, "changed");
 });
 
+test("W006 and W007 are no reason for a missing rewrite; a withdrawn finding (W005) is named", () => {
+  const w006 = diag("W006", "warning", "ABAP-FIX-043: parameter `IV_ID` is never used in method `GET`");
+  const w007 = diag("W007", "warning", "ABAP-FIX-044: variable `LV_COUNT` is never used");
+  const w005 = diag("W005", "warning", "Warning of ABAP-FIX-044 withdrawn: failed check 044.5 (x)");
+  const r = run(file("z.prog.abap", "abap", [w006, w007, w005]));
+  assert.deepEqual(classifyFix({ status: "ok", code: 0, run: r }, ORIGINAL, ORIGINAL), {
+    kind: "no-rewrite",
+    notes: [`W005: ${w005.message}`],
+  });
+  // With a rewrite, the findings do not change the class.
+  assert.equal(classifyFix({ status: "ok", code: 0, text: FIXED, run: r }, ORIGINAL, ORIGINAL).kind, "changed");
+});
+
 test("exit 2 is a structural error", () => {
   assert.deepEqual(classifyFix({ status: "error", code: 2 }, ORIGINAL, undefined), { kind: "structural" });
 });
@@ -134,6 +147,14 @@ test("documentRun keeps the document and takes W102 from the configuration entry
   assert.equal(r?.files[0].path, "z.prog.abap");
   assert.deepEqual(r?.files[0].diagnostics, [w005, w102]);
   assert.equal(documentRun(undefined), undefined);
+});
+
+test("documentRun keeps the findings of warning rules (W006, W007) with the document", () => {
+  const w006 = diag("W006", "warning", "ABAP-FIX-043: parameter `IV_ID` is never used in method `GET`");
+  const w007 = diag("W007", "warning", "ABAP-FIX-044: variable `LV_COUNT` is never used");
+  const w102 = diag("W102", "warning", "x");
+  const r = documentRun(run(file("origami.toml", null, [w102]), file("zcl_a.clas.abap", "abap", [w006, w007])));
+  assert.deepEqual(r?.files[0].diagnostics, [w006, w007, w102]);
 });
 
 test("the binary needs 0.6.0 for fix", () => {

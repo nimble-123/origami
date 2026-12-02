@@ -32,7 +32,10 @@ fn hint(code: Code) -> &'static str {
         Code::W002 => "Kept as written (255-character limit); no action needed.",
         Code::W004 => "Kept as written (nesting-depth or size limit); no action needed.",
         Code::W005 => {
-            "A rewrite failed its check, so the statement was kept as written; nothing to do except report it."
+            "A rewrite or warning failed its check and was dropped, so the statement was kept as written; nothing to do except report it."
+        }
+        Code::W006 | Code::W007 => {
+            "Nothing was changed; check whether the name is needed, and mark the declaration ##NEEDED if it is unused on purpose."
         }
         Code::W101 => "Remove or fix the key in origami.toml.",
         Code::W102 => {
@@ -195,8 +198,8 @@ mod tests {
         assert!(
             text.contains(
                 "WARN z.prog.abap:1:1 W005 ABAP-FIX-001 failed F.3; kept as written. \
-                 A rewrite failed its check, so the statement was kept as written; \
-                 nothing to do except report it.\n"
+                 A rewrite or warning failed its check and was dropped, so the statement \
+                 was kept as written; nothing to do except report it.\n"
             ),
             "{text}"
         );
@@ -228,11 +231,38 @@ mod tests {
         assert!(
             text.starts_with(
                 "origami: 1 file, 1 would change, 0 with errors, 1 warnings\n\
-                 WARN src/z.prog.abap:3:1 W005 ABAP-FIX-001 failed F.3; kept as written. A rewrite failed"
+                 WARN src/z.prog.abap:3:1 W005 ABAP-FIX-001 failed F.3; kept as written. A rewrite or warning failed"
             ),
             "{text}"
         );
         assert!(text.contains("\nCHANGE src/z.prog.abap\n"), "{text}");
+    }
+
+    /// A finding of a warning rule is a warning line with its hint; the file
+    /// does not change, so there is nothing to apply.
+    #[test]
+    fn w006_and_w007_are_warning_lines_with_a_hint() {
+        let files = [super::super::file_with_findings()];
+        let run = Run {
+            files: &files,
+            max_diagnostics: 200,
+            check: true,
+            fix: true,
+        };
+        let mut out = Vec::new();
+        write(&run, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let hint = "Nothing was changed; check whether the name is needed, and mark the \
+                    declaration ##NEEDED if it is unused on purpose.";
+        assert_eq!(
+            text,
+            format!(
+                "origami: 1 file, 0 would change, 0 with errors, 2 warnings\n\
+                 WARN src/zcl_a.clas.abap:4:21 W006 ABAP-FIX-043: parameter `IV_ID` is never used in method `GET`. {hint}\n\
+                 WARN src/zcl_a.clas.abap:9:10 W007 ABAP-FIX-044: variable `LV_COUNT` is never used. {hint}\n\
+                 NEXT: nothing to do.\n"
+            )
+        );
     }
 
     #[test]
