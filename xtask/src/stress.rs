@@ -16,6 +16,15 @@
 //! DDLX input does the same with the CDS rules. W005 is counted in the
 //! summary, not a failure.
 //!
+//! The warning rules (ABAP-FIX-043 and 044) run on the same inputs, alone
+//! and with all rewrite rules: no X001 or X002; with only the warning rules
+//! the output is what `format` writes (they change nothing); a second run
+//! over the output gives the same findings. A finding that its check
+//! withdraws (W005, "Warning of ABAP-FIX-043 withdrawn: failed check 043.6
+//! (...)") is a disagreement of rule and check: it is counted by rule and
+//! check in the summary, and the input is written to target/stress/ as
+//! `warn{n}.abap`.
+//!
 //! The mutations are drawn one after another, so a seed always gives the
 //! same inputs; the checks run in batches on one thread per core.
 //!
@@ -23,7 +32,11 @@
 
 use crate::corpus::{files, manifest};
 use crate::root;
-use origami_core::{CdsFixRule, Code, FixRule, Language, LanguageHint, Options, fix_with, format};
+use origami_core::{
+    CdsFixRule, Code, FixRule, FixSet, FixWarningRule, Fixed, Language, LanguageHint, Options,
+    fix_set, fix_with, format,
+};
+use std::collections::BTreeMap;
 
 /// xorshift64*: deterministic, no dependency.
 struct Rng(u64);
@@ -161,15 +174,43 @@ struct Outcome {
     error: bool,
     fixed: bool,
     discarded: bool,
+    /// The findings the warning rules made, and the failed checks of the
+    /// findings they withdrew, as "ABAP-FIX-043 043.6".
+    findings: usize,
+    withdrawn: Vec<String>,
     problem: Option<String>,
 }
 
-fn check(
-    mutated: &[u8],
-    hint: &LanguageHint,
-    opts: &Options,
-    rules: (&[FixRule], &[CdsFixRule]),
-) -> Outcome {
+/// The rule and the check of each W005 that withdraws a finding:
+/// `ABAP-FIX-043 043.6`.
+fn withdrawn(f: &Fixed) -> Vec<String> {
+    f.result
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == Code::W005)
+        .filter_map(|d| {
+            let rest = d.message.strip_prefix("Warning of ")?;
+            let (rule, rest) = rest.split_once(" withdrawn: failed check ")?;
+            let check = rest.split_once(' ').map_or(rest, |c| c.0);
+            Some(format!("{rule} {check}"))
+        })
+        .collect()
+}
+
+/// The findings of a run by rule and note, sorted.
+fn found(f: &Fixed) -> Vec<(&'static str, String)> {
+    let mut v: Vec<_> = f
+        .findings
+        .iter()
+        .map(|x| (x.rule, x.note.clone()))
+        .collect();
+    v.sort();
+    v
+}
+
+type Rules<'a> = (&'a [FixRule], &'a [CdsFixRule], &'a [FixWarningRule]);
+
+fn check(mutated: &[u8], hint: &LanguageHint, opts: &Options, rules: Rules) -> Outcome {
     let mut o = Outcome::default();
     let r = format(mutated, hint, opts);
     if r.has(Code::X001) || r.has(Code::X002) {
@@ -195,10 +236,8 @@ fn check(
         Some(Language::Abap | Language::Ddls | Language::Ddlx)
     );
     if o.problem.is_none() && fixable {
-        let fix = |src: &[u8]| {
-            let (abap, cds) = rules;
-            fix_with(src, hint, opts, abap, cds, crate::fix_oracle::RELEASE)
-        };
+        let (abap, cds, warnings) = rules;
+        let fix = |src: &[u8]| fix_with(src, hint, opts, abap, cds, crate::fix_oracle::RELEASE);
         let f = fix(mutated);
         if let Some(d) = f
             .result
@@ -215,8 +254,64 @@ fn check(
                 o.problem = Some("fix: not idempotent".into());
             }
         }
+        // The warning rules, alone and with all rewrite rules.
+        if o.problem.is_none() && !warnings.is_empty() && r.language == Some(Language::Abap) {
+            warn(mutated, hint, opts, rules, &r, &mut o);
+        }
     }
     o
+}
+
+/// The warning rules on one input: alone (the output is `format`'s) and with
+/// all rewrite rules (no X001 or X002), each twice (the same findings).
+fn warn(
+    mutated: &[u8],
+    hint: &LanguageHint,
+    opts: &Options,
+    rules: Rules,
+    plain: &origami_core::FormatResult,
+    o: &mut Outcome,
+) {
+    let (abap, cds, warnings) = rules;
+    let runs: [(&str, &[FixRule]); 2] = [("alone", &[]), ("with all rules", abap)];
+    for (run, rewrites) in runs {
+        let set = FixSet {
+            rules: rewrites,
+            cds,
+            warnings,
+            release: crate::fix_oracle::RELEASE,
+        };
+        let f = fix_set(mutated, hint, opts, &set);
+        if let Some(d) = f
+            .result
+            .diagnostics
+            .iter()
+            .find(|d| matches!(d.code, Code::X001 | Code::X002))
+        {
+            o.problem = Some(format!("warnings {run}: {} {}", d.code.as_str(), d.message));
+            return;
+        }
+        o.findings += f.findings.len();
+        o.withdrawn.extend(withdrawn(&f));
+        if rewrites.is_empty() && f.result.output != plain.output {
+            o.problem = Some("warnings alone: the output is not format's".into());
+            return;
+        }
+        let Some(out) = &f.result.output else {
+            continue;
+        };
+        // a finding that was withdrawn is no finding: only runs without a
+        // W005 are compared
+        let again = fix_set(out, hint, opts, &set);
+        if withdrawn(&f).is_empty() && withdrawn(&again).is_empty() && found(&again) != found(&f) {
+            o.problem = Some(format!(
+                "warnings {run}: a second run gives other findings ({} then {})",
+                f.findings.len(),
+                again.findings.len()
+            ));
+            return;
+        }
+    }
 }
 
 pub fn run(args: &[&str]) -> Result<(), String> {
@@ -252,6 +347,11 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     let mut errors = 0;
     let mut fixed = 0;
     let mut discarded = 0;
+    let mut findings = 0;
+    let mut withdrawn_checks: BTreeMap<String, usize> = BTreeMap::new();
+    let warnings: Vec<FixWarningRule> = origami_fix::warning_rule_ids()
+        .filter_map(origami_fix::warning_rule)
+        .collect();
     // The mutations are drawn in order, so a seed gives the same inputs as
     // before; each batch is then checked on one thread per core.
     for first in (0..iterations).step_by(BATCH) {
@@ -268,7 +368,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
                 mutated,
                 &LanguageHint::Path(name.to_string()),
                 opts,
-                (&rules, &cds_rules),
+                (&rules, &cds_rules, &warnings),
             )
         });
         for ((it, name, mutated, opts), o) in batch.iter().zip(outcomes) {
@@ -276,6 +376,14 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             errors += o.error as usize;
             fixed += o.fixed as usize;
             discarded += o.discarded as usize;
+            findings += o.findings;
+            if !o.withdrawn.is_empty() {
+                let file = out_dir.join(format!("warn{it}.abap"));
+                std::fs::write(&file, mutated).map_err(|e| e.to_string())?;
+                for w in &o.withdrawn {
+                    *withdrawn_checks.entry(w.clone()).or_default() += 1;
+                }
+            }
             let Some(p) = o.problem else { continue };
             failures += 1;
             let ext = name
@@ -296,8 +404,14 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             }
         }
     }
+    let kinds = withdrawn_checks
+        .iter()
+        .map(|(k, v)| format!("{k} {v}"))
+        .collect::<Vec<_>>()
+        .join(", ");
     println!(
-        "stress: {iterations} mutated inputs (seed {seed}): {formatted} formatted, {errors} rejected with E-codes; fix with all rules (ABAP and CDS) rewrote {fixed}, W005 in {discarded}; {failures} failures"
+        "stress: {iterations} mutated inputs (seed {seed}): {formatted} formatted, {errors} rejected with E-codes; fix with all rules (ABAP and CDS) rewrote {fixed}, W005 in {discarded}; warning rules: {findings} findings, {} withdrawn ({kinds}); {failures} failures",
+        withdrawn_checks.values().sum::<usize>(),
     );
     if failures > 0 {
         Err(format!("{failures} stress failure(s)"))

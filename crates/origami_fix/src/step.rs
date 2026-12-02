@@ -4,8 +4,11 @@ use crate::Release;
 use origami_abap::block_pairs::Role;
 use origami_abap::structure;
 use origami_syntax::{
-    Diagnostic, SourceText, Token, TokenIndex, TokenStream, Trivia, TriviaPosition,
+    Code, Diagnostic, LangOptions, Severity, SourceText, Token, TokenIndex, TokenStream, Trivia,
+    TriviaPosition,
 };
+use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 
 /// The tokens, comments and statements of one ABAP source at one step of
@@ -30,6 +33,22 @@ pub struct Step {
     /// for an opener or closer the statement it pairs with.
     roles: Vec<Option<Role>>,
     pairs: Vec<Option<usize>>,
+    /// What `format` makes of the text, read the first time a warning rule
+    /// asks (the two warning rules of a run share it).
+    recognition: OnceCell<Recognition>,
+}
+
+/// Which statements `format` recognizes, with the default options
+/// (docs/REWRITES.md, "Warnings without a change", condition 2 of
+/// "analysable").
+#[derive(Debug, Clone)]
+pub(crate) struct Recognition {
+    /// `format` reports W004 for the file, or fails: no statement counts as
+    /// recognized.
+    pub nothing: bool,
+    /// The start offsets of the first tokens of the statements `format`
+    /// reports W003 for.
+    pub unrecognized: HashSet<u32>,
 }
 
 impl Step {
@@ -67,6 +86,33 @@ impl Step {
             comments,
             roles,
             pairs,
+            recognition: OnceCell::new(),
+        })
+    }
+
+    /// Which statements `format` recognizes in this text; computed once.
+    pub(crate) fn recognition(&self) -> &Recognition {
+        self.recognition.get_or_init(|| {
+            let none = BTreeSet::new();
+            let r = origami_abap::format(
+                &SourceText::from_normalized(self.text.as_str()),
+                &LangOptions::default(),
+                &none,
+                &none,
+                false,
+            );
+            Recognition {
+                nothing: r
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.severity() >= Severity::Error || d.code == Code::W004),
+                unrecognized: r
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.code == Code::W003)
+                    .map(|d| d.start)
+                    .collect(),
+            }
         })
     }
 

@@ -50,6 +50,8 @@ mod abap_fix_034;
 mod abap_fix_040;
 mod abap_fix_041;
 mod abap_fix_042;
+mod abap_fix_043;
+mod abap_fix_044;
 mod blocks;
 pub(crate) mod cds_fix_001;
 mod e5;
@@ -60,6 +62,7 @@ mod shared;
 mod structure_level;
 mod terms;
 mod text_statements;
+mod unused;
 
 #[cfg(test)]
 mod testing;
@@ -128,6 +131,8 @@ pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
 ];
 
 /// Every warning rule by ID, in ID order, with the code of its findings
-/// (W006, W007). None is registered yet: ABAP-FIX-043 and 044 are
-/// specified, not implemented.
-pub static WARNING_RULES: &[(&str, Code, FindingsFn)] = &[];
+/// (W006, W007).
+pub static WARNING_RULES: &[(&str, Code, FindingsFn)] = &[
+    ("ABAP-FIX-043", Code::W006, abap_fix_043::findings),
+    ("ABAP-FIX-044", Code::W007, abap_fix_044::findings),
+];

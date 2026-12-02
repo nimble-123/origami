@@ -8702,7 +8702,11 @@ of `fix-compare.tsv` (`cleaner_units`, `origami_units`, `same_units`), the
 units to `fix-compare-statements.tsv`. The keys of the two sections explain
 only units that ABAP Cleaner marks and origami does not; a unit that only
 origami marks stays unexplained until it is reviewed and a key with its
-reason is added here. The simulation found none.
+reason is added here. `fix-compare` found none for ABAP-FIX-043. For
+ABAP-FIX-044 it found six units that only ABAP Cleaner marks and that no key
+of the specification covered (a word that mentions the name, a type of the
+same name); they were looked at and got the keys `mentioned` and
+`shared-name`. It found no unit that only origami marks.
 
 **Comments ABAP Cleaner wrote.** A TODO comment of ABAP Cleaner in the
 source (`" TODO: parameter IV_ID is never used (ABAP cleaner)`, `" TODO:
@@ -8865,11 +8869,11 @@ ENDMETHOD.                        " empty (condition 7); the comment stays
 last mention of a parameter. ABAP-FIX-044 reports local data, not
 parameters.
 
-**Differences from ABAP Cleaner 1.29.2** (parameters; the counts are the
-simulation's, "ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side"):
+**Differences from ABAP Cleaner 1.29.2** (parameters; the counts are those of
+`fix-compare`, "ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side"):
 
 * `literal`: the name stands only in a literal or template of the body;
-  ABAP Cleaner reports P, origami does not (condition 8). On the corpus 43,
+  ABAP Cleaner reports P, origami does not (condition 8). On the corpus 44,
   all in open-abap, whose methods reach parameters through `WRITE '@KERNEL
   …'`; there ABAP Cleaner's TODO is false.
 * `mentioned`: a word of the body mentions the name, but ABAP Cleaner does
@@ -8877,22 +8881,21 @@ simulation's, "ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side"):
   `data`, `xstring`, `name`, `source`), a formal parameter or component of
   that name. In the three methods of `zcl_adf_service_blob` the body passes
   `request` on (`set_binary_body( request )`), and ABAP Cleaner's TODO is
-  false. On the corpus 7.
+  false. On the corpus 6.
 * `not-assigned`: an `EXPORTING` parameter that the body mentions but
   never assigns; ABAP Cleaner reports it (its assignment analysis),
-  origami does not. On the corpus 2.
+  origami does not. On the corpus 4.
 * `empty`: ABAP Cleaner counts a method of empty statements (`...`) as
-  having executable statements. On the corpus 22.
+  having executable statements. On the corpus 51, in three methods of
+  `zcl_demo_abap_objects_misc` (29, 18 and 4 parameters).
 * `dynamic`, `unrecognized`, `macro`: condition 6; ABAP Cleaner skips only
-  macros, test seams and dynamic `ASSIGN`. On the corpus 6, 4 and 0.
+  macros, test seams and dynamic `ASSIGN`. On the corpus 7, 0 and 0.
 * `type-named`: condition 3. On the corpus 4.
 * `needed`: condition 5, a `##NEEDED` on another line of D. On the corpus 2.
 * `interface-method`: ABAP Cleaner reports `EXPORTING` parameters of an
   interface method whose interface the file declares. On the corpus 0.
-* Same in both: 211 parameters in 60 files, and none that only origami
-  reports. ABAP Cleaner writes 332 TODO lines (330 parameters) in 84 files;
-  29 of them belong to a signature the simulation could not read and are
-  expected to be the same.
+* Same in both: 212 parameters in 60 files, and none that only origami
+  reports. ABAP Cleaner writes 332 TODO lines (330 parameters) in 84 files.
 
 **What 043 needs from engine stage E5 ("local declarations").** When E5
 (specified for ABAP-FIX-040 to 042) provides these, 043 uses them instead
@@ -8959,7 +8962,10 @@ hold:
    first words are `BEGIN OF` declares the word behind them and takes,
    as its **extent**, every element and statement up to the matching `END
    OF` (nested `BEGIN OF` included); `BEGIN OF COMMON PART` (the word
-   `COMMON` behind `OF`, the word `PART` next) is not taken. The extent of
+   `COMMON` behind `OF`, the word `PART` next) is not taken, and neither is
+   `BEGIN OF ENUM` (the word `ENUM` behind `OF`: the group declares an
+   enumeration type and the constants after it, not a constant named `enum`).
+   The extent of
    any other E is the element itself, up to its comma or period. E is the
    entry E5 reads for that element at level 0 (section "Local declarations
    (E5)", "Entries", item 1, which gives `BEGIN OF COMMON PART` an entry
@@ -9006,7 +9012,8 @@ origami would have to read differently.
   never read is left out" above.
 * Attributes (`DATA` in a class definition), global data of programs and
   function groups, data in event blocks and modules: condition 1.
-* `TYPES`, `RANGES`, components of a `BEGIN OF` structure: condition 2.
+* `TYPES`, `RANGES`, components of a `BEGIN OF` structure, `BEGIN OF COMMON
+  PART` and `BEGIN OF ENUM`: condition 2.
 * Names declared twice: condition 3.
 * Declarations marked as needed: condition 4.
 * A name in a literal or template, in another declaration, as a component
@@ -9040,26 +9047,28 @@ ABAP-FIX-024 removes the only `CLEAR` of a local variable, the variable is
 reported in the same run. ABAP-FIX-025 splits declaration chains; each
 element keeps its name and extent.
 
-**Differences from ABAP Cleaner 1.29.2** (declarations; the counts are the
-simulation's):
+**Differences from ABAP Cleaner 1.29.2** (declarations; the counts are those
+of `fix-compare`, "ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side"):
 
 * `assigned`: ABAP Cleaner marks data that is written but never read with a
   TODO comment or a `##NEEDED` (`MESSAGE … INTO`); origami leaves it. On
-  the corpus 739.
-* `inline`: the same for inline declarations. On the corpus 841.
+  the corpus 744.
+* `inline`: the same for inline declarations. On the corpus 836.
 * `not-analysable`: condition 1 (dynamic specifications, statements origami
   does not recognize, …); ABAP Cleaner skips only macros, test seams and
-  dynamic `ASSIGN`. On the corpus 38.
+  dynamic `ASSIGN`. On the corpus 51.
 * `literal`: a literal of the body mentions the name. On the corpus 2.
+* `shared-name`: condition 3, the procedure has another entry of the name,
+  a type (`TYPES p_d3` and `DATA p_d3`) or a declaration; ABAP Cleaner reads
+  the data object apart. On the corpus 1.
+* `mentioned`: condition 5, a word of the body mentions the name where ABAP
+  Cleaner reads no use of the data object: a keyword of the same text
+  (`type`, `ref`, `result`), a component or formal parameter of that name, or
+  a name that holds it (`<travel>` for `travel`). On the corpus 5.
 * `event-block`: ABAP Cleaner also reads `AT SELECTION-SCREEN` and `GET`
-  blocks. Not measured: the simulation reads no event blocks, and
-  `fix-compare` will count it.
-* Same in both: 416 declarations in 85 files (361 `DATA`, 36 `CONSTANTS`,
-  13 `FIELD-SYMBOLS`, 6 `BEGIN OF`), none that only origami reports. Of
-  ABAP Cleaner's 464 declarations that are never used or used only in
-  commented-out code, 16 more could not be attributed by the simulation
-  (the same name declared in several procedures of a file); `fix-compare`
-  matches by declaration.
+  blocks. On the corpus 0.
+* Same in both: 401 declarations in 87 files, none that only origami
+  reports. ABAP Cleaner marks 2,040 declarations.
 
 **What 044 needs from engine stage E5 ("local declarations").** Next to the
 procedures, analysability, mention test and needed marking of 043:
@@ -9527,6 +9536,34 @@ check grows faster than the number of edits: ABAP-FIX-040 with its check takes
 1.1 s for these 16,000 edits and 0.3 s for 8,000, a factor of 3.7 for each
 doubling, against 17 s that ABAP-FIX-014's check needs for 4,000 edits.
 
+**ABAP-FIX-043 and 044 (warning rules), 2026-12-02.** `cargo xtask fix-oracle`
+runs each warning rule alone and both with all rules (section "Warnings
+without a change", "In CI"): over the 1,920 files 212 findings of ABAP-FIX-043
+and 401 of ABAP-FIX-044 alone, 212 and 428 with the thirty-five rewrite rules;
+the output with a warning rule alone is `format`'s in every file, with all
+rules it is that of the rewrite rules, no run reports a W005, a second run
+gives the same findings, and abaplint confirms 1,217 of the 1,253 findings;
+for the other 36 the procedure holds a statement that abaplint cannot parse
+(see the table of "ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side"). The
+stress test (20,000 inputs, 26 odd seeds from 1 to 99,999, which is 520,000
+mutated inputs, with the warning rules alone and with all rules on each ABAP
+input) found 114,876 findings, no failure and W005 of the new rules in one
+seed, 20 times in two inputs: a `DATA:` chain whose first element holds a
+`BEGIN OF` behind other words. The check counts every `BEGIN OF` of an element
+for the level of the elements after it, as "Entries", item 1, of E5 says, and
+the rule side counted only an element that starts with it; the rule side now
+counts as the specification says, and the 26 seeds ran again without a W005 of
+these rules. Run time on this machine (release build, load average of about
+6): `origami fix --check` over the 1,964 files of `corpus/repos` takes a median
+of 0.27 s with no rule, 0.47 s with ABAP-FIX-043 and 044 (0.39 s and 0.43 s
+each alone), 0.95 s with the thirty-five rewrite rules and 1.17 s with these
+and both warning rules. Each warning rule needs `format`'s W003 and W004 for
+the statements of a procedure, which one run of `format` on the rewritten
+source gives (shared by the two rules). A method with 4,000 parameters
+takes 132 ms against 39 ms for 1,000, and a procedure with 10,000
+declarations 422 ms against 109 ms for 2,500 (debug build; unit tests of the
+two rules), so the time grows with the length of the procedure.
+
 **Locally: ABAP Cleaner.** `cargo xtask fix-compare` runs ABAP Cleaner 1.29.2
 (the VS Code extension's binaries, through its Java API) with only the
 corresponding rule active and its default options, and `fix` with only the
@@ -9576,6 +9613,8 @@ input and both outputs).
 | ABAP-FIX-040 | 42 | 35 | 1,882 | 16 | `inheriting` 9, `inline` 3, `type-unknown` 3, `field-symbol` 1 | 0 |
 | ABAP-FIX-041 | 13 | 12 | 1,888 | 4 | `inline` 2, `chain` 1, `inheriting` 1 | 0 |
 | ABAP-FIX-042 | 48 | 34 | 1,868 | 105 | `opener-pragma` 54, `signature` 32, `definition-load` 8, `not-closed` 7, `where` 3, `macro-body` 1 | 0 |
+| ABAP-FIX-043 | 84 | 60 | 1,856 | 118 units | `literal` 44, `empty` 51, `mentioned` 6, `dynamic` 7, `type-named` 4, `not-assigned` 4, `needed` 2 | 0 |
+| ABAP-FIX-044 | 287 | 87 | 1,627 | 1,639 units | `inline` 836, `assigned` 744, `not-analysable` 51, `mentioned` 5, `literal` 2, `shared-name` 1 | 0 |
 | CDS-FIX-001 (190 CDS files) | 94 | 30 | 96 | 260 scopes | `sort` 257, `file-kind` 2, `array-element` 1 | 0 |
 | CDS-FIX-001, `SortOrder` kept | 31 | 30 | 187 | 2 scopes | `file-kind` 1, `array-element` 1 | 0 |
 
@@ -9697,6 +9736,23 @@ of `opener-pragma`, `signature`, `where` and `not-closed`, the 6 being the
 `me->` of the 3 statements). The `type-unknown` of ABAP-FIX-040 is 3, not 4,
 and no `blank-from`, `duplicate-from`, `comment` or `chain` of ABAP-FIX-040 or
 041 occurs but the one `chain` of three of ABAP-FIX-041.
+
+ABAP-FIX-043 and 044 are compared by unit, as ABAP-FIX-042 counts its `me->`
+(`xtask/src/fix_compare_warn.rs`; the last three columns of `fix-compare.tsv`
+hold the units ABAP Cleaner marks, those origami reports and those both
+mark): ABAP Cleaner's units are read from a line diff of its output and the
+input (a `" TODO: parameter NAME …` line for ABAP-FIX-043, matched by method
+and name; for ABAP-FIX-044 a declaration deleted, commented out or given a
+TODO "is never used", matched by name and procedure, and one marked "assigned
+but never used" or given `##NEEDED`, which origami never reports and which
+the keys `assigned` and `inline` explain), origami's are its W006 and W007.
+Of 330 and 2,040 units that ABAP Cleaner marks, origami reports 212 and 401
+and all of them are units ABAP Cleaner marks as well: no unit only origami
+marks, so no false "unused" among the 613 findings. `fix-compare` in its
+first run found six units of ABAP-FIX-044 that no key covered; they are
+`mentioned` (a keyword or a component of the name, `<travel>`) and
+`shared-name` (a `TYPES p_d3` next to the `DATA p_d3`), and the specification
+now lists them.
 
 ABAP-FIX-016 to 021 match the specification's counts. `fix-compare` takes
 the first failing condition of a statement's chains in the order of the
@@ -10641,9 +10697,8 @@ Test 5 is a syntax check only: `METHODS t IMPORTING iv TYPE string.` with
 
 ### ABAP-FIX-043 and ABAP-FIX-044: ABAP Cleaner side
 
-ABAP-FIX-043 and 044 are specified, not implemented; they make no edit
-(section "Warnings without a change"). What was run on 2026-12-02, for the
-specification:
+ABAP-FIX-043 and 044 are implemented; they make no edit (section "Warnings
+without a change"). What was run on 2026-12-02, for the specification:
 
 * ABAP Cleaner 1.29.2 (`Compare rule`, the binaries of the VS Code
   extension), `UNUSED_PARAMETERS` and `UNUSED_VARIABLES` each alone with
@@ -10677,35 +10732,60 @@ specification:
   `ABAPASSIGN_MEM_AREA_DYNAMIC_DOBJ` (the search for a dynamic name starts
   with the local data objects of the procedure; `INCREMENT`).
 
-| Rule | ABAP Cleaner rule | Files it changes (1,920) | Units it marks | Same in origami | Only origami | Expected differences |
+| Rule | ABAP Cleaner rule | Files it changes (1,920) | Units it marks | Same in origami | Only origami | Differences |
 |---|---|---:|---:|---:|---:|---|
-| ABAP-FIX-043 | `UNUSED_PARAMETERS` | 84 | 330 parameters (332 TODO lines) | 211 | 0 | `literal` 43, `empty` 22, `mentioned` 7, `dynamic` 6, `unrecognized` 4, `type-named` 4, `not-assigned` 2, `needed` 2, and 29 of a signature abaplint does not parse |
-| ABAP-FIX-044 | `UNUSED_VARIABLES` | 287 | 2,044 declarations | 416 | 0 | `inline` 841, `assigned` 739, `not-analysable` 38, `literal` 2, and 16 the simulation did not attribute |
+| ABAP-FIX-043 | `UNUSED_PARAMETERS` | 84 | 330 parameters (332 TODO lines) | 212 | 0 | `literal` 44, `empty` 51, `mentioned` 6, `dynamic` 7, `type-named` 4, `not-assigned` 4, `needed` 2 |
+| ABAP-FIX-044 | `UNUSED_VARIABLES` | 287 | 2,040 declarations | 401 | 0 | `inline` 836, `assigned` 744, `not-analysable` 51, `mentioned` 5, `literal` 2, `shared-name` 1 |
+
+The table is that of `fix-compare` (the simulation's first counts were 211 and
+416 the same, 2,044 declarations, and `unrecognized` 4, which origami's
+grammar recognizes: abaplint did not parse them; `fix-compare` matches by
+declaration and counts the TODO lines of ABAP Cleaner as units by method and
+name, 332 lines for 330 units).
 
 ABAP Cleaner's 332 TODO lines are 275 "is never used", 55 "is never
 cleared or assigned" and 2 "is never used or assigned"; none is "only used
-in commented-out code", and none stands in an interface method. Its 2,044
-declarations are 403 deleted and 6 marked "is never used" (data never
-used), 55 commented out with `*` (constants never used, data used only in
-commented-out code), and 1,580 written but never read: 1,567 marked "is
-assigned but never used" (835 of them inline declarations), 10 "assigned
-but only used in commented-out code" (6 inline) and 3 given `##NEEDED`
-(`MESSAGE … INTO`). The line diff attributes declarations by name, which
-is approximate where one file declares a name in several procedures (the
-16 of the table); `fix-compare` will match by declaration and count again.
+in commented-out code", and none stands in an interface method. Its
+declarations are, in the simulation's reading of the line diff, 403 deleted
+and 6 marked "is never used" (data never used), 55 commented out with `*`
+(constants never used, data used only in commented-out code), and 1,580
+written but never read: 1,567 marked "is assigned but never used" (835 of
+them inline declarations), 10 "assigned but only used in commented-out code"
+(6 inline) and 3 given `##NEEDED` (`MESSAGE … INTO`); `fix-compare` reads
+the same diff by declaration and gets 2,040 (744 and 836 of the assigned
+ones, non-inline and inline, which are 1,580 as before).
 
 The simulation's procedures: 14,417 (14,224 method implementations), of
 which 726 are not analysable, 563 for a dynamic specification, 137 for a
 statement abaplint does not parse, the rest for `DEFINE`, `EXEC SQL`,
-test seams and injections. ABAP-FIX-043 leaves 4,332 interface methods,
-171 redefinitions, 35 event handlers, 7 AMDP methods and 199 empty methods.
-25 declarations and 8 method declarations are marked as needed.
+test seams and injections (these numbers are the simulation's; with origami's
+statement grammar instead of abaplint's, `fix-compare` counts 51 declarations
+in procedures that are not analysable, where the simulation saw 38).
+ABAP-FIX-043 leaves 4,332 interface methods, 171 redefinitions, 35 event
+handlers, 7 AMDP methods and 199 empty methods. 25 declarations and 8 method
+declarations are marked as needed.
 
-What the CI proof can be, since a warning rule changes nothing: the second
-implementation of the absence claim on abaplint's parse, as the
-simulation was (section "Warnings without a change", "In CI"). The
-simulation is that check run over all files; it found no finding that
-ABAP Cleaner does not also mark.
+The CI proof is the second implementation of the absence claim on abaplint's
+parse, as the simulation was (section "Warnings without a change", "In CI"):
+`cargo xtask fix-oracle` reads each finding of each warning rule, alone and
+with all rules, in abaplint's tokens. The result, 2026-12-02: 1,253 findings
+(ABAP-FIX-043 212 alone and 212 with all rules, ABAP-FIX-044 401 and 428:
+27 more, because of what the rewrites leave), the output with a
+warning rule alone is `format`'s in every file, no finding is withdrawn (no
+W005), a second run gives the same findings, and abaplint confirms 1,217 of
+the findings. For 36 findings (18 in the run of the rule alone and 18 in the
+run with all rules: 17 of ABAP-FIX-044 and 1 of ABAP-FIX-043), in six files
+(`zcl_demo_abap_numeric_op` and `zcl_demo_abap_internal_tables` of
+`abap-cheat-sheets`, four of `abap-platform-refscen-flight`), abaplint reads a
+statement of the procedure as `Unknown` (`SELECT SINGLE 1 + 2 AS add, …`,
+`READ TABLE … ELSE UNASSIGN`, `SET LOCKS OF …`, `CORRESPONDING #( … MAPPING
+TO ENTITY )`), which origami's grammar recognizes; the proof as it is worded
+fails for them, although the tokens of abaplint show no mention of the name
+and no dynamic specification. The simulation had required abaplint's parse
+for the rule itself and so did not meet them. `cargo xtask fix-oracle`
+reports them as problems and so ends with an error; whether the proof takes
+an `Unknown` statement that origami recognizes as a reason to count the
+finding apart is for the owner to decide.
 
 Not verified:
 
@@ -10715,10 +10795,11 @@ Not verified:
   (`ASSIGN ( lv_name ) TO <fs>.` with blanks) would settle it.
 * Implicit enhancements: whether any object of the corpus is enhanced is
   not in the corpus.
-* origami's statement grammar recognizes fewer statements than abaplint
-  (W003 is still reported for some): procedures that abaplint parses but
-  origami does not are not analysable for origami, so origami may report
-  fewer findings than the simulation, not more.
+* origami's statement grammar recognizes fewer statements than abaplint in
+  some places (W003 is still reported for some) and more in others (the 36
+  findings above): a procedure that abaplint parses but origami does not is
+  not analysable for origami, and one that origami parses but abaplint does
+  not is analysable for origami.
 
 ### CDS-FIX-001: ABAP Cleaner side
 

@@ -21,7 +21,7 @@ use std::process::{Command, Stdio};
 #[derive(Deserialize)]
 pub(crate) struct Lexed {
     path: String,
-    tokens: Vec<Tok>,
+    pub tokens: Vec<Tok>,
     /// abaplint's statements in source order (used by `fix-oracle`).
     pub statements: Vec<Statement>,
     /// abaplint's `IF` blocks: where the `If` and its `EndIf` start, line
@@ -49,10 +49,16 @@ pub(crate) struct Statement {
 }
 
 #[derive(Deserialize, PartialEq)]
-struct Tok {
+pub(crate) struct Tok {
     #[serde(rename = "type")]
-    kind: String,
-    text: String,
+    pub kind: String,
+    pub text: String,
+    /// Where the token starts, from 1, the column in characters (used by
+    /// `fix-oracle` for the warning rules).
+    #[serde(default)]
+    pub row: u32,
+    #[serde(default)]
+    pub col: u32,
 }
 
 fn normalize(t: &Tok) -> (String, String) {
@@ -293,6 +299,8 @@ mod comment_tests {
                 .map(|&(kind, text)| Tok {
                     kind: kind.into(),
                     text: text.into(),
+                    row: 0,
+                    col: 0,
                 })
                 .collect(),
             statements: Vec::new(),
