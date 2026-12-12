@@ -681,6 +681,37 @@ with the name's text counts as an occurrence.
 ABAP-FIX-040 and 041 rely on presence only; ABAP-FIX-042 relies on
 absence and needs P closed and its signature known.
 
+### The source the rules see
+
+`format` puts a period or comma that stands behind an end-of-line comment or
+behind comment lines in front of them ([STYLE.md](STYLE.md),
+ABAP-SPACE-001). The comment then trails the period, or leads the next
+statement, and is attached to another token than before. A rule that reads
+comments would decide one way on the input and another way on its own
+output, and `fix` would need a second run (F.8). `fix` therefore makes
+these moves in the source before the first rule runs:
+
+* It moves exactly the periods and commas that `format`, run on the input
+  with the same options, moves in front of comments. One that `format`
+  leaves where it is stays for the rules too: in a statement without
+  grammar (W003) or left as written (W001), one with an end-of-line comment
+  of its own, the period of a `FUNCTION` statement behind comment lines.
+* A blank stays in front of the moved period or comma. Gluing it is left to
+  `format`, so an edit may still put a comment in front of it (section
+  "Comments of removed and moved tokens").
+* No token and no comment changes, and nothing else moves. A line that held
+  only the moved period or comma goes.
+
+"Input" in the rest of this document means this source. Positions in
+diagnostics refer to the file as written. When no rule makes an edit, the
+output is that of `format` on the file as written.
+
+```abap
+" as written                            " as the rules see it
+super->constructor( ) "#EC NOTEXT       super->constructor( ) . "#EC NOTEXT
+  .
+```
+
 ### Edits
 
 A rule reports each change as an **edit**: its rule ID, its anchor token
@@ -1003,7 +1034,7 @@ against this document and the repeated pass; `fix_rules.rs`
 | F.5 | A verbatim region (an `OPAQUE` token: AMDP body, `EXEC SQL`, macro body) is never in a range, no new token is one, and it is unchanged byte for byte. | `fix.rs`, `fix_sequences.rs` |
 | F.6 | A range lies in one statement; it holds the period only as a removed statement, with an empty sequence, or with a sequence that keeps the period and adds statements behind it (E2b). No new token is a comma or colon. Each period of a sequence, new or a converted comma, ends a non-empty output statement. The statements of the rewritten file form, in the order of the input, one group per input statement: none for a removed statement, one plus the number of periods its edits add for any other (with no E2 edit, one to one). No statement that opens or closes a block is removed or split, except that an opener may get added statements and re-close its block in the same step as its closer is removed (E2b); every block that new tokens open is closed in the same group, or is such a re-closed block. No rule specified here joins statements. | `fix.rs`, `fix_sequences.rs`, `fix_statements.rs`, `fix_blocks.rs` |
 | F.7 | The rules run in the order of their IDs, each on the output of the one before. The checker checks each step against the input of that step. The pass over the rules is repeated until a pass makes no edit, at most four times, because a rule can make room for an earlier one (`CHECK a AND: NOT b IS INITIAL.`: ABAP-FIX-003 removes the colon, then ABAP-FIX-002 matches). | `fix.rs`, `passes.rs` |
-| F.8 | `fix` is idempotent: run on its own output, no rule makes an edit. | `fix.rs`, `fix_rules.rs`, `passes.rs` |
+| F.8 | `fix` is idempotent: run on its own output, no rule makes an edit. The rules see each period and comma where `format` puts it (section "The source the rules see"). | `fix.rs`, `fix_rules.rs`, `passes.rs` |
 | F.9 | A file with a structural error (E001 to E005) is neither rewritten nor formatted. | `fix.rs` |
 | F.10 | After the rewrite, the formatter's self-check holds as in INVARIANTS.md, with the rewritten tokens in the place of the input. | `fix.rs` |
 
@@ -7499,6 +7530,10 @@ after:  lv_x = 'abc' ##NO_TEXT. " some text
 
 before: DATA d TYPE string. "#EC NEEDED .
 after:  DATA d TYPE string ##NEEDED.
+
+before: super->constructor( ) "#EC NOTEXT
+          .
+after:  super->constructor( ) ##NO_TEXT.
 ```
 
 Not rewritten:

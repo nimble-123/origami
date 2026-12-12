@@ -976,3 +976,96 @@ fn f8_abap_fix_032_converts_lines_in_front_of_a_period_in_the_first_run() {
         Some("CLASS ltc DEFINITION FOR TESTING DURATION SHORT\n\" note\n.\nENDCLASS.\n")
     );
 }
+
+// ---- periods and commas behind a comment (ABAP-SPACE-001) -------------------
+
+/// `src` fixed with the rules `ids`, and stable at the default options.
+#[track_caller]
+fn fixed_once(src: &str, ids: &[&str]) -> String {
+    stable_with(src, ids, &Options::default());
+    let rules: Vec<FixRule> = ids
+        .iter()
+        .map(|id| origami_fix::rule(id).unwrap())
+        .collect();
+    let release = origami_core::AbapRelease::parse("7.58");
+    output(&fix(
+        src.as_bytes(),
+        &abap(),
+        &Options::default(),
+        &rules,
+        release,
+    ))
+}
+
+#[test]
+fn f8_the_rules_see_a_period_behind_a_comment_where_format_puts_it() {
+    // Issue 251: the period on the line after the pseudo comment.
+    assert_eq!(
+        fixed_once(
+            "super->constructor( )             \"#EC NOTEXT\n  .\n",
+            &["ABAP-FIX-034"]
+        ),
+        "super->constructor( ) ##NO_TEXT.\n"
+    );
+    // a comma, with the next element on its line and on the next one
+    for comma in ["  , b TYPE string.\n", "  ,\n  b TYPE string.\n"] {
+        assert_eq!(
+            fixed_once(
+                &format!("DATA: a TYPE string \"#EC NEEDED\n{comma}"),
+                &["ABAP-FIX-034"]
+            ),
+            "DATA: a TYPE string ##NEEDED,\n  b TYPE string.\n"
+        );
+    }
+    // a comment in front of the first token moves nothing
+    assert_eq!(
+        fixed_once("* note\nCOMMIT\n  .\n", &["ABAP-FIX-034"]),
+        "* note\nCOMMIT.\n"
+    );
+    // a comment line between the pseudo comment and the period
+    assert_eq!(
+        fixed_once(
+            "x = 'a' \"#EC NOTEXT\n* foo\n\n  .\ny = 1.\n",
+            &["ABAP-FIX-034"]
+        ),
+        "x = 'a' ##NO_TEXT.\n* foo\ny = 1.\n"
+    );
+    // other rules that read or exclude comments
+    assert_eq!(
+        fixed_once("FORM run.\n  x = 1.\nENDFORM \"run\n.\n", &["ABAP-FIX-033"]),
+        "FORM run.\n  x = 1.\nENDFORM.\n"
+    );
+    assert_eq!(
+        fixed_once("CALL METHOD lo_x->run \" go\n  .\n", &["ABAP-FIX-012"]),
+        "lo_x->run( ). \" go\n"
+    );
+}
+
+#[test]
+fn f8_a_period_format_leaves_behind_a_comment_stays_for_the_rules() {
+    for src in [
+        // glued to the next token: W001
+        "x = 1 \"#EC NEEDED\n.y = 2.\n",
+        // a statement without grammar: W003
+        "foo bar baz \"#EC NEEDED\n  .\n",
+        // an end-of-line comment of its own
+        "x = 1 \"#EC NEEDED\n  . \" note\n",
+    ] {
+        assert_eq!(fixed_once(src, &["ABAP-FIX-034"]), formatted(src), "{src}");
+    }
+}
+
+#[test]
+fn w005_names_the_place_in_the_input_behind_a_moved_period() {
+    let src = "x = 1 \" note\n\n  .\nIF a EQ b \" note\n  .\nENDIF.\n";
+    let f = run(src, &[WRONG_AFTER]);
+    let d = f
+        .result
+        .diagnostics
+        .iter()
+        .find(|d| d.code == Code::W005)
+        .expect("W005");
+    let (from, to) = (d.range.start.offset, d.range.end.offset);
+    assert_eq!(&src[from as usize..to as usize], "IF a EQ b \" note\n  .");
+    assert_eq!(output(&f), formatted(src));
+}
