@@ -4,7 +4,7 @@ name: PR title
 # feeds release-please. It must be a Conventional Commit (see CONTRIBUTING.md).
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
