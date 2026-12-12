@@ -7,6 +7,7 @@ pub mod detect;
 mod explain;
 pub mod options;
 pub mod result;
+mod settle;
 
 pub use detect::LanguageHint;
 pub use explain::{Explained, RULE_PHRASES};
@@ -21,6 +22,7 @@ pub use origami_syntax::{
 };
 pub use result::{Finding, Fixed, FormatResult, Reported, ReportedRange, Rewrite, Status};
 
+use origami_fix::Confirmed;
 use origami_syntax::{Diagnostic, LineIndex, SourceText, TriviaPosition};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -227,26 +229,34 @@ fn fix_inner(
         },
         Err(_) => return formatted(format_noted(input, hint, opts, explain)),
     };
+    // The rules see each period and comma where `format` puts it (F.8).
+    let settled = (lang == Language::Abap)
+        .then(|| settle::settle(input, &src, opts))
+        .flatten();
+    let seen = settled.as_ref().map_or(src.text(), |s| s.text.as_str());
+    let in_source = |d: &Diagnostic| settled.as_ref().map_or(d.clone(), |s| s.in_source(d));
     let rewritten = if lang == Language::Abap {
-        origami_fix::rewrite_and_warn(src.text(), rules, warnings, release)
+        origami_fix::rewrite_and_warn(seen, rules, warnings, release)
     } else {
-        origami_fix::cds::rewrite(src.text(), lang, cds)
+        origami_fix::cds::rewrite(seen, lang, cds)
     };
     let index = LineIndex::new(src.text());
     let discarded = rewritten
         .diagnostics
         .iter()
-        .map(|d| Reported::from(d, &index));
+        .map(|d| Reported::from(&in_source(d), &index));
     // The findings' ranges refer to the rewritten source.
-    let found: Vec<Reported> = if rewritten.findings.is_empty() {
-        Vec::new()
-    } else {
-        let index = LineIndex::new(rewritten.text.as_deref().unwrap_or(src.text()));
-        rewritten
-            .findings
-            .iter()
-            .map(|f| Reported::from(&f.diagnostic(), &index))
-            .collect()
+    let found: Vec<Reported> = match &rewritten.text {
+        _ if rewritten.findings.is_empty() => Vec::new(),
+        Some(text) => {
+            let index = LineIndex::new(text);
+            let report = |f: &Confirmed| Reported::from(&f.diagnostic(), &index);
+            rewritten.findings.iter().map(report).collect()
+        }
+        None => {
+            let report = |f: &Confirmed| Reported::from(&in_source(&f.diagnostic()), &index);
+            rewritten.findings.iter().map(report).collect()
+        }
     };
     let (mut result, notes) = match &rewritten.text {
         None => format_noted(input, hint, opts, explain),
