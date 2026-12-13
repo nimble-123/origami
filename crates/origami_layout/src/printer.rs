@@ -850,7 +850,12 @@ impl<'c, 'a> Printer<'c, 'a> {
                 return;
             }
             // Opaque text keeps its bytes, but a leading `*` never lands in
-            // column 1 (INVARIANTS 4), where it would start a comment.
+            // column 1 (INVARIANTS 4), where it would start a comment. A
+            // line break still pending (after an end-of-line comment) comes
+            // first, as in write_token.
+            if self.pending_eol {
+                self.newline(indent);
+            }
             if src[a..b].starts_with('*') && self.column() == 0 && self.line_empty {
                 self.pending_indent = Some(1);
             }
