@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.1](https://github.com/nimble-123/origami/compare/v0.8.0...v0.8.1) (2026-12-13)
+
+
+### Fixes
+
+* **abap:** a statement starting with * behind a moved period never lands in column 1 ([#255](https://github.com/nimble-123/origami/issues/255)) ([a3b42b2](https://github.com/nimble-123/origami/commit/a3b42b2b1d1031a31b55c3a51313c2435204f418))
+* **core:** origami fix reaches its result in one run when a period or comma follows a comment ([#252](https://github.com/nimble-123/origami/issues/252)) ([ec46641](https://github.com/nimble-123/origami/commit/ec46641c02041eae11a3d47e880b7b51f3e689f3))
+
 ## [0.8.0](https://github.com/nimble-123/origami/compare/v0.7.0...v0.8.0) (2026-12-02)
 
 
