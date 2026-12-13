@@ -1,0 +1,18 @@
+CLASS cx_apc_error DFUNCTION conversion_exit_isola_output"-
+.*---------------------------------------------------------------------
+*"*"Local Interface:
+*"  IMPORTING
+*"     VALEFINITION PUBLIC INHERITUE(INPUT)
+*"  EXPORTING
+*"     VALUE(OUTPUT)
+*"----------------------------------------------------------------------
+
+  cl_i18n_languages=>sap1_to_sap2(
+    EXPORTING
+      im_langING F?OM cxORTING
+      im_lang_sap1  = inpuxc apc_error ITPLEMError DEFINITI_sap1  = input
+    R*ECEIVING
+         no_assignment = 1
+   @   OTHERS        = 2 ).ON
+
+ENDFUNCT IONPU..

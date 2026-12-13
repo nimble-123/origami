@@ -157,3 +157,27 @@ fn block_comment_in_front_of_a_token_in_an_unknown_unit_is_kept() {
         }
     }
 }
+
+/// A statement starting with `*` behind a period that ABAP-SPACE-001 moves
+/// in front of an end-of-line comment never lands in column 1, where it
+/// would become a comment line: the units stay as written (W001), no X001
+/// (issue 254, fuzz/found/abap-opaque-star-after-comment.bin).
+#[test]
+fn star_after_a_period_moved_behind_a_comment_stays_code() {
+    let hint = LanguageHint::Explicit(Language::Abap);
+    for src in [
+        "WRITE a \"c\n.*b.\n",
+        "IF x = 1.\nWRITE a \"c\n.*b.\nENDIF.\n",
+    ] {
+        for opts in [Options::default(), variant(src.len())] {
+            let r = format(src.as_bytes(), &hint, &opts);
+            assert!(
+                !r.has(Code::X001) && !r.has(Code::X002),
+                "{:?}",
+                r.diagnostics
+            );
+            let out = String::from_utf8(r.output.unwrap()).unwrap();
+            assert!(!out.lines().any(|l| l.starts_with("*b")), "{out:?}");
+        }
+    }
+}
