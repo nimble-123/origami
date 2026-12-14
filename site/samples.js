@@ -1,14 +1,63 @@
 // The code the website shows, in one place. The sample class itself is
-// site/samples/zcl_flight_check.clas.abap (with its origami.toml); these are
-// the pieces of it that the page shows on their own. Formatted output is
-// never written here: the page and site/fill.mjs ask origami for it.
+// site/samples/zcl_flight_check.clas.abap (with its origami.toml); the
+// playground's examples are here. Formatted output is never written here:
+// the page and site/fill.mjs ask origami for it.
 
 /** line_width in site/samples/origami.toml. */
 export const SAMPLE_WIDTH = 72;
 
-/** The call the check follows token by token. */
-export const CHECK_SOURCE =
-  "DATA(ls_rule) = zcl_flight_rules=>get( iv_carrier = is_flight-carrid iv_date = sy-datum iv_mode = 'A' ).";
+/** The hero folds the sample at this width on a phone (under 640px), where 72
+ * columns run past the pane. */
+export const PHONE_WIDTH = 40;
+
+/** The line of the sample that the "--changed main" card treats as the one
+ * changed line: the card shows what `origami --lines 5:5` prints. */
+export const CHANGED_LINE = 5;
+
+/** The playground's examples for Format mode; `call` is the one it opens with. */
+export const FORMAT_EXAMPLES = {
+  call: {
+    label: "ABAP class",
+    lang: "abap",
+    text: `CLASS zcl_flight_check DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    METHODS check IMPORTING is_flight TYPE sflight iv_mode TYPE c DEFAULT 'A' iv_strict TYPE abap_bool DEFAULT abap_false RETURNING VALUE(rv_ok) TYPE abap_bool.
+ENDCLASS.
+
+CLASS zcl_flight_check IMPLEMENTATION.
+  METHOD check.
+    DATA(ls_rule) = zcl_flight_rules=>get( iv_carrier = is_flight-carrid iv_connection = is_flight-connid iv_date = sy-datum iv_mode = iv_mode ).
+    data lv_count type i. lv_count = lines( ls_rule-exceptions ).
+    if ls_rule-active = abap_true and lv_count = 0 and is_flight-seatsmax > is_flight-seatsocc and ( iv_mode <> 'X' or iv_strict = abap_false ).
+      rv_ok = abap_true.
+    endif.
+  ENDMETHOD.
+ENDCLASS.
+`,
+  },
+  sql: {
+    label: "ABAP SQL",
+    lang: "abap",
+    text: `REPORT zflights.
+SELECT carrid, connid, fldate, price, currency FROM sflight WHERE carrid = @p_carr AND fldate >= @sy-datum ORDER BY fldate INTO TABLE @DATA(lt_flights).
+UPDATE zflight_stats SET last_run = @sy-datum, flights = @( lines( lt_flights ) ) WHERE carrid = @p_carr AND connid = @p_conn.
+LOOP AT lt_flights INTO DATA(ls_flight) WHERE price > 1000. WRITE: / ls_flight-carrid, ls_flight-connid, ls_flight-price. ENDLOOP.
+`,
+  },
+  cds: {
+    label: "CDS view",
+    lang: "cds",
+    text: `@AbapCatalog.viewEnhancementCategory: [#NONE] @AccessControl.authorizationCheck: #CHECK
+@EndUserText.label: 'Flights with price class'
+define view entity ZI_FlightPrice as select from sflight association [0..1] to ZI_Carrier as _Carrier on $projection.carrid = _Carrier.carrid {
+key carrid, key connid, key fldate,
+price, currency,
+case when price > 1000 then 'expensive' when price > 500 then 'medium' else 'cheap' end as price_class,
+_Carrier
+}
+`,
+  },
+};
 
 /** The playground's examples for Fix mode: short programs in which several
  * rules apply. `rules` are the rules an example turns on (rules/ids of
@@ -148,12 +197,3 @@ define view entity ZI_FlightPrice as select from sflight {
 `,
   },
 };
-
-/** Statements as someone typed them: lower-case keywords, two spaces, one
- * long condition. */
-export const LAYOUT_SOURCE = [
-  "data lv_count  type i.",
-  "if ls_rule-active = abap_true and lv_count = 0 and is_flight-seatsmax > 0.",
-  "rv_ok = abap_true.",
-  "endif.",
-].join("\n");

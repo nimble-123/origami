@@ -31,47 +31,51 @@ ADR = "https://github.com/nimble-123/origami/blob/main/docs/adr/0001-rewrite-mod
 
 # ---- examples -----------------------------------------------------------
 
+# (input file, name, one line for the example list, the explanation)
 EXAMPLES = [
-    ("01-calls.abap", "Method calls",
+    ("01-calls.abap", "Method calls", "parameters aligned behind the bracket",
      "Both hang the parameters behind the opening bracket, pad the parameter "
      "keywords to the longest one and align the <code>=</code> signs across "
      "all of them. A call with two or more parameters puts each on its own "
      "line, and one with two or more keywords each keyword, even when the "
      "call would fit on one line."),
     ("02-long-lines.abap", "Lines longer than the limit",
+     "origami breaks them, ABAP Cleaner keeps the long IF",
      "origami breaks every statement that does not fit into the line width: "
      "before <code>AND</code> and <code>OR</code>, and before each SQL clause. "
-     "ABAP Cleaner's layout rules align lines that are already broken, but "
-     "they leave a long line as it is."),
-    ("03-own-breaks.abap", "Your own line breaks",
+     "ABAP Cleaner's layout rules align lines that are already broken and "
+     "break this <code>SELECT</code> before <code>WHERE</code> and "
+     "<code>INTO</code>, but they leave the long <code>IF</code> as it is."),
+    ("03-own-breaks.abap", "Your own line breaks", "origami joins what fits on one line",
      "origami does not keep line breaks: whatever fits goes on one line, so "
-     "two authors always get the same result. ABAP Cleaner keeps the author's "
-     "breaks and aligns around them."),
-    ("04-declarations.abap", "Declarations",
+     "two authors always get the same result. ABAP Cleaner keeps some of the "
+     "author's breaks, here the one after <code>=</code>."),
+    ("04-declarations.abap", "Declarations", "TYPE and VALUE aligned, chains split",
      "Both align <code>TYPE</code> and <code>VALUE</code> across consecutive "
      "<code>DATA</code> statements and put each item of a chain on its own "
      "line."),
-    ("05-signatures.abap", "Method signatures",
+    ("05-signatures.abap", "Method signatures", "origami starts the table below the name",
      "Both align the section keywords, names and types in a table. origami "
      "always starts the table on the line below the method name; ABAP Cleaner "
      "keeps the first keyword where the input has it, here behind the name."),
-    ("06-comments-blank-lines.abap", "Comments and blank lines",
+    ("06-comments-blank-lines.abap", "Comments and blank lines", "at most one blank line",
      "Both keep the spaces in front of an end-of-line comment, add a space "
      "after <code>\"</code> when a letter or digit follows, and keep at most "
      "one blank line."),
-    ("07-call-function.abap", "CALL FUNCTION",
+    ("07-call-function.abap", "CALL FUNCTION", "parameter groups aligned",
      "Both put each parameter group on its own line, indented by two, and "
      "align the keywords and <code>=</code> signs across the groups."),
-    ("08-letter-case.abap", "Letter case",
+    ("08-letter-case.abap", "Letter case", "keywords upper, identifiers lower",
      "Both write keywords in upper case and identifiers without a lower-case "
      "letter in lower case; an identifier in mixed case keeps it. Literals and "
      "comments are never changed, and both add a blank line after the "
      "declarations."),
-    ("09-cds-view.asddls", "CDS view entity",
+    ("09-cds-view.asddls", "CDS view entity", "aliases aligned, one clause a line",
      "Both put each clause of the header and each element on its own line, "
      "align the <code>as</code> aliases and add blank lines between the "
      "sections."),
     ("10-aligned-statements.abap", "Aligned statements, COND and SELECT lists",
+     "aligned blocks, signature table",
      "Both tools align consecutive <code>ALIASES</code>, "
      "<code>REDEFINITION</code> and <code>FOR TESTING</code> declarations, "
      "assignments to the same structure, ABAP Doc parameters, the branches of "
@@ -79,6 +83,7 @@ EXAMPLES = [
      "the SQL clauses by two, align the method signature in a table and add "
      "blank lines between the sections and declaration groups."),
     ("11-constructors.abap", "Constructor expressions, SORT and CATCH",
+     "REDUCE laid out by origami only",
      "Both put each component of a <code>VALUE</code> or <code>NEW</code> "
      "expression and of a table expression on its own line once there are "
      "two, each table row on its own line, the rows of a <code>FOR</code> "
@@ -87,6 +92,111 @@ EXAMPLES = [
      "puts <code>INIT</code>, <code>FOR</code> and <code>NEXT</code> below "
      "each other."),
 ]
+
+# The four places where the two layouts differ (#differences): the example,
+# the step's title and two lines, the description of its picture, and the
+# statement it shows (the first line that starts with these words, up to
+# the period; None shows the whole output).
+STEPS = [
+    ("02-long-lines.abap", "Breaks ABAP lines longer than the limit",
+     "origami breaks every statement that does not fit the line width: before "
+     "AND and OR, and before each SQL clause. ABAP Cleaner's layout rules "
+     "leave the long IF as it is.",
+     "An IF with five conditions: ABAP Cleaner keeps it on one line, origami "
+     "breaks it before each AND", "IF"),
+    ("03-own-breaks.abap", "Joins the ABAP lines you broke",
+     "Whatever fits goes on one line, so two authors get the same result. "
+     "ABAP Cleaner keeps some of the author's breaks, here the one after the "
+     "equals sign.",
+     "An assignment split over two lines by its author: ABAP Cleaner keeps "
+     "the break, origami joins it into one line", "lv_count ="),
+    ("05-signatures.abap", "Starts an ABAP signature's table on the next line",
+     "origami always puts IMPORTING below the method name. ABAP Cleaner keeps "
+     "the first keyword where the input has it.",
+     "A method signature: ABAP Cleaner starts IMPORTING behind the name, "
+     "origami on the next line", "METHODS calculate"),
+    ("11-constructors.abap", "Lays out ABAP REDUCE expressions",
+     "origami puts INIT, FOR and NEXT below each other. ABAP Cleaner leaves "
+     "REDUCE as written.",
+     "A REDUCE expression: ABAP Cleaner leaves it as written, origami puts "
+     "INIT, FOR and NEXT below each other", "lv_total = REDUCE"),
+]
+
+# The setup of the comparison. The corpus split is the one the profile was
+# checked on (README); main() checks its sum against rules.tsv.
+WIDTH = 120
+CORPUS = {"abap": 1964, "cds": 144}
+
+# ---- the page's words -------------------------------------------------------
+# Every sentence of site/abap-cleaner.html outside the code, the rule table
+# and the examples' texts above (EXAMPLES, STEPS). {name} is filled from the
+# data: total (all ABAP Cleaner rules), code (those that change code),
+# layout (the others), profile (the rules of the layout-only profile),
+# examples, same (examples with the same output), the six status counts
+# yes, own, no, fixed, planned, unplanned, cleaner and origami (versions),
+# width, abap and cds (the corpus split), corpus (its total).
+COPY = {
+    "title": "origami and ABAP Cleaner: the same ABAP code, formatted by both",
+    "description": "ABAP Cleaner's {profile} layout rules and origami on the same ABAP and CDS files, "
+                   "with each of ABAP Cleaner's {total} rules set beside origami's.",
+    "og_description": "Side by side on {examples} examples, and all {total} ABAP Cleaner rules matched to "
+                      "origami's rules or to origami fix.",
+    # P1 hero
+    "h1": "origami and ABAP Cleaner on the same code",
+    "lead": "The same ABAP and CDS files, formatted by ABAP Cleaner's {profile} layout rules and by origami, "
+            "and each of its {total} rules set beside origami's.",
+    "primary": "Install origami",
+    "secondary": "See the rule table",
+    "proof": "ABAP Cleaner {cleaner} and origami {origami} at line width {width}, on {abap:,} ABAP and {cds:,} CDS files.",
+    "hero_label": "ABAP Cleaner's rules next to origami's: rule names, origami rule IDs and how origami handles each",
+    "hero_window": "ABAP Cleaner rules",
+    "hero_cols": ("Rule", "origami", "Status"),
+    "tally_title": "The {layout} layout rules",
+    "tally_yes": "laid out the same way",
+    "tally_own": "by origami's own layout",
+    "tally_no": "with no counterpart",
+    # P2 examples
+    "examples_h2": "The same code, formatted twice",
+    "examples_p": "Since 0.4, origami's default style follows ABAP Cleaner's layout. What still differs comes from "
+                  "one choice: origami breaks every line that is too long and ignores your own line breaks.",
+    "examples_link": "Read the style rules",
+    "examples_label": "The {examples} examples, and the chosen one before and after both tools",
+    "examples_pick": "Example",
+    "examples_window": "examples",
+    "examples_side": ("All", "Same", "Differs"),
+    "examples_code_label": "{title}: the code before, and as each tool formats it",
+    "pane_before": "Before",
+    "pane_cleaner": "ABAP Cleaner, layout rules",
+    "pane_origami": "origami",
+    # P3 differences (the steps are in STEPS)
+    "differences_h2": "Where origami's layout differs from ABAP Cleaner's",
+    # P4 rules
+    "rules_h2": "All {total} ABAP Cleaner rules",
+    "rules_p": "{code} of them change code, comments or names; origami fix has rules for {fixed}. "
+               "The other {layout} only change layout.",
+    "rules_tabs_label": "ABAP Cleaner's rules by what origami does with them",
+    "rules_yes": "origami lays out these {yes} the same way. Each rule ID links to its rule in STYLE.md.",
+    "rules_own": "origami covers these {own} with layout rules of its own. The examples above show the results.",
+    "rules_no_one": "One layout rule has no counterpart in origami. The note beside it in the table says why.",
+    "rules_no": "{no} layout rules have no counterpart in origami. The notes beside them in the table say why.",
+    "rules_fixed": "origami fix has {fixed} of the {code} rules that change code. It is opt-in and experimental, "
+                   "and each rewrite is checked as it runs.",
+    "rules_planned": "These {planned} are planned for origami fix.",
+    "rules_unplanned": "These {unplanned} need what origami does not know, such as types, other objects or word "
+                       "lists, or are out of scope.",
+    "link_style": "Read the style rules",
+    "link_rewrites": "Read the rewrite rules",
+    "link_adr": "Read the decision",
+    "rules_cols": ("ABAP Cleaner rule · origami", "Files changed"),
+    "rules_none": "No rule of its own.",
+    "rules_note": "Files changed: each rule ran alone over the {corpus} files of the test corpus; the count is the "
+                  "files where more than whitespace and letter case changed, a dash where none did.",
+    # P5 close and footer
+    "close_h2": "Layout and rewrites in one binary",
+    "close_p": "Free under MIT or Apache-2.0, for macOS, Linux and Windows.",
+    "footnote": "ABAP Cleaner is SAP's open-source tool under Apache-2.0 and a separate project.",
+    "legal": "2026. Product names and logos are trademarks of their owners.",
+}
 
 # ---- origami's answer to each ABAP Cleaner rule ----------------------------
 # Status: "yes" (origami does the same), "own" (origami covers it with its
@@ -299,23 +409,16 @@ FIX = {
 }
 FIX.update({r: ("planned", [], "") for r in PLANNED if r not in FIX})
 
+# The status words, as the tabs and chips of the page write them.
 STATUS = {
-    "yes": ("Same", "origami does the same"),
-    "own": ("Own layout", "origami covers this with its own layout"),
-    "no": ("No", "layout rule origami does not have"),
-    "fixed": ("Implemented", "changes code; implemented in <code>origami fix</code>"),
-    "planned": ("Planned", "changes code; planned for <code>origami fix</code>"),
-    "unplanned": ("Not planned", "changes code, comments or names; not planned"),
+    "yes": "Same",
+    "own": "Own layout",
+    "no": "No counterpart",
+    "fixed": "In origami fix",
+    "planned": "Planned",
+    "unplanned": "Not planned",
 }
 CHANGES_CODE = ("fixed", "planned", "unplanned")
-
-GROUPS = {
-    "EMPTY_LINES": "Empty lines", "SPACES": "Spaces", "DECLARATIONS": "Declarations",
-    "SYNTAX": "Syntax", "COMMANDS": "Commands", "PRETTY_PRINTER": "Pretty printer",
-    "ALIGNMENT": "Alignment", "DDL_ANNOTATIONS": "CDS annotations",
-    "DDL_POSITION": "CDS line breaks", "DDL_SPACES": "CDS spaces",
-    "DDL_ALIGNMENT": "CDS alignment", "DDL_EMPTY_LINES": "CDS empty lines",
-}
 
 # ---- tools ----------------------------------------------------------------
 
@@ -364,10 +467,27 @@ def format_both(cp, tmp, name):
 
 
 # ---- HTML -------------------------------------------------------------------
+# The page is built in the website's design system (site/assets, the kit of
+# the tasteskill skill) with the same head, nav, footer, fonts and colours as
+# site/index.html. Its own CSS is site/compare.css, its one script
+# site/compare.js (the example picker on a phone). The site's
+# Content-Security-Policy allows no inline style or script: no style=""
+# attribute, no <style>, no <script> in the markup below.
+
+SITE = "https://nimble-123.github.io/origami/"
+REPO = "https://github.com/nimble-123/origami"
+DOCS = f"{REPO}/blob/main/docs"
+HOW = f"{REPO}/tree/main/scripts/abap-cleaner-compare"
 
 SYNTAX = re.compile(
     r"""(^\*.*|".*|//.*)|('(?:[^']|'')*'?|`(?:[^`]|``)*`?|\|(?:[^|\\]|\\.)*\|?)|\b(\d+)\b|\b([A-Z][A-Z-]*[A-Z])\b"""
 )
+
+
+def brackets(s):
+    """Each [ and ] in a span of its own: the design system marks a [bracketed
+    text] in one text node as a forgotten placeholder."""
+    return re.sub(r"[\[\]]", lambda m: f'<span class="p">{m[0]}</span>', s)
 
 
 def paint(line):
@@ -379,13 +499,31 @@ def paint(line):
         out.append(f'<span class="{cls}">{html.escape(m[0])}</span>')
         pos = m.end()
     out.append(html.escape(line[pos:]))
-    return "".join(out)
+    return brackets("".join(out))
+
+
+def code(text):
+    """One row a line: its number, then the line, which wraps under its own start when the pane is
+    narrower than the line (an editor's soft wrap: a wrapped line keeps one number)."""
+    return "".join(f'<span class="ln"><span class="gut">{n}</span><span class="src">{paint(l)}</span></span>'
+                   for n, l in enumerate(text.rstrip("\n").split("\n"), 1))
 
 
 def block(label, text, cls=""):
-    code = "\n".join(paint(l) for l in text.rstrip("\n").split("\n"))
-    return (f'<div class="cmp-pane {cls}"><div class="pane-label">{label}</div>'
-            f'<pre class="sheet code-block" tabindex="0"><code>{code}</code></pre></div>')
+    return (f'<div class="cmp-block{" " + cls if cls else ""}"><p class="cmp-block__label">{label}</p>'
+            f'<pre class="cmp-code"><code>{code(text)}</code></pre></div>')
+
+
+def statement(text, start):
+    """The statement that begins with `start`, up to its period."""
+    lines = text.rstrip("\n").split("\n")
+    i = next(n for n, l in enumerate(lines) if l.lstrip().startswith(start))
+    j = next(n for n in range(i, len(lines)) if lines[n].rstrip().endswith("."))
+    return "\n".join(lines[i:j + 1])
+
+
+def same(c, o):
+    return c.rstrip() == o.rstrip()
 
 
 def rewrite_anchors():
@@ -405,150 +543,394 @@ def rule_links(ids):
         if i.startswith(("ABAP-FIX-", "CDS-FIX-")):
             return f'<a href="{REWRITES}#{REWRITE_ANCHORS[i]}">{i}</a>'
         return f'<a href="{STYLE}#{i.lower()}">{i}</a>'
-    return " ".join(link(i) for i in ids)
+    return ", ".join(link(i) for i in ids)
 
 
-def rules_table(rows):
-    counts = {k: 0 for k in STATUS}
-    by_group = {}
+def short_ids(ids):
+    """ABAP-BLANK-001, 002: an ID that shares the previous one's prefix shows only its number."""
+    out, prev = [], None
+    for i in ids:
+        head, _, num = i.rpartition("-")
+        out.append(num if head == prev else i)
+        prev = head
+    return ", ".join(out)
+
+
+def classify(rows):
+    """Every ABAP Cleaner rule with origami's answer, in the order of rules.tsv."""
+    rules = []
     for group, rid, name, _layout, text in rows:
         if rid not in MAP and rid not in FIX:
             sys.exit(f"{rid}: neither in MAP nor in FIX (docs/adr/0001-rewrite-mode.md)")
         status, ids, note = MAP[rid] if rid in MAP else FIX[rid]
-        counts[status] += 1
-        by_group.setdefault(group, []).append((rid, name, int(text), status, ids, note))
-    parts = []
-    for group, items in by_group.items():
-        parts.append(f'<tbody><tr class="group"><th colspan="4" scope="rowgroup">{GROUPS.get(group, group)}</th></tr>')
-        for rid, name, text, status, ids, note in items:
-            label = STATUS[status][0]
-            changed = f'{text:,}' if text else "–"
-            parts.append(
-                f'<tr><td><span class="rule-name">{html.escape(name)}</span>'
-                f'<code class="rule-id">{rid}</code></td>'
-                f'<td class="num">{changed}</td>'
-                f'<td><span class="tag {status}">{label}</span></td>'
-                f'<td>{rule_links(ids)}{" " if ids and note else ""}{html.escape(note)}</td></tr>')
-        parts.append("</tbody>")
-    return counts, "\n".join(parts)
+        rules.append(dict(id=rid, name=name, files=int(text), status=status, ids=ids, note=note))
+    counts = {k: sum(r["status"] == k for r in rules) for k in STATUS}
+    return rules, counts
 
 
-def page(examples, rows, cleaner, origami, profile_count):
-    counts, table = rules_table(rows)
-    total = sum(counts.values())
-    code = sum(counts[k] for k in CHANGES_CODE)
-    layout = total - code
-    cmp = []
-    for (name, title, text), (before, c, o) in zip(EXAMPLES, examples):
-        slug = name.split(".")[0][3:]
-        cmp.append(f"""
-      <section class="cmp" id="{slug}" aria-labelledby="{slug}-title">
-        <h3 id="{slug}-title">{title}</h3>
-        <p>{text}</p>
-        {block("Before", before, "before")}
-        <div class="cmp-pair">
-          {block("ABAP Cleaner, layout rules", c)}
-          {block("origami", o, "ours")}
-        </div>
-      </section>""")
-    legend = "".join(
-        f'<li><span class="tag {k}">{v[0]}</span> {v[1]}: <strong>{counts[k]}</strong></li>' for k, v in STATUS.items())
+def n_rules(n):
+    return f"{n} rule" if n == 1 else f"{n} rules"
+
+
+def arrow():
+    return ('<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/>'
+            '<path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg>')
+
+
+NOT_TAB = ' tabindex="-1"'
+T = {}   # COPY with its {names} filled in, set by page()
+
+DOTS = '<span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
+
+
+def head(c):
     return f"""<!doctype html>
-<html lang="en">
+<html lang="en" data-type="software" data-radius="sharp" data-ground="sand" data-buttons="solid" data-motion>
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>origami and ABAP Cleaner</title>
-  <meta name="description" content="The same ABAP and CDS code formatted by ABAP Cleaner's layout rules and by origami, and every ABAP Cleaner rule next to origami's rules.">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0d0e14">
-  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css">
-  <script src="nav.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>{T["title"]}</title>
+<meta name="description" content="{T["description"]}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{T["title"]}">
+<meta property="og:description" content="{T["og_description"]}">
+<meta property="og:url" content="{SITE}abap-cleaner.html">
+<meta property="og:image" content="{SITE}assets/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="{SITE}abap-cleaner.html">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<meta name="theme-color" content="#0a0d14">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preload" href="fonts/host-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/window/fragment.css">
+<!-- the fonts, the dealt palette and the code colours (shared with index.html), then this page's own CSS -->
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="compare.css">
+<script src="head.js"></script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/pinned-chapters/moment.js">
 </head>
-<body class="abap-cleaner">
-  <!-- Generated by scripts/abap-cleaner-compare/build.py; do not edit. -->
-  <a class="skip" href="#main">Skip to content</a>
+<body>
+<!-- Generated by scripts/abap-cleaner-compare/build.py from its examples, rules.tsv and its MAP and FIX
+     tables; do not edit.
+     type: software (site-kind software), a formatter for ABAP and CDS; main action: Install origami
+     deal (page 2): hero collage, nav nav-centre, close close-type, footer footer-dark, buttons solid,
+     mark: the client's crane, radius sharp, data-ground sand (unused by the frames: the rule list's and the
+     differences' frames are dark, on the surface token with a hairline, each window one step lighter),
+     palette blue-black-cornflower, type host
+     effect: painterly-landscape in the hero's frame, a dusk-blue palette (the one lit picture);
+     moment: pinned-chapters (#differences) -->
+"""
 
-  <header class="top">
-    <div class="top-in">
-      <a class="brand" href="./" aria-label="origami home">
-        <img src="assets/logo-small-dark.svg" alt="" width="26" height="26">
-        <span>origami</span>
-      </a>
-      <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="menu-open" d="M4 8h16M4 16h16"/><path class="menu-close" d="M6 6l12 12M18 6L6 18"/></svg>
-        <span>Menu</span>
-      </button>
-      <nav id="site-nav" aria-label="Sections">
-        <a href="#examples">Examples</a>
-        <a href="#rules">All rules</a>
-        <a href="./#playground">Playground</a>
-        <a href="https://github.com/nimble-123/origami">GitHub</a>
-        <a class="nav-cta" href="./#install">Install</a>
-      </nav>
+
+NAV = """
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="./"><img class="nav__lockup" src="assets/logo-lockup-dark.svg" alt="origami" width="111" height="24"></a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="./#playground">Playground</a></div>
+      <div class="nav__item"><a class="nav__link" href="./#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="./#speed">Speed</a></div>
+      <div class="nav__item"><a class="nav__link" href="abap-cleaner.html" aria-current="page">Comparison</a></div>
+      <div class="nav__item"><a class="nav__link" href="./#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" href="https://github.com/nimble-123/origami">GitHub</a>
+      <a class="btn btn--primary" href="./#install">Install origami</a>
     </div>
-  </header>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Open the menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+"""
 
-  <main id="main">
-    <section class="page-head" aria-labelledby="title">
-      <h1 id="title">origami and ABAP Cleaner</h1>
-      <p class="lede">ABAP Cleaner cleans up code: it replaces obsolete statements, removes unused variables and also lays the code out. origami formats: it lays the code out and never changes it. A separate, opt-in command, <code>origami fix</code>, rewrites code with {counts["fixed"]} rules, each checked when it runs. This page compares the layout: the same code, formatted by ABAP Cleaner's layout rules and by origami. The table at the end lists every ABAP Cleaner rule, also those that change code.</p>
-      <dl class="setup">
-        <dt>ABAP Cleaner</dt>
-        <dd>{cleaner}, default profile reduced to its {profile_count} layout rules with their default options (<a href="https://github.com/nimble-123/origami/tree/main/scripts/abap-cleaner-compare">how</a>). Checked on 2026-11-23 on the 1,964 ABAP and 144 CDS files of the test corpus: these rules change no code and delete no comment; the only reordering is a closing bracket moved in front of a comment or pragma.</dd>
-        <dt>origami</dt>
-        <dd>{origami}, default settings (style <code>aligned</code>).</dd>
-        <dt>Both</dt>
-        <dd>Line width 120, keywords in upper case, indent 2.</dd>
-      </dl>
-    </section>
 
-    <section id="examples" class="band" aria-labelledby="examples-title">
-      <div class="section-head">
-        <h2 id="examples-title">The same code, twice</h2>
-        <p>Each input was run through both tools as it is. Since 0.4, origami's default style follows ABAP Cleaner's layout; the differences that remain come from one choice: origami breaks every line that is too long and ignores the author's line breaks. <code>style = "compact"</code> keeps the layout of origami 0.3.</p>
-      </div>
-      {"".join(cmp)}
-    </section>
+def chip(status):
+    return f'<span class="ui-win__st cmp-st cmp-st--{status}">{STATUS[status]}</span>'
 
-    <section id="rules" class="band" aria-labelledby="rules-title">
-      <div class="section-head">
-        <h2 id="rules-title">Every ABAP Cleaner rule</h2>
-        <p>ABAP Cleaner {cleaner} has {total} rules. {code} of them change code, comments or names; formatting never does that, it checks its own output token by token. Of the other {layout}, origami does {counts["yes"]} the same way and covers {counts["own"]} with its own layout; {counts["no"]} have no counterpart.</p>
-        <p>For the {code} that change code there is <a href="{REWRITES}">origami fix</a>, a separate command that is opt-in and experimental. It has {counts["fixed"]} of them, plans {counts["planned"]} more and does not plan {counts["unplanned"]}: those need knowledge origami does not have (types, other objects, word lists) or are out of scope. The decision and the classification: <a href="{ADR}">ADR 0001</a>.</p>
-      </div>
-      <ul class="legend">{legend}</ul>
-      <div class="table-wrap" tabindex="0">
-        <table class="rules">
-          <caption class="sr-only">ABAP Cleaner rules and origami</caption>
-          <thead><tr><th scope="col">ABAP Cleaner rule</th><th scope="col" class="num">Files with changed code or comments</th><th scope="col">origami</th><th scope="col">How origami handles it</th></tr></thead>
-          {table}
-        </table>
-      </div>
-      <p class="table-note">"Files with changed code or comments": each rule was run alone over the {{corpus}} ABAP and CDS files of the test corpus; the number counts files where more than whitespace and letter case changed. A rule that changes only names (CamelCase) shows –.</p>
-    </section>
-  </main>
 
-  <footer class="foot">
-    <div class="foot-in">
-      <div class="foot-brand">
-        <a class="brand" href="./" aria-label="origami home"><img src="assets/logo-small-dark.svg" alt="" width="22" height="22"><span>origami</span></a>
-        <p>ABAP Cleaner is SAP's open-source tool (Apache-2.0), not part of origami. Generated by <code>scripts/abap-cleaner-compare/build.py</code>.</p>
+def hero(c, rules):
+    rows = "\n".join(
+        f'                <li class="ui-win__row"><span class="ui-win__who">{html.escape(r["name"])}</span>'
+        f'<span class="ui-win__sub">{short_ids(r["ids"]) or "–"}</span>{chip(r["status"])}</li>'
+        for r in rules[:14])
+    k = c["counts"]
+    return f"""
+<main id="top">
+  <!-- P1 hero collage: the rule table as an app window on the lit frame (the page's one effect behind it),
+       and the result for the layout rules in a small card whose three rows arrive one by one (the hero's loop) -->
+  <section class="hero hero--collage" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <h1 id="hero-h">{T["h1"]}</h1>
+        <p class="hero__lead">{T["lead"]}</p>
+        <div class="btn-row"><a class="btn btn--primary" href="./#install">{T["primary"]}{arrow()}</a><a class="btn btn--secondary" href="#rules">{T["secondary"]}</a></div>
+        <p class="hero__proof">{T["proof"]}</p>
       </div>
-      <nav class="foot-cols" aria-label="Footer">
-        <div><h2>origami</h2><a href="./">Home</a><a href="./#playground">Playground</a><a href="./#install">Install</a></div>
-        <div><h2>Docs</h2><a href="{STYLE}">Style rules</a><a href="https://github.com/nimble-123/origami/tree/main/scripts/abap-cleaner-compare">How this page is made</a></div>
-      </nav>
+      <div class="hero__art span-6 start-7" data-fx="painterly-landscape" data-fx-seed="12" data-fx-palette='{{"bg":"#3d506a","accent":"#8eadcf"}}' data-fx-params='{{"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.55,"calm":0.2,"calmX":0.5,"calmY":0.3,"drift":0,"grain":0}}' data-ui-pause-host role="img" aria-label="{T["hero_label"]}">
+        <div class="ly-piece ly-piece--main">
+          <div class="ui ui-panel ui-win cmp-ui cmp-hwin" data-ui="window" data-ui-still data-open="none">
+            <div class="ui-win__bar">{DOTS}<span class="ui-win__crumb">{T["hero_window"]} <i>·</i> <b>{c['total']}</b></span></div>
+            <div class="ui-win__body">
+              <div class="ui-win__main">
+                <div class="ui-win__cols">{"".join(f"<span>{w}</span>" for w in T["hero_cols"])}</div>
+                <ul class="ui-win__rows">
+{rows}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ly-piece ly-piece--note ly-float cmp-tally" data-ly-steps="700">
+          <p class="ly-float__title">{T["tally_title"]}</p>
+          <p class="cmp-tally__row" data-step><span><b>{k['yes']}</b> {T["tally_yes"]}</span>{chip('yes')}</p>
+          <p class="cmp-tally__row" data-step><span><b>{k['own']}</b> {T["tally_own"]}</span>{chip('own')}</p>
+          <p class="cmp-tally__row" data-step><span><b>{k['no']}</b> {T["tally_no"]}</span>{chip('no')}</p>
+        </div>
+      </div>
+    </div></div>
+  </section>
+"""
+
+
+def examples_section(examples, c):
+    rows, panels, options = [], [], []
+    for n, ((name, title, sub, text), (before, cl, o)) in enumerate(zip(EXAMPLES, examples)):
+        slug = name.split(".")[0][3:]
+        on = n == 0
+        st = "same" if same(cl, o) else "diff"
+        rows.append(
+            f'                <button class="ui ui-win__row" type="button" role="tab" id="ex-tab-{slug}" aria-controls="ex-{slug}" '
+            f'aria-selected="{str(on).lower()}"{"" if on else NOT_TAB}>'
+            f'<span class="ui-avatar" data-tone="{n % 5 + 1}" aria-hidden="true">{n + 1:02}</span>'
+            f'<span class="ui-win__who">{title}</span><span class="ui-win__sub">{sub}</span>'
+            f'<span class="ui-win__st cmp-st cmp-st--{st}">{T["examples_side"][1] if st == "same" else T["examples_side"][2]}</span></button>')
+        panels.append(f"""
+        <div class="cmp-ex" id="ex-{slug}" role="tabpanel" aria-labelledby="ex-tab-{slug}"{"" if on else " hidden"}>
+          <div class="cmp-ex__head"><p class="cmp-ex__title">{title}</p><p>{text}</p></div>
+          <div class="cmp-ex__code" tabindex="0" role="region" aria-label="{html.escape(T["examples_code_label"].format(title=title))}">
+            {block(T["pane_before"], before, "cmp-block--before")}
+            {block(T["pane_cleaner"], cl)}
+            {block(T["pane_origami"], o, "cmp-block--ours")}
+          </div>
+        </div>""")
+        options.append(f'<option value="ex-tab-{slug}"{" selected" if on else ""}>{title}</option>')
+    k = c["same"]
+    rows_html = "\n".join(rows)
+    return f"""
+  <!-- P2 app-frame: the examples as the list (a tab each, click only) beside the open example: the input, then
+       ABAP Cleaner's layout rules and origami on it, run by build.py -->
+  <section class="section" id="examples" aria-labelledby="examples-h">
+    <div class="wrap">
+      <div class="grid cmp-head">
+        <h2 class="span-5" id="examples-h">{T["examples_h2"]}</h2>
+        <div class="span-6 start-7 stack-4">
+          <p class="t-lead">{T["examples_p"]}</p>
+          <a class="link" href="{STYLE}">{T["examples_link"]}</a>
+        </div>
+      </div>
+      <label class="cmp-pick"><span>{T["examples_pick"]}</span><select id="ex-pick">{"".join(options)}</select></label>
+      <div class="ui ui-app app fill cmp-ui cmp-app" data-visual role="group" aria-label="{T["examples_label"]}">
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win cmp-list" data-ui="window" data-ui-still data-open="none">
+            <div class="ui-win__bar">{DOTS}<span class="ui-win__crumb">{T["examples_window"]} <i>/</i> <b>{T["examples_side"][0]} {c['examples']}</b></span></div>
+            <div class="ui-win__body">
+              <div class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on">{T["examples_side"][0]}<em>{c['examples']}</em></span>
+                <span class="ui-win__nav">{T["examples_side"][1]}<em>{k}</em></span>
+                <span class="ui-win__nav">{T["examples_side"][2]}<em>{c['examples'] - k}</em></span>
+              </div>
+              <div class="ui-win__main">
+                <div class="ui-win__rows" role="tablist" aria-label="Examples" aria-orientation="vertical">
+{rows_html}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open">{"".join(panels)}
+        </div>
+      </div>
     </div>
-  </footer>
+  </section>
+"""
+
+
+def differences_section(examples):
+    by_name = {name: out for (name, *_), out in zip(EXAMPLES, examples)}
+    steps = []
+    for name, title, text, label, start in STEPS:
+        _before, cl, o = by_name[name]
+        if start:
+            cl, o = statement(cl, start), statement(o, start)
+        steps.append(f"""
+        <li class="mo-pc__step">
+          <h3>{title}</h3>
+          <p>{html.escape(text)}</p>
+          <figure class="mo-pc__visual mo-pc__visual--lit">
+            <div class="ui ui-panel cmp-ui cmp-vis" role="img" aria-label="{html.escape(label)}">
+              <div class="cmp-vis__bar">{DOTS}<span>{name}</span></div>
+              {block(T["pane_cleaner"], cl)}
+              {block(T["pane_origami"], o, "cmp-block--ours")}
+            </div>
+          </figure>
+        </li>""")
+    return f"""
+  <!-- P3 pinned-chapters (the dealt moment): one difference a step; the frame changes to that step's pair of
+       outputs while its two lines open. Two screens live; static rows below 1024 and under reduced motion -->
+  <section class="section cmp-h2" id="differences" data-moment="pinned-chapters" aria-labelledby="differences-h">
+    <div class="wrap mo-pc__grid">
+      <div class="mo-pc__text">
+        <h2 id="differences-h">{T["differences_h2"]}</h2>
+        <ol class="mo-pc__steps">{"".join(steps)}
+        </ol>
+      </div>
+      <div class="mo-pc__visuals frame"></div>
+    </div>
+  </section>
+"""
+
+
+def rules_section(rules, c):
+    k = c["counts"]
+    text = {
+        "yes": (T["rules_yes"], STYLE, T["link_style"]),
+        "own": (T["rules_own"], STYLE, T["link_style"]),
+        "no": (T["rules_no_one"] if k["no"] == 1 else T["rules_no"], None, None),
+        "fixed": (T["rules_fixed"], REWRITES, T["link_rewrites"]),
+        "planned": (T["rules_planned"], ADR, T["link_adr"]),
+        "unplanned": (T["rules_unplanned"], ADR, T["link_adr"]),
+    }
+    shown = [s for s in STATUS if k[s]]
+    tabs, panels, screens = [], [], []
+    for n, s in enumerate(shown):
+        on = n == 0
+        words, href, link = text[s]
+        tabs.append(f'<button class="tab" type="button" role="tab" id="tab-{s}" aria-selected="{str(on).lower()}" '
+                    f'aria-controls="rules-{s} screen-{s}"{"" if on else NOT_TAB}>{STATUS[s]} <span class="tab__n">{k[s]}</span></button>')
+        a = f'<a class="link" href="{href}">{link}</a>' if href else ""
+        panels.append(f'<div class="cmp-panel" id="rules-{s}" role="tabpanel" aria-labelledby="tab-{s}"{"" if on else " hidden"}>'
+                      f'<p>{words}</p>{a}</div>')
+        items = []
+        for r in (r for r in rules if r["status"] == s):
+            how = rule_links(r["ids"])
+            note = html.escape(r["note"])
+            line = f"{how}. {note}" if how and note else how or note or T["rules_none"]
+            files = f'{r["files"]:,}' if r["files"] else "–"
+            items.append(f'<li class="ui ui-rule cmp-rule"><span class="cmp-rule__name">{html.escape(r["name"])}</span>'
+                         f'<span class="cmp-rule__n">{files}</span><p class="cmp-rule__how">{line}</p></li>')
+        screens.append(f"""
+            <div class="at-corner cmp-screen" id="screen-{s}"{"" if on else " hidden"}>
+              <div class="ui ui-panel cmp-ui cmp-rules">
+                <div class="cmp-rules__bar">{DOTS}<span class="cmp-rules__title">{STATUS[s]} <i>·</i> <b>{n_rules(k[s])}</b></span></div>
+                <div class="cmp-rules__cols" aria-hidden="true"><span>{T["rules_cols"][0]}</span><span>{T["rules_cols"][1]}</span></div>
+                <ul class="cmp-rules__list" tabindex="0" aria-label="{STATUS[s]}: {n_rules(k[s])}">
+                  {"".join(items)}
+                </ul>
+              </div>
+            </div>""")
+    return f"""
+  <!-- P4 tabs-tour: one tab a status, its sentence and link on the left, its rules in the frame (each with
+       origami's rule IDs, the note and the corpus count); the list scrolls inside its window -->
+  <section class="section" id="rules" aria-labelledby="rules-h">
+    <div class="wrap">
+      <div class="grid fill cmp-rules-grid">
+        <div class="span-5 cmp-rules-text">
+          <div class="section-head">
+            <h2 id="rules-h">{T["rules_h2"]}</h2>
+            <p>{T["rules_p"]}</p>
+          </div>
+          <div class="tabs cmp-tabs" role="tablist" aria-label="{T["rules_tabs_label"]}">
+            {"".join(tabs)}
+          </div>
+          <div class="cmp-panels">
+            {"".join(panels)}
+          </div>
+          <p class="cmp-note">{T["rules_note"]}</p>
+        </div>
+        <div class="frame frame--split frame--fill span-6 start-7 cmp-rules-frame">
+          <div class="stage stage--fade-b">{"".join(screens)}
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+"""
+
+
+def footer():
+    return f"""
+<!-- P5 footer.closing: close-type on footer-dark, a step darker than the page (as index.html) -->
+<footer class="footer closing footer--dark" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">{T["close_h2"]}</h2>
+        <p class="muted">{T["close_p"]}</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="./#install">{T["primary"]}{arrow()}</a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="footer__mark" href="./"><img class="footer__lockup" src="assets/logo-lockup-dark.svg" alt="origami" width="148" height="32" loading="lazy"></a>
+        </div>
+        <div class="span-2 start-6 footer__col"><h3>Product</h3><ul><li><a href="./#playground">Playground</a></li><li><a href="./#features">Features</a></li><li><a href="./#speed">Speed</a></li><li><a href="./#install">Install</a></li><li><a href="./#faq">Questions</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Docs</h3><ul><li><a href="{DOCS}/STYLE.md">Style rules</a></li><li><a href="{DOCS}/CLI.md">Command line</a></li><li><a href="{DOCS}/REWRITES.md">Rewrite rules</a></li><li><a href="{DOCS}/ci.md">CI guide</a></li><li><a href="{DOCS}/adoption.md">Adoption guide</a></li><li><a href="{DOCS}/benchmark.md">Benchmarks</a></li></ul></div>
+        <div class="span-3 footer__col"><h3>Project</h3><ul><li><a href="{REPO}">Source on GitHub</a></li><li><a href="{REPO}/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="{REPO}/releases">Releases</a></li><li><a href="abap-cleaner.html">Comparison with ABAP Cleaner</a></li><li><a href="{HOW}">Comparison method</a></li></ul></div>
+      </div>
+      <p class="footnote">{T["footnote"]}</p>
+      <div class="footer__legal">
+        <p><a href="./">origami</a> {T["legal"]}</p>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<!-- the design system (nav, tabs, the hero's ground and entrance, the moment, the hover layer), then the
+     example picker for a phone -->
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="compare.js"></script>
 </body>
 </html>
 """
+
+
+def page(examples, rows, cleaner, origami, profile_count, corpus):
+    rules, counts = classify(rows)
+    total = len(rules)
+    code_ = sum(counts[s] for s in CHANGES_CODE)
+    c = dict(counts=counts, total=total, code=code_, layout=total - code_, profile=profile_count,
+             examples=len(EXAMPLES), same=sum(same(cl, o) for _b, cl, o in examples),
+             cleaner=cleaner, origami=origami, corpus=f"{corpus:,}")
+    words = dict(counts, total=total, code=code_, layout=total - code_, profile=profile_count,
+                 examples=c["examples"], same=c["same"], cleaner=cleaner, origami=origami,
+                 width=WIDTH, corpus=f"{corpus:,}", **CORPUS)
+    global T
+    keep = type("Keep", (dict,), {"__missing__": lambda self, k: "{" + k + "}"})(words)   # {title} is filled later
+    T = {k: v.format_map(keep) if isinstance(v, str) else v for k, v in COPY.items()}
+    return (head(c) + NAV + hero(c, rules) + examples_section(examples, c) + differences_section(examples)
+            + rules_section(rules, c) + footer())
 
 
 def main():
@@ -558,13 +940,15 @@ def main():
         if "--scan" in sys.argv:
             scan(cp, tmp)
         lines = (HERE / "rules.tsv").read_text().splitlines()
-        corpus = f"{int(lines[0].split(chr(9))[1]):,}"
+        corpus = int(lines[0].split("\t")[1])
+        if corpus != sum(CORPUS.values()):
+            sys.exit(f"rules.tsv counts {corpus} files, CORPUS {sum(CORPUS.values())}: update CORPUS")
         rows = [l.split("\t") for l in lines[2:]]
         examples = [format_both(cp, tmp, name) for name, *_ in EXAMPLES]
         profile_count = len(run(["java", "-cp", cp, "Compare", "profile"]).stdout.split())
-    origami = run([str(ORIGAMI), "--version"]).stdout.strip()
-    text = page(examples, rows, cleaner_version(), origami, profile_count).replace("{corpus}", corpus)
-    OUT.write_text(text)
+    version = run([str(ORIGAMI), "--version"]).stdout
+    origami = re.search(r"\d+\.\d+\.\d+\S*", version)[0]
+    OUT.write_text(page(examples, rows, cleaner_version(), origami, profile_count, corpus))
     print(f"wrote {OUT.relative_to(ROOT)}", file=sys.stderr)
 
 

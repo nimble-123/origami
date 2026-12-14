@@ -8,7 +8,7 @@
 </h1>
 
 **A long line of ABAP, folded into shape.**<br>
-A formatter for ABAP and CDS that changes nothing you didn't ask for: layout only by default, verified rewrites on request. It checks its own output token by token and tells you why it broke each line.
+A formatter for ABAP and CDS, with a second command that rewrites code. Plain `origami` changes only the layout; `origami fix` adds the rewrite rules you list in `origami.toml`. Both check their output before they write, and `--review` names the rule behind each line break and each rewrite.
 
 [![Release](https://img.shields.io/github/v/release/nimble-123/origami?color=34548A&include_prereleases)](https://github.com/nimble-123/origami/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/nimble-123/origami/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/nimble-123/origami/actions/workflows/ci.yml)
@@ -36,8 +36,9 @@ A formatter for ABAP and CDS that changes nothing you didn't ask for: layout onl
 
 - **Layout only by default.** Whitespace, line breaks, indentation and letter case in ABAP: keywords in upper case, identifiers without a lower-case letter in lower case, and aligned assignments, test methods, aliases, ABAP Doc, `COND` branches and `SELECT` lists, as ABAP Cleaner does. The formatter never renames, reorders or rewrites a statement, so a formatted diff is easy to review. Rewriting code is a separate, opt-in command: [`origami fix`](#origami-fix-experimental).
 - **Checked, every time.** After formatting, origami lexes its own output and compares every token and comment with your file. If anything but layout differs, that statement is left as written. A file with a structural error is never touched, and very deep nesting (over 100 levels) or a file over 8 MB is left as written too (W004), so time and memory stay bounded.
-- **Explained.** `origami --review` shows the changes before anything is written, with a note on every line break origami adds: which rule, and at which column the line would have ended.
-- **Fast.** A median file takes 0.08 ms in process and 2.2 ms as a new process, start-up included; 99 % of files take under 5 ms. The whole 2,100-file test corpus takes 0.2 s. Fast enough for format-on-save, pre-commit hooks and agents ([benchmark](docs/benchmark.md)). `origami fix` with all 33 rules takes 0.34 ms in process and 2.3 ms as a new process for a median file, and 0.85 s for the 1,920 ABAP files of the corpus with one thread per core ([benchmark of fix](docs/benchmark-fix.md)).
+- **Rewrites on request.** `origami fix` has 42 rules: 40 that rewrite code (`EQ` becomes `=`, `CHECK` in a loop becomes `IF … CONTINUE`) and 2 that only warn. Each is off until you list its ID in `origami.toml`. A checker, written apart from the rules, checks every edit against the rule's specification; a statement whose edit fails stays as written (W005). Then the formatter runs as usual. The command is experimental: [details](#origami-fix-experimental).
+- **Explained.** `origami --review` shows the changes before anything is written, with a note on every line break origami adds: which rule, and at which column the line would have ended. `origami fix --review` adds one note per rewrite.
+- **Fast.** A median file takes 0.08 ms in process and 2.2 ms as a new process, start-up included; 99 % of files take under 5 ms. The whole 2,147-file test corpus takes 0.2 s. Fast enough for format-on-save, pre-commit hooks and agents ([benchmark](docs/benchmark.md)). `origami fix` with all 40 rewrite rules takes 0.38 ms in process and 2.5 ms as a new process for a median file, and 1.0 s for the 1,920 ABAP files of the corpus on 10 threads ([benchmark of fix](docs/benchmark-fix.md)).
 - **Fits how SAP teams work.** abapGit repositories, ADT for VS Code documents, `--changed` for brownfield code, a GitHub Action, and an MCP server for AI agents.
 
 ## Features
@@ -50,7 +51,7 @@ A formatter for ABAP and CDS that changes nothing you didn't ask for: layout onl
 | **Partial formatting** | `--changed [REF]` formats only the lines you touched; `--lines 40:75` only those lines. In VS Code: *Format Selection* and format-on-save for modified lines. |
 | **VS Code** | Formatter for files and ADT documents, problems in the Problems panel, *origami: Preview Changes* and *Preview Fix* in the diff view with *Apply*. |
 | **CI** | GitHub Action with code-scanning annotations (SARIF), also for `origami fix` (experimental); templates for GitLab and Azure Pipelines, pre-commit hooks. |
-| **Rewrites** | `origami fix` (experimental): 33 opt-in rules that change code, each rewrite checked, then the formatter. See [below](#origami-fix-experimental). |
+| **Rewrites** | `origami fix` (experimental): 42 opt-in rules, 40 that change code and 2 that only warn; each rewrite checked, then the formatter. See [below](#origami-fix-experimental). |
 | **AI agents** | `origami --mcp` (tools `format` and `format_files`, and the experimental `fix` and `fix_files`), and a compact agent output with a next step. |
 | **Configuration** | `origami.toml`: line width, indentation, keyword case, required version. Nothing else to tune: the style is written down rule by rule in [STYLE.md](docs/STYLE.md). |
 

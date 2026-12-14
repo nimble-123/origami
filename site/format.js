@@ -1,4 +1,4 @@
-// Shared by the journey and the playground: syntax colors, announcements and
+// Shared by the hero and the playground: syntax colors, announcements and
 // the one worker that runs origami (worker.js).
 
 export const REPO = "https://github.com/nimble-123/origami";
@@ -8,8 +8,8 @@ export const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").match
 
 // ---- syntax colors ----------------------------------------------------------
 
-/** Tokyo Night syntax colors for ABAP or CDS: comments, strings, numbers
- * and keywords. Groups: 1 comment, 2 string, 3 number, 4 word. */
+/** Syntax classes for ABAP or CDS (their colours are in style.css): comments,
+ * strings, numbers and keywords. Groups: 1 comment, 2 string, 3 number, 4 word. */
 const ABAP_SYNTAX =
   /(^\*.*|".*)|('(?:[^'\n]|'')*'?|`(?:[^`\n]|``)*`?|\|(?:[^|\\\n]|\\.)*\|?)|\b(\d+)\b|(?<![-~>\w/%$])([A-Za-z_/%$][\w/%$]*(?:-[A-Za-z_][\w]*)*)/gm;
 const CDS_SYNTAX =
@@ -82,9 +82,9 @@ export function cancelAnnounce() {
 // a new one.
 export const RUN_TIMEOUT_MS = 5000;
 
-/** Requests by channel ("journey", "pg", "bench"): only the newest request
- * of a channel waits; the journey goes first, so dragging the margin stays
- * direct while the playground formats a large file. */
+/** Requests by channel ("hero", "pg", "bench"): only the newest request of
+ * a channel waits; the hero goes first, so dragging the margin stays direct
+ * while the playground formats a large file. */
 export const formatter = {
   worker: null,
   ready: false,
@@ -138,8 +138,8 @@ export function submit(channel, job) {
 
 function dispatch() {
   if (!formatter.ready || formatter.inflight || !formatter.queue.size) return;
-  // The hero and the check answer a gesture: they go first.
-  const channel = ["hero", "check", "check-lex"].find((c) => formatter.queue.has(c)) ?? formatter.queue.keys().next().value;
+  // The hero answers a gesture: it goes first.
+  const channel = ["hero"].find((c) => formatter.queue.has(c)) ?? formatter.queue.keys().next().value;
   const job = formatter.queue.get(channel);
   formatter.queue.delete(channel);
   const id = formatter.nextId++;

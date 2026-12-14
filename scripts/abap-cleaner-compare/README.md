@@ -11,7 +11,11 @@ and lists every ABAP Cleaner rule next to origami's rules.
 * `rules.tsv`: every ABAP Cleaner rule, run alone over the test corpus; the
   last column counts files where more than whitespace and letter case
   changed.
-* `build.py`: runs both tools on the examples and writes the page. The two
+* `build.py`: runs both tools on the examples and writes the page in the
+  website's design system (the same head, nav and footer as `site/index.html`;
+  its own CSS in `site/compare.css`, its one script `site/compare.js`). The
+  page's sentences are in `COPY` near the top, the examples' texts in
+  `EXAMPLES` and the four differences in `STEPS`; every count is computed. The two
   tables of what origami does for each rule are written by hand: `MAP` for the
   layout rules (check it when a STYLE rule changes) and `FIX` for the rules
   that change code (check it when the ADR or REWRITES.md changes).

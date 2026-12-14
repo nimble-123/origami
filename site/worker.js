@@ -1,6 +1,6 @@
 // Web Worker for the website: runs origami (WebAssembly, see
 // crates/origami_wasm) off the main thread, so a slow input cannot freeze the
-// page. app.js sends the requests of the journey, the playground and the
+// page. app.js sends the requests of the hero, the playground and the
 // speed measurement, and terminates and restarts this worker when a run takes
 // too long.
 //
@@ -12,8 +12,6 @@
 //               ("fix" and "rules" run in origami-fix.wasm, a second module
 //               that is loaded on first use; the result is `{ loadError: true }`
 //               when it cannot be loaded)
-//   op "journey": format, then lex the input and the output (the self-check's
-//                 tokens), and time the formatting
 //   op "lex": the tokens of `source`
 //   op "bench": format `source` `runs` times, in batches, and return the time
 //               of one call per batch
@@ -78,17 +76,6 @@ const ops = {
     const result = review(source, opts);
     result.ms = performance.now() - t0;
     return result;
-  },
-  journey({ source, opts }) {
-    const t0 = performance.now();
-    const result = review(source, opts);
-    const ms = performance.now() - t0;
-    return {
-      review: result,
-      ms,
-      lexIn: lex(source, opts.cds),
-      lexOut: result.output == null ? null : lex(result.output, opts.cds),
-    };
   },
   async fix({ source, opts, fix }) {
     const w = await loadFix();

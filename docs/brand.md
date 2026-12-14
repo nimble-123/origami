@@ -1,175 +1,110 @@
 # origami: visual design
 
 The visual language for the website, the README, the diagrams and the VS Code
-extension. The website speaks the language of current developer product
-sites: a dark ground, light used as a material, glass windows and tiles, one
-typeface for words and one for code. Everything still serves one idea:
+extension. Everything serves one idea:
 
 > **Every line break is a fold.** origami takes a long line of ABAP and folds
 > it into shape, and it can say why it folded where it did.
 
-The colors come from the [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme)
-theme for VS Code. Many ABAP developers already read code in these colors, so
-the page, the diagrams and the terminal look like their editor. Blue marks what
-origami adds (a new line, a matched token, the margin); red marks what goes
-wrong or away (a token that differs, a removed line).
+The website (`site/`) is built with a design system copied to `site/assets/`
+(the tasteskill frontend kit: `system.css`, `system.js`, the motion layer,
+the hero layouts, the UI fragments, the grounds, the diagrams and the scroll
+moments), loaded as plain files; `site/style.css` holds what is origami's own:
+the fonts, the palette, the code colours and the CSS inside the code windows.
+The README and its diagrams keep the Tokyo Night palette (below, under Logo
+and Where it applies).
 
 ## Audience and job
 
 * **Who:** ABAP developers and SAP teams; many work in ADT for Eclipse or
   VS Code, review in abapGit, and are wary of tools that touch their code.
 * **What the page has to do:** show in five seconds what origami does to real
-  ABAP, prove that it changes nothing you did not ask for, and get it
-  installed (`brew install`, VS Code, CI).
+  ABAP, prove that formatting changes only the layout and that `origami fix`
+  rewrites only with the rules you list, each rewrite checked, and get it
+  installed (Homebrew, Cargo, VS Code, CI, agents).
 
-## Color
+## Color (website)
 
-The website is dark only (`color-scheme: dark`); there is no light theme. The
-README and its diagrams keep their light and dark files.
+Dark throughout: the page ground, one section on the surface ground (the speed
+section) and a footer a step darker than the page. The frames that hold UI (the
+install screens, the comparison page's rule list and differences) sit on the
+surface with a 1px hairline, and the window inside each is one step lighter
+than its frame. The one lit picture on each page is the painted ground behind
+the hero's window, in a dusk blue. Blue marks what origami adds (a broken line,
+a note, the margin); red marks what it changes or removes.
 
-| Token | Value | Use |
+| Token (`site/style.css`) | Value | Use |
 |---|---|---|
-| `--bg` | `#0D0E14` | the ground |
-| `--bg-deep` | `#08090E` | the footer, the closing spotlight's ground |
-| `--surface`, `--surface-2` | `#16161E`, `#1A1B26` | windows, tiles, title bars |
-| `--code-bg` | `#12131B` | code blocks inside tiles |
-| `--head` | `#FFFFFF` | headlines |
-| `--text` | `#C0CAF5` | text, code |
-| `--text-2` | `#A9B1D6` | secondary text, the second tone of a heading |
-| `--text-3` | `#8B92B8` | labels that repeat something said elsewhere, comments |
-| `--line-no` | `#7C84AC` | line numbers |
-| `--blue` | `#7AA2F7` | added lines, matched tokens, the margin, focus, the primary glow |
-| `--violet` | `#BB9AF7` | keywords; keyword case in the layout marks |
-| `--cyan` | `#7DCFFF` | rule IDs and notes, spaces in the layout marks, the live measurement |
-| `--green` | `#9ECE6A` | strings; "formatted" status |
-| `--orange` | `#FF9E64` | numbers |
-| `--red` | `#F7768E` | a token that differs, removed lines, errors |
-| `--yellow` | `#E0AF68` | the middle window dot; "kept as written" (W001) |
-| `--line`, `--line-2`, `--line-3` | `rgba(192,202,245, .10 / .16 / .24)` | hairlines: dividers, window and tile edges, hover |
-| `--button` | `#E6E9F7` | the light primary button |
+| `--p-bg` | `#0A0D14` | the page ground |
+| `--p-surface` | `#131824` | cards, the rule picker, the speed section's ground, the frames that hold UI |
+| `--p-ink` | `#E9EDF3` | text and headlines |
+| `--p-muted` | `#8891A1` | labels and the grey second sentence of a heading |
+| `--p-accent`, `--p-action` | `#5AB9FC` | the primary button, focus, links in state, the margin |
+| `--p-surface` + 0.05 OKLCH lightness | about `#1E2430` | the windows inside those frames (the fragment surface of a dark card) |
+| hero painting (`data-fx-palette`) | `#3D506A`, accent `#8EADCF` | the dusk behind the hero's window on both pages, still lit 3:1 against the page |
+| `--code-bg` | `#0E121B` | the code windows (hero, playground, fragments) |
+| `--code-kw` | `#73DACA` | keywords |
+| `--code-str` | `#9ECE6A` | strings |
+| `--code-num` | `#FF9E64` | numbers |
+| `--code-com` | `#8891A1` | comments |
+| `--code-add` | `#5AB9FC` | lines origami breaks or adds, notes, rule IDs, the margin |
+| `--code-del` | `#F7768E` | lines origami changes, errors |
+| `--code-warn` | `#E0AF68` | kept as written (W001), rewritten lines in Fix mode, warnings |
 
-Contrast on `--bg` (on `--surface-2` in brackets): white 19.3 (17.1),
-`--text` 11.9 (10.6), `--text-2` 9.1 (8.1), `--text-3` 6.3 (5.6),
-`--line-no` 5.3 (4.7), `--blue` 7.7 (6.8), `--red` 7.3 (6.5); every syntax
-color is above 7:1. The primary button's text on `--button` is 15.9:1.
+Rules: no violet or lavender anywhere in the site's own design (the logo keeps
+its own facets); accents carry meaning and never fill large areas; syntax
+colours appear only in code; body text is the ink at 7:1 or more, grey only
+for labels.
 
-Rules:
+## Type (website)
 
-* Accents carry meaning; they never fill large areas and are never a rainbow.
-  Glows are the accent at low opacity, under or around an object.
-* Syntax colors appear only in code. Keywords are colored, not bold.
-* No light is ever drawn on body text.
+Two families, both variable, self-hosted as Latin WOFF2 in `site/fonts/` (SIL
+OFL 1.1, see `THIRD_PARTY_NOTICES.md`) and preloaded; the page's
+Content-Security-Policy allows no font from another host:
 
-## Type
+* **Host Grotesk** (400–700) for everything that is read: headlines at 500
+  with tight tracking (−0.035em, −0.04em for the largest), text at 400 and
+  500.
+* **JetBrains Mono** (400–500) for code, commands and rule IDs, 12.5px in the
+  windows. Ligatures are off on the whole page, so `=>`, `->` and `--` stay
+  the characters ABAP and the command line have.
 
-Two families, both variable, self-hosted as Latin WOFF2 (SIL OFL 1.1, see
-`THIRD_PARTY_NOTICES.md`) and preloaded:
+Sizes come from the design system: the hero's h1 72px (40 on a phone), h2 48
+(30), card titles 18–20, body 16, labels 13. Sentence case everywhere.
 
-* **Inter** (weight 400–700) for everything that is read: headlines, text,
-  labels, buttons. Large sizes are tracked tight: the hero −0.045em, section
-  headings −0.035em, tile headings −0.02em. The hero headline runs a vertical
-  gradient from white to `#A9B1D6`.
-* **Geist Mono** (weight 400–600) for code, commands, the terminal, rule IDs
-  and the numbers in the speed table. Ligatures are off
-  (`font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0`),
-  so `=>` and `->` stay two characters, as ABAP has them.
+## Layout (website)
 
-Scale (px): 12 · 13 · 14 · 15 · 17 (body) · 19 (lead) · 20 (tile heading) ·
-30–44 (section heading) · 44–76 (hero). Code is 12.5px (11.5px on phones),
-so the sample's 72 columns fit the hero's right pane. Section headings are
-two-tone: the first sentence white, the rest `--text-2`. Sentence case
-everywhere; numbers that change use tabular figures.
+One section per screen: the hero fills the first screen, every other section
+is exactly one or two screens tall (`--h`), its heading 120px under its top,
+on one 1280px column with 80px margins (48 on a tablet, 24 on a phone) and a
+12-column grid. Splits put the words on five columns and the picture from
+column seven.
 
-## Light
+| Section | Layout | Picture |
+|---|---|---|
+| hero | centred headline with the crane inline, lead, two buttons | the code window on the painterly ground: the sample as written beside the same class folded by `origami.wasm` at width 72, with the draggable margin |
+| `#playground` | head row, then the app frame across the column | the playground: settings bar, mode bar (Format, Fix), your code beside the formatted result, the status line |
+| `#layout-only` | one statement set very large | the words themselves |
+| `#features` | two screens of two cards each | `origami --review` as a diff with Apply, the token check as a diagram, `--changed main` as a code pane, the `[fix]` rules as switches |
+| `#speed` | text left, chart right, on the surface ground | the latency table with log bars and "Measure in this browser" |
+| `#install` | tabs left, the screen of the chosen tab right | the command or file for each way to install, with the tool's real logo on its tab |
+| `#faq` | heading left, five questions open on the right | none |
+| footer | the close (the brand line and one full-width button) and the directory, a step darker than the page | none |
 
-Light is a material, used sparingly and large:
+## Components (website)
 
-* **The cone:** a conic gradient from the top centre of the hero (blue,
-  violet, cyan at under 50% opacity), blurred once by 46px. It breathes in on
-  load and then drifts in opacity only (18s, alternating), and pauses when
-  the hero is off screen.
-* **The grid:** 72px squares of `rgba(192,202,245,.045)` lines, masked to
-  fade out from the top centre.
-* **Glows:** under the hero window (a radial pool), around the primary
-  button, the window's outer shadow, the margin's tab, the speed bars, the
-  active tab underline, a node in the pipeline.
-* **The spotlight:** in the closing section a beam from above, a pool on the
-  floor and a horizon line; the crane stands in it.
-
-Only `opacity` and `transform` are animated; `filter` never is. The blurred
-layers are static.
-
-## Layout
-
-* **Width:** at most 75rem; side margins `clamp(16px, 4vw, 32px)`.
-* **Space:** steps of 4px (4, 8, 12, 16, 24, 32, 48, 64, 96, 140). Sections
-  are 140px apart (96px on phones).
-* **Bento:** a 12-column grid of tiles with 16px gaps (spans 4, 5, 7, 8, 12);
-  one column below 56rem.
-* **Order:** nav; hero; "Works where you work" chips; three chapters (Layout
-  only by default, Checked every time, Explained); playground; speed; install; closing
-  spotlight; footer.
-
-```
-1440                                          390
-+--------------------------------------+     +----------------------+
-| origami   How it works ...  [Install]|     | origami        Menu  |
-+--------------------------------------+     +----------------------+
-|          ( 0.4.3  badge )            |     |   ( 0.4.3 badge )    |
-|        Format ABAP.                  |     |   Format ABAP.       |
-|        Change nothing                |     |   Change nothing     |
-|        you didn't ask for.           |     |   you didn't ask for.|
-|        sub-line                      |     |   sub-line           |
-|   [Install origami] [Try it]         |     |   [Install] [Try]    |
-|  +--------------------------------+  |     | +------------------+ |
-|  | o o o  file.abap  origami.toml |  |     | | As written       | |
-|  | As written | Folded   |72      |  |     | +------------------+ |
-|  |            |          |        |  |     | | Folded       |40 | |
-|  +-- tilted 14deg, fades out -----+  |     | +------------------+ |
-|  chips: VS Code  ADT  abapGit ...    |     | chips (wrap)         |
-| Layout only by default. ...          |     | heading              |
-| [ before/after marks  ][ never   ]   |     | [tile]               |
-| Checked every time. ...              |     | [tile]               |
-| [ cursor + tamper     ][ 20 of 20]   |     | ...                  |
-| [ pipeline                       ]   |     |                      |
-| Explained. ...                       |     |                      |
-| [ terminal --review   ][ rules   ]   |     |                      |
-| Playground window (full width)       |     | tabs: code/formatted |
-| Speed: 4 numbers, bars tile          |     | 2 x 2 numbers        |
-| Install tabs        | usage          |     | stacked              |
-| Every line break is a fold.  [crane] |     | [crane]  copy        |
-| footer columns                       |     | footer               |
-+--------------------------------------+     +----------------------+
-```
-
-## Components
-
-* **Nav:** sticky; transparent at the top, glass (`rgba(13,14,20,.72)`,
-  16px backdrop blur) with a hairline once the page scrolls. Logo, links, a
-  light "Install" button. Below 56rem a "Menu" button opens a sheet; Escape,
-  a click outside or leaving it with Tab closes it.
-* **Badge:** a pill above the headline with the version in a blue tag. The
-  version is read by script from the release-please-marked Actions line in
-  the install section, so it has one source; without scripting the tag stays
-  hidden.
-* **Buttons:** 46px high, 10px corners. Primary: `--button` with a blue glow;
-  glass: a translucent fill with a hairline. Both press to 0.96.
-* **Windows:** 14px corners, a title bar with three dots (red, yellow,
-  green), a title or tabs in Geist Mono, a hairline, a deep shadow. The hero
-  window, the self-check, the terminal and the playground are windows.
-* **Playground modes:** a second bar under the title bar holds the switch
-  between Format (layout only, the default) and Fix. What belongs to each
-  mode shares one grid cell, so the bar never changes height. The rule
-  picker floats over the panes (`--surface`, a hairline, a deep shadow) and
-  moves nothing. Lines a rewrite changed carry a `--cyan` bar and a note
-  with the rule ID, as the line breaks the formatter introduced carry a
-  `--blue` bar; warnings (W005, W102) are listed under the summary with
-  their code in `--yellow`.
-* **Tiles:** 20px corners, a dark vertical gradient, a 1px edge and a 1px
-  inner highlight at the top. A soft blue light follows the pointer over a
-  tile (fine pointers only).
-* **Chips:** pills with a hairline; text only, no logos of other products.
-* **Code blocks:** `--code-bg`, 12px corners, a hairline, a copy button.
+* **Nav:** fixed, opaque, 72px, the lockup on the left line, five words in
+  the middle, GitHub and "Install origami" on the right; a sheet on a phone.
+* **Buttons:** one primary (cornflower, sharp corners) and one outlined
+  secondary; the close's button runs the full column.
+* **Code windows:** `--code-bg`, a 1px edge, three dots, file tabs; the hero
+  and the playground are windows, the cards hold the design system's
+  fragments (diff, code, switches) on a still mesh ground.
+* **Playground:** settings as segmented controls, Format and Fix in a second
+  bar, the rule picker floating over the panes, line notes with rule links
+  under the lines they explain; on a phone the two panes become tabs.
+* **Chart:** a real table on a dark panel; one blue bar (origami as a new
+  process, or the visitor's own measured row).
 
 ## Logo
 
@@ -235,66 +170,42 @@ proof; a straight conversion of `#343B58` is C41 M33 Y0 K65.
 
 ![The logo on a GitHub README, as an app icon, in a website header, next to a terminal, as a sticker and as a social profile](assets/logo-in-use.webp)
 
-## Imagery
+## Imagery (website)
 
-No photographs on the website. The 3D crane is the only image beyond the
-logo.
+No photographs. The pictures are the product itself (code windows, the
+playground, the chart) and one painted ground behind the hero's window
+(`painterly-landscape` in a dusk blue, still).
 
 | File (`docs/assets/`) | Use |
-| --- | --- |
-| `social-preview.png` | the link preview, 1280×640, rendered from `site/og/og.html` with a headless browser: the hero's ground, cone, grid and headline |
-| `paper-fibre.webp` | 512px greyscale paper grain, the 3D crane's bump map and a faint grain in its colors |
+|---|---|
+| `social-preview.png` | the link preview, 1280×640, rendered from `site/og/og.html` with a headless browser: the h1, the two commands and real `--review` output on the site's palette and type |
+| `paper-fibre.webp` | 512px greyscale paper grain; no longer on the website |
 | `photos/*.webp` | earlier photographs of a paper crane; no longer on the website |
 
 The grain and the earlier photographs were generated with Nano Banana Pro
 (Gemini 3 Pro Image). Keep source files out of the repository; commit WebP
 under 80 KB each.
 
-## 3D crane
+## Motion (website)
 
-The closing section draws the logo as a crane of real paper in WebGL
-(`site/crane.js`, three.js r170 in `site/vendor/`). It is the only WebGL on
-the page.
+Three layers, nothing else:
 
-* **Geometry:** the seven facets of `logo.svg`, each a thin, rigid sheet with
-  the logo's gaps between them. Every facet hangs from a neighbour and turns
-  about the edge they share. Facets never bend.
-* **Fold:** one number from 0 to 1. At 0 it is a flat sheet on the floor, the
-  facets in the paper's tone with dashed blue creases at the hinges; at 1 the
-  crane stands. It folds up once (1.9s) when half of it is in view.
-* **Spotlight:** matte paper in `--text`, `--blue` and slate `#3B4261`; a key
-  light from the upper left, a light close to the crane, a sky light and one
-  soft shadow. A mirrored copy of the facets at 16% opacity is its reflection
-  on the floor, faded out by a mask on the canvas.
-* **Pointer:** it turns a little toward the mouse; a sideways drag turns it
-  within limits and eases back.
-* **Limits:** loaded when the closing section is 600px away; drawn only while
-  something moves (no idle frames), while on screen and the tab is visible;
-  at most 2 device pixels per CSS pixel; `aria-hidden`. Without WebGL 2, with
-  Save-Data, on devices that report less than 2 GB of memory, or when the
-  module fails to load, `logo-dark.svg` stands in the same light with a
-  faint mirrored reflection. Without scripting, the same.
+* **The hero's entrance**, once on load: the headline rises line by line,
+  the lead and buttons follow, the window settles (about 1.1 s).
+* **The hero's loop:** the margin moves from 72 to 56 columns and back while
+  the class folds again live (about 3.5 s a cycle, a pause button in the
+  frame's corner); a drag, an arrow key or the focus on the margin stops it.
+  Still on a phone and under reduced motion.
+* **Two scroll moments**, each inside its own section: the statement's
+  letters fly into their line (`letters-assemble`), and the speed band on the
+  surface ground opens out of an inset panel (`iris-opens`).
+* **Hover and press** on every button, link and tab; the first card's diff
+  presses Apply once a cycle, the other fragments hold their finished
+  picture.
 
-## Motion
-
-* **Easing:** `cubic-bezier(0.2, 0, 0, 1)` for everything.
-* **Hero, once on load (CSS):** badge, the two headline lines, the sub-line
-  and the buttons rise 14px and fade in, 600ms each, 70–80ms apart; the
-  window rises 60px into its tilt (900ms, from 380ms); the cone breathes in
-  (1.6s).
-* **Scroll:** the hero window lies down from 14° to flat and its bottom fade
-  opens as it rises through the screen (one update per frame, no change to
-  native scrolling, no pinning).
-* **Entrances:** headings and tiles rise 22px and fade in once, 560ms,
-  siblings 70ms apart, as they come into view.
-* **In the chapters:** the self-check's cursor walks the 20 tokens (70ms a
-  token) once when the tile is half in view; the terminal types the command
-  and then shows the output line by line, once.
-* **Loops:** only the cone's opacity drift; it pauses off screen.
-* **Feedback:** hover and press on every control, 150–250ms.
-* **Reduced motion:** no entrances, no tilt, no drift, no typing, no walk:
-  everything is shown in its final state. **Without scripting:** the same,
-  with the formatted views written into the page at build time.
+Nothing fades in on scroll. Under reduced motion and without scripting
+everything stands in its finished state, with the formatted code written
+into the page at build time.
 
 ## Voice
 
@@ -307,16 +218,16 @@ exclamation marks.
 ## Where it applies
 
 * **Website (`site/`):** `index.html` and `abap-cleaner.html` (generated by
-  `scripts/abap-cleaner-compare/build.py`), sharing the header, the footer,
-  `style.css` and `nav.js`.
+  `scripts/abap-cleaner-compare/build.py`), sharing the head, the nav, the
+  footer, `style.css`, `head.js` and the design system in `assets/`.
 * **Formatted code on the website:** every formatted line comes from
-  origami. The samples live in one place, `site/samples/` (the hero's class,
-  its `origami.toml`, the captured `origami --review` output) and
-  `site/samples.js` (the single statements of the chapters). `site/build.sh`
-  runs `site/fill.mjs`, which formats them with the freshly built
-  `origami.wasm` and writes the views the page shows without scripting; with
-  scripting the page computes the same views live. After a formatter change,
-  run `site/samples/review.sh` for the terminal and rebuild.
+  origami. The samples live in `site/samples/` (the hero's class and its
+  `origami.toml`) and `site/samples.js` (the playground's examples).
+  `site/build.sh` runs `site/fill.mjs`, which formats them with the freshly
+  built `origami.wasm` and writes the views the page shows without scripting
+  (the hero, the review card, the `--changed` card, the playground's first
+  example); with scripting the page computes the hero and the playground
+  live.
 * **README:** logo, one sentence, badges, the animated terminal (light and
   dark), diagrams in light and dark SVG.
 * **Diagrams:** the benchmark charts and `pipeline*.svg` in the Tokyo Night
