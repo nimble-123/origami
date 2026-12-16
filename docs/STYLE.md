@@ -182,8 +182,8 @@ Approved by the maintainer, Nils Lutz, on 2026-11-26: `STRING_AGG`, `MEDIAN`,
 aggregate functions, and only where a bracket follows the word directly. A
 column or variable named `var` or `median` is a name and keeps its case.
 
-Added from the ABAP keyword documentation (release 8.16), pending the
-maintainer's approval: the hierarchy generator `HIERARCHY( SOURCE … )` and
+Approved by the maintainer, Nils Lutz, on 2026-12-16, from the ABAP keyword
+documentation (release 8.16): the hierarchy generator `HIERARCHY( SOURCE … )` and
 the hierarchy navigators (`HIERARCHY_DESCENDANTS( SOURCE … )` and the other
 `HIERARCHY_…` functions) are keywords together with their additions (`CHILD TO
 PARENT ASSOCIATION`, `START WHERE`, `SIBLINGS ORDER BY`, `DEPTH`, `LEVELS`,
@@ -1176,8 +1176,8 @@ that fits is printed on one line. Otherwise each clause (`FROM`, `FIELDS`,
 `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `INTO`, `APPENDING`, `UP TO`) starts
 a new line at the continuation indent.
 
-Added for release 8.16, pending the maintainer's approval: `OPTIONS` in front
-of the ABAP-specific additions (`OPTIONS PRIVILEGED ACCESS BYPASSING BUFFER`)
+Approved by the maintainer, Nils Lutz, on 2026-12-16 (release 8.16):
+`OPTIONS` in front of the ABAP-specific additions (`OPTIONS PRIVILEGED ACCESS BYPASSING BUFFER`)
 is a clause of `SELECT`, `WITH`, `OPEN CURSOR` and the database DML statements.
 The dynamic forms `WITH (syntax) INTO …` and `OPEN CURSOR … FOR (syntax) …`
 keep the dynamic part as written and break before `INTO`, `APPENDING`, `UP
