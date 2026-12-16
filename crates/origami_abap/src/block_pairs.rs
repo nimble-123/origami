@@ -91,7 +91,7 @@ pub fn classify(words: &[String], depth0: &[String]) -> Option<Role> {
             opener("ENDAT")
         }
         "SELECT" if select_is_loop(depth0) => opener("ENDSELECT"),
-        "WITH" if select_is_loop(depth0) => opener("ENDWITH"),
+        "WITH" if select_is_loop(depth0) || dynamic_with_is_loop(depth0) => opener("ENDWITH"),
         "PROVIDE" => opener("ENDPROVIDE"),
         "ON" if w(1) == "CHANGE" => opener("ENDON"),
         "TEST-SEAM" => opener("END-TEST-SEAM"),
@@ -145,6 +145,30 @@ pub fn select_is_loop(depth0: &[String]) -> bool {
     }
     let has_group_by = q.windows(2).any(|p| p[0] == "GROUP" && p[1] == "BY");
     !is_aggregate_only(q) || has_group_by
+}
+
+/// True when the dynamic form `WITH (syntax) INTO wa …` (8.16) needs
+/// `ENDWITH`: it writes into a work area, or into a table in packages.
+/// `depth0` holds the statement's words at bracket depth 0, in upper case.
+pub fn dynamic_with_is_loop(depth0: &[String]) -> bool {
+    if depth0.first().map(String::as_str) != Some("WITH") || depth0.iter().any(|w| w == "SELECT") {
+        return false;
+    }
+    let Some(into) = depth0.iter().position(|w| w == "INTO" || w == "APPENDING") else {
+        return false;
+    };
+    if into != 1 {
+        return false;
+    }
+    let target = depth0[into + 1..]
+        .iter()
+        .find(|w| !matches!(w.as_str(), "CORRESPONDING" | "FIELDS" | "OF"));
+    if target.map(String::as_str) == Some("TABLE") {
+        return depth0
+            .windows(2)
+            .any(|p| p[0] == "PACKAGE" && p[1] == "SIZE");
+    }
+    true
 }
 
 /// True when the select list holds only aggregate functions (with aliases).
@@ -235,6 +259,17 @@ mod tests {
         assert!(!select_is_loop(&words(
             "SELECT * FROM t APPENDING CORRESPONDING FIELDS OF TABLE itab"
         )));
+    }
+
+    #[test]
+    fn dynamic_with_forms() {
+        assert!(dynamic_with_is_loop(&words("WITH INTO wa")));
+        assert!(dynamic_with_is_loop(&words("WITH INTO @DATA")));
+        assert!(!dynamic_with_is_loop(&words("WITH INTO TABLE itab")));
+        assert!(dynamic_with_is_loop(&words(
+            "WITH INTO TABLE itab PACKAGE SIZE 10"
+        )));
+        assert!(!dynamic_with_is_loop(&words("WITH +c AS SELECT")));
     }
 
     #[test]

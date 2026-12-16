@@ -414,12 +414,22 @@ pub fn units(text: &str, stream: &TokenStream, lang: Language) -> Vec<CdsUnit> {
 /// In a block whose elements include `key …` elements, the other elements
 /// (and their annotations) are indented by `key ` so names line up.
 fn mark_key_blocks(text: &str, stream: &TokenStream, units: &mut [CdsUnit]) {
+    let word_at = |k: usize| {
+        stream
+            .tokens
+            .get(k)
+            .filter(|t| t.kind == IDENT)
+            .map(|t| t.text(text))
+    };
     let is_key = |u: &CdsUnit| {
         u.kind == Kind::Element
-            && stream.tokens[u.first].kind == IDENT
-            && stream.tokens[u.first]
-                .text(text)
-                .eq_ignore_ascii_case("key")
+            && word_at(u.first).is_some_and(|w| w.eq_ignore_ascii_case("key"))
+            // A BDEF key function (`key function GetByKey …;`, 8.16) is an
+            // operation, not a key element; an element named `function`
+            // has no name after it (`key function,`, `key function as f`).
+            && !(u.first + 2 <= u.last
+                && word_at(u.first + 1).is_some_and(|w| w.eq_ignore_ascii_case("function"))
+                && word_at(u.first + 2).is_some_and(|w| !w.eq_ignore_ascii_case("as")))
     };
     // The members of every block (the units one level inside it), found in
     // one pass, so nested blocks cost no repeated scans.

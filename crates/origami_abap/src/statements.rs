@@ -36,6 +36,27 @@ pub fn parse(p: &mut P) -> Option<Stmt> {
         let rest = parse(p)?.into_doc();
         return Some(Stmt::Doc(b::concat(vec![b::concat(lead), p.sp(k), rest])));
     }
+    // The closer after an embedded body (AMDP, `EXEC SQL`, macro): the body
+    // is copied byte for byte (GEN-SAFETY-001), the closer is a keyword.
+    if p.kind(start) == OPAQUE {
+        let closer = start + 1;
+        if p.end == closer + 1
+            && p.kind(closer) == WORD
+            && matches!(
+                p.upper(closer).as_str(),
+                "ENDMETHOD" | "ENDEXEC" | "END-OF-DEFINITION"
+            )
+        {
+            p.pos = p.end;
+            return Some(Stmt::Doc(b::concat(vec![
+                p.raw(start, start),
+                p.sp(closer),
+                p.kw(closer),
+                p.period(),
+            ])));
+        }
+        return None;
+    }
     let w0 = p.upper(start);
     let call_like = p.glued(start + 1) && matches!(p.kind(start + 1), LPAREN | SELECTOR | LBRACKET);
     // ABAP has no reserved words: `message = …` assigns to a variable named
@@ -93,6 +114,16 @@ pub fn parse(p: &mut P) -> Option<Stmt> {
             }
             p.c.reset(saved);
             p.pos = start;
+        }
+        // Dynamic form `WITH (select_syntax) INTO … [OPTIONS …]` (8.16).
+        if w0 == "WITH" && p.kind(start + 1) == LPAREN && !p.glued(start + 1) {
+            let saved = p.c.mark();
+            if let Some(d) = keyword_statement(p, &DYNAMIC_WITH) {
+                return Some(Stmt::Doc(d));
+            }
+            p.c.reset(saved);
+            p.pos = start;
+            return None;
         }
         if w0 == "WITH" && p.text(start + 1).starts_with('+') {
             let saved = p.c.mark();
@@ -402,6 +433,8 @@ static SPECS: &[Spec] = &[
             "ASSIGNING",
             "FROM",
             "TO",
+            "OPTIONS PRIVILEGED ACCESS",
+            "OPTIONS CONNECTION",
         ],
         words: &[
             "INITIAL",
@@ -588,12 +621,19 @@ static SPECS: &[Spec] = &[
         ..spec(&["CALL", "TRANSFORMATION"])
     },
     Spec {
-        clauses: &["SET", "WHERE", "FROM"],
+        clauses: &[
+            "SET",
+            "WHERE",
+            "FROM",
+            "OPTIONS PRIVILEGED ACCESS",
+            "OPTIONS CONNECTION",
+        ],
         words: &[
             "TABLE",
             "CLIENT SPECIFIED",
             "USING CLIENT",
             "USING ALL CLIENTS",
+            "USING CLIENTS IN",
             "CONNECTION",
         ],
         logical_clauses: LOGIC_WHERE,
@@ -657,6 +697,8 @@ static SPECS: &[Spec] = &[
             "ORDER BY",
             "UP TO",
             "OFFSET",
+            "OPTIONS PRIVILEGED ACCESS",
+            "OPTIONS CONNECTION",
         ],
         words: &[
             "TABLE",
@@ -686,7 +728,15 @@ static SPECS: &[Spec] = &[
         ..spec(&["DELETE"])
     },
     Spec {
-        clauses: &["FROM", "TRANSPORTING", "WHERE", "INDEX", "USING KEY"],
+        clauses: &[
+            "FROM",
+            "TRANSPORTING",
+            "WHERE",
+            "INDEX",
+            "USING KEY",
+            "OPTIONS PRIVILEGED ACCESS",
+            "OPTIONS CONNECTION",
+        ],
         words: &["TABLE", "SCREEN"],
         logical_clauses: LOGIC_WHERE,
         bare: false,
@@ -907,6 +957,13 @@ static SPECS: &[Spec] = &[
         bare: false,
         ..spec(&["INCLUDE"])
     },
+    // `COMMIT ENTITIES BEGIN [RESPONSE OF …] … COMMIT ENTITIES END.`
+    Spec {
+        clauses: &["RESPONSE OF", "FAILED", "REPORTED", "MAPPED"],
+        words: &["RESPONSES OF", "RESPONSES"],
+        ..spec(&["COMMIT", "ENTITIES", "BEGIN"])
+    },
+    spec(&["COMMIT", "ENTITIES", "END"]),
     Spec {
         clauses: &["RESPONSE OF", "FAILED", "REPORTED", "MAPPED"],
         words: &["IN", "SIMULATION", "MODE", "RESPONSES OF", "RESPONSES"],
@@ -964,6 +1021,11 @@ static SPECS: &[Spec] = &[
             "UNION",
             "PACKAGE SIZE",
             "OFFSET",
+            // `OPTIONS` in front of the ABAP-specific additions (8.16).
+            "OPTIONS USING",
+            "OPTIONS PRIVILEGED ACCESS",
+            "OPTIONS BYPASSING BUFFER",
+            "OPTIONS CONNECTION",
         ],
         words: &[
             "SINGLE",
@@ -993,6 +1055,14 @@ static SPECS: &[Spec] = &[
             "INDICATORS",
             "NULL",
             "STRUCTURE",
+            "PRIVILEGED ACCESS",
+            "WITH PRIVILEGED ACCESS",
+            "PROVIDED BY",
+            "DECLARE CLIENT",
+            "EXPOSE CLIENT",
+            "ALL CLIENTS",
+            "CLIENTS IN",
+            "GROUPING SETS",
         ],
         logical_clauses: &["WHERE", "HAVING"],
         bare: false,
@@ -1688,6 +1758,18 @@ static SPECS: &[Spec] = &[
             "MESSAGE",
             "LINE",
             "WORD",
+            "OFFSET",
+            "MESSAGE-ID",
+            "TRACE-TABLE",
+        ],
+        bare: false,
+        ..spec(&["SYNTAX-CHECK", "FOR", "DYNPRO"])
+    },
+    Spec {
+        clauses: &[
+            "MESSAGE",
+            "LINE",
+            "WORD",
             "PROGRAM",
             "DIRECTORY ENTRY",
             "INCLUDE",
@@ -2109,6 +2191,114 @@ static SPECS: &[Spec] = &[
     spec(&["LEAVE"]),
     spec(&["STOP"]),
     spec(&["REJECT"]),
+    // ---- statements found missing against the keyword documentation ----
+    spec(&["RETRY"]),
+    Spec {
+        words: &["MESSAGE-ID"],
+        ..spec(&["CLASS-POOL"])
+    },
+    spec(&["INTERFACE-POOL"]),
+    spec(&["NEW-SECTION"]),
+    Spec {
+        words: &["OR"],
+        bare: false,
+        ..spec(&["ON", "CHANGE", "OF"])
+    },
+    spec(&["ENDON"]),
+    // `PROVIDE FIELDS … FROM itab INTO wa VALID flag BOUNDS a AND b [WHERE …]
+    // … BETWEEN x AND y [INCLUDING GAPS]` and the obsolete short form.
+    Spec {
+        clauses: &["FIELDS", "BETWEEN", "WHERE"],
+        words: &[
+            "FROM",
+            "INTO",
+            "VALID",
+            "BOUNDS",
+            "AND",
+            "INCLUDING GAPS",
+            // `FIELDS *`: all components.
+            "*",
+        ],
+        logical_clauses: LOGIC_WHERE,
+        bare: false,
+        ..spec(&["PROVIDE"])
+    },
+    spec(&["ENDPROVIDE"]),
+    Spec {
+        words: &["LIKE", "INITIAL"],
+        bare: false,
+        ..spec(&["SET", "ASSOCIATION"])
+    },
+    spec(&["SET", "HOLD", "DATA", "ON"]),
+    spec(&["SET", "HOLD", "DATA", "OFF"]),
+    Spec {
+        words: &["BLOCKED", "UNBLOCKED"],
+        bare: false,
+        ..spec(&["SET", "ENTITIES", "OF"])
+    },
+    Spec {
+        words: &["FROM NAMES", "MAPPING TYPE", "MAPPING LIKE"],
+        bare: false,
+        ..spec(&["SET", "FLAGS"])
+    },
+    Spec {
+        words: &["FROM FLAGS", "MAPPING TYPE", "MAPPING LIKE"],
+        bare: false,
+        ..spec(&["SET", "NAMES"])
+    },
+    Spec {
+        clauses: &["FROM", "TO"],
+        words: &["TEMPORARY"],
+        bare: false,
+        ..spec(&["CONVERT", "KEY", "OF"])
+    },
+    Spec {
+        words: &["CONTEXT"],
+        bare: false,
+        ..spec(&["AUTHORITY-CHECK", "DISABLE", "BEGIN"])
+    },
+    spec(&["AUTHORITY-CHECK", "DISABLE", "END"]),
+    Spec {
+        bare: false,
+        ..spec(&["MAXIMUM"])
+    },
+    Spec {
+        bare: false,
+        ..spec(&["MINIMUM"])
+    },
+    Spec {
+        bare: false,
+        ..spec(&["SUMMING"])
+    },
+    Spec {
+        bare: false,
+        ..spec(&["TRACE-ENTRY"])
+    },
+    spec(&["SYNTAX-TRACE", "ON"]),
+    spec(&["SYNTAX-TRACE", "OFF"]),
+    // Openers and closers of embedded code (GEN-SAFETY-001 keeps the body).
+    Spec {
+        bare: false,
+        ..spec(&["DEFINE"])
+    },
+    spec(&["END-OF-DEFINITION"]),
+    Spec {
+        words: &["PERFORMING"],
+        ..spec(&["EXEC", "SQL"])
+    },
+    spec(&["ENDEXEC"]),
+    Spec {
+        words: &["SPOTS", "STATIC", "INCLUDE BOUND"],
+        bare: false,
+        ..spec(&["ENHANCEMENT-SECTION"])
+    },
+    spec(&["END-ENHANCEMENT-SECTION"]),
+    Spec {
+        bare: false,
+        ..spec(&["ENHANCEMENT"])
+    },
+    spec(&["ENDENHANCEMENT"]),
+    spec(&["ENDWITH"]),
     // Classic exception in a function module (`RAISE not_found.`); the
     // dispatcher skips it before EXCEPTION, EVENT, SHORTDUMP, ENTITY and
     // RESUMABLE.
@@ -3401,12 +3591,50 @@ fn subquery(p: &mut P, lp: usize, rp: usize) -> Option<Doc> {
     ]))
 }
 
-/// `OPEN CURSOR [WITH HOLD] dbcur FOR SELECT …` / `FOR WITH …`; the query
-/// follows ABAP-SQL-001.
+/// Clauses after the dynamic query of `WITH (syntax)` and `OPEN CURSOR …
+/// FOR (syntax)` (8.16): the clauses an ABAP SQL query keeps outside the
+/// dynamic part.
+const DYNAMIC_QUERY_CLAUSES: &[&str] = &[
+    "INTO",
+    "APPENDING",
+    "INTO CORRESPONDING FIELDS OF",
+    "APPENDING CORRESPONDING FIELDS OF",
+    "UP TO",
+    "OFFSET",
+    "PACKAGE SIZE",
+    "OPTIONS USING",
+    "OPTIONS PRIVILEGED ACCESS",
+    "OPTIONS BYPASSING BUFFER",
+    "OPTIONS CONNECTION",
+];
+
+const DYNAMIC_QUERY_WORDS: &[&str] = &[
+    "TABLE",
+    "NEW",
+    "ROWS",
+    "INDICATORS",
+    "PRIVILEGED ACCESS",
+    "BYPASSING BUFFER",
+    "USING CLIENT",
+    "USING ALL CLIENTS",
+    "USING CLIENTS IN",
+];
+
+static DYNAMIC_WITH: Spec = Spec {
+    clauses: DYNAMIC_QUERY_CLAUSES,
+    words: DYNAMIC_QUERY_WORDS,
+    bare: false,
+    all_clauses: true,
+    ..spec(&["WITH"])
+};
+
+/// `OPEN CURSOR [WITH HOLD] dbcur FOR SELECT …` / `FOR WITH …` / `FOR
+/// (syntax) …`; the query follows ABAP-SQL-001.
 fn open_cursor(p: &mut P) -> Option<Doc> {
     let start = p.pos;
     let for_at = (start + 2..p.end).find(|&k| p.is(k, "FOR") && !p.glued(k))?;
-    if !(p.is(for_at + 1, "SELECT") || p.is(for_at + 1, "WITH")) {
+    let dynamic = p.kind(for_at + 1) == LPAREN && !p.glued(for_at + 1);
+    if !(p.is(for_at + 1, "SELECT") || p.is(for_at + 1, "WITH") || dynamic) {
         return None;
     }
     let mut head = vec![p.kw(start), p.sp(start + 1), p.kw(start + 1)];
@@ -3426,6 +3654,18 @@ fn open_cursor(p: &mut P) -> Option<Doc> {
     head.push(p.sp(for_at));
     head.push(p.kw(for_at));
     p.pos = for_at + 1;
+    if dynamic {
+        let rp = p.matching(for_at + 1)?;
+        head.push(p.sp(for_at + 1));
+        head.push(p.raw(for_at + 1, rp));
+        p.pos = rp + 1;
+        if !p.at_end() {
+            head.push(spec_body(p, &DYNAMIC_WITH, true)?);
+        }
+        mark_sql_keywords(p, for_at + 1, p.end);
+        p.c.span(start, p.end, "ABAP-SQL-001");
+        return Some(b::group(vec![b::concat(head), p.period()]));
+    }
     let query = if p.is(p.pos, "WITH") {
         with_select(p)?
     } else {
@@ -3579,6 +3819,136 @@ const SQL_FUNCTIONS: &[&str] = &[
     "OVER",
 ];
 
+/// The hierarchy generator and the hierarchy navigators of ABAP SQL, written
+/// as keywords when `( SOURCE` follows.
+const HIERARCHY_FUNCTIONS: &[&str] = &[
+    "HIERARCHY",
+    "HIERARCHY_DESCENDANTS",
+    "HIERARCHY_ANCESTORS",
+    "HIERARCHY_SIBLINGS",
+    "HIERARCHY_DESCENDANTS_AGGREGATE",
+    "HIERARCHY_ANCESTORS_AGGREGATE",
+];
+
+/// Marks the additions of a hierarchy generator or navigator between the
+/// brackets `lp` and `rp` (`SOURCE … CHILD TO PARENT ASSOCIATION … START
+/// WHERE … SIBLINGS ORDER BY … DEPTH n … CACHE ON`, `LEVELS ( … )`,
+/// `DISTANCE FROM n TO m`, `MEASURES …`, `WITH SUBTOTAL`). Only words
+/// directly inside the brackets count, and each only in its phrase, so
+/// a column named like an addition stays a name.
+fn mark_hierarchy_keywords(p: &mut P, lp: usize, rp: usize) {
+    // Items at depth 1 inside the brackets: a word standing alone (with its
+    // token index), or a name glued to others (`t~id`, `@d1`), which counts
+    // as one operand and is never a keyword.
+    let mut ws: Vec<(usize, String)> = Vec::new();
+    let mut depth = 0i32;
+    for k in lp..=rp {
+        match p.kind(k) {
+            LPAREN | LBRACKET => depth += 1,
+            RPAREN | RBRACKET => depth -= 1,
+            _ if depth != 1 => {}
+            WORD | AT | SELECTOR => {
+                let joined = p.glued(k) || (p.glued(k + 1) && p.kind(k + 1) == SELECTOR);
+                if p.glued(k) && !ws.is_empty() && p.kind(k - 1) != LPAREN {
+                    // Continues the previous item.
+                    if let Some(last) = ws.last_mut() {
+                        last.1.clear();
+                    }
+                } else if p.kind(k) == WORD && !joined {
+                    ws.push((k, p.upper(k)));
+                } else {
+                    ws.push((k, String::new()));
+                }
+            }
+            _ => {}
+        }
+    }
+    let at = |i: usize| ws.get(i).map(|(_, w)| w.as_str()).unwrap_or("");
+    let before = |i: usize, n: usize| if i >= n { at(i - n) } else { "" };
+    // An addition that takes an operand starts after a complete operand, never
+    // after an operator or a keyword that wants one.
+    let operator = |w: &str| {
+        matches!(
+            w,
+            "=" | "<>"
+                | "<"
+                | ">"
+                | "<="
+                | ">="
+                | "EQ"
+                | "NE"
+                | "LT"
+                | "GT"
+                | "LE"
+                | "GE"
+                | "AND"
+                | "OR"
+                | "NOT"
+                | "WHERE"
+                | "AS"
+                | "SOURCE"
+                | "DEPTH"
+                | "+"
+                | "-"
+                | "*"
+                | "/"
+        )
+    };
+    for (i, (k, w)) in ws.iter().enumerate() {
+        let (k, w) = (*k, w.as_str());
+        let prev = before(i, 1);
+        let next = at(i + 1);
+        let next_paren = p.kind(k + 1) == LPAREN && !p.glued(k + 1);
+        let kw = match w {
+            "SOURCE" => k == lp + 1,
+            "CHILD" => next == "TO" && at(i + 2) == "PARENT",
+            "TO" => {
+                prev == "CHILD"
+                    || prev == "DISTANCE"
+                    || (before(i, 2) == "FROM"
+                        && matches!(before(i, 3), "PERIOD" | "VALID" | "DISTANCE"))
+            }
+            "PARENT" => prev == "TO" && before(i, 2) == "CHILD",
+            "ASSOCIATION" => prev == "PARENT",
+            "PERIOD" | "VALID" => next == "FROM",
+            "FROM" => matches!(prev, "PERIOD" | "VALID" | "DISTANCE"),
+            "START" => next == "WHERE",
+            "SIBLINGS" => next == "ORDER",
+            "MULTIPLE" => next == "PARENTS",
+            "PARENTS" => prev == "MULTIPLE",
+            "LEAVES" => prev == "PARENTS",
+            "ONLY" => prev == "LEAVES",
+            "ALLOWED" => prev == "PARENTS" || (prev == "NOT" && before(i, 2) == "PARENTS"),
+            "NOT" => prev == "PARENTS" || (prev == "WITH" && next == "MATCHED"),
+            "ORPHANS" => matches!(next, "IGNORE" | "ERROR" | "ROOT"),
+            "IGNORE" | "ROOT" => prev == "ORPHANS",
+            "ERROR" => prev == "ORPHANS" || prev == "CYCLES",
+            "CYCLES" => matches!(next, "ERROR" | "BREAKUP"),
+            "BREAKUP" => prev == "CYCLES",
+            "BULK" | "INCREMENTAL" => prev == "LOAD",
+            "GENERATE" => next == "SPANTREE",
+            "SPANTREE" => prev == "GENERATE",
+            "CACHE" => matches!(next, "ON" | "OFF" | "FORCE"),
+            "OFF" | "FORCE" => prev == "CACHE",
+            "LEVELS" => next_paren,
+            "DISTANCE" => matches!(next, "FROM" | "TO"),
+            "WITH" => matches!(
+                next,
+                "SUBTOTAL" | "BALANCE" | "TOTAL" | "NOT" | "PRIVILEGED"
+            ),
+            "SUBTOTAL" | "BALANCE" | "TOTAL" => prev == "WITH",
+            "MATCHED" => prev == "NOT" && before(i, 2) == "WITH",
+            "PRIVILEGED" => prev == "WITH" && next == "ACCESS",
+            "ACCESS" => prev == "PRIVILEGED",
+            "DEPTH" | "LOAD" | "MEASURES" => i > 0 && !operator(prev),
+            _ => false,
+        };
+        if kw {
+            p.c.keywords.push(k);
+        }
+    }
+}
+
 /// Dictionary types in `CAST( … AS CHAR( 6 ) )`.
 const SQL_TYPES: &[&str] = &[
     "CHAR", "NUMC", "DEC", "CURR", "QUAN", "INT1", "INT2", "INT4", "INT8", "FLTP", "DATS", "TIMS",
@@ -3607,6 +3977,13 @@ fn mark_sql_keywords(p: &mut P, from: usize, to: usize) {
             continue;
         }
         let after_as = k > from && p.is(k - 1, "AS");
+        if paren && HIERARCHY_FUNCTIONS.contains(&w.as_str()) && p.is(k + 2, "SOURCE") {
+            if let Some(rp) = p.matching(k + 1) {
+                p.c.keywords.push(k);
+                mark_hierarchy_keywords(p, k + 1, rp);
+            }
+            continue;
+        }
         let kw = if paren {
             SQL_FUNCTIONS.contains(&w.as_str()) || (after_as && SQL_TYPES.contains(&w.as_str()))
         } else if after_as {
@@ -4411,7 +4788,14 @@ const METHOD_HEADER_WORDS: &[&str] = &[
     "SESSION",
     "CLIENT",
     "DEPENDENT",
+    "INDEPENDENT",
+    "REQUIRED",
     "BEHAVIOR",
+    // `FOR DDL OBJECT`, `FOR SQL SERVICE` (8.16)
+    "DDL",
+    "OBJECT",
+    "SQL",
+    "SERVICE",
 ];
 
 const METHOD_HEADER_OPERAND: &[&str] = &["EVENT", "OF", "FUNCTION"];
