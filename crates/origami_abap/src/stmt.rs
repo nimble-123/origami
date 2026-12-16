@@ -874,7 +874,12 @@ impl<'c, 'a> P<'c, 'a> {
                     docs.push(inner);
                     return Some(b::concat(docs));
                 } else {
-                    if BINARY_OPS.contains(&w.as_str()) || ASSIGN_OPS.contains(&w.as_str()) {
+                    // Where an operand starts, a word operator (`DIV`, `MOD`,
+                    // `BIT-AND`, …) is a name: `div += 1.`, `METHOD mod.`.
+                    let word_operator = w.bytes().all(|c| c.is_ascii_alphabetic() || c == b'-');
+                    if (BINARY_OPS.contains(&w.as_str()) && !word_operator)
+                        || ASSIGN_OPS.contains(&w.as_str())
+                    {
                         return None;
                     }
                     docs.push(self.t(i));
@@ -2542,6 +2547,12 @@ impl<'c, 'a> P<'c, 'a> {
                 && ASSIGN_OPS.contains(&self.text(op))
             {
                 self.pos += 1;
+                // Pragmas between the operator and the value (`a = ##NO_TEXT
+                // 'x'.`) stay there.
+                let pragmas: Vec<usize> = (self.pos..self.end)
+                    .take_while(|&k| self.kind(k) == PRAGMA)
+                    .collect();
+                self.pos += pragmas.len();
                 let mut rhs = vec![self.expr()?];
                 // Chained assignment `a = b = c.` (each `=` assigns to its left).
                 let mut ops = vec![op];
@@ -2559,10 +2570,18 @@ impl<'c, 'a> P<'c, 'a> {
                     return None;
                 }
                 let mut docs = Vec::new();
-                for (o, r) in ops.into_iter().zip(rhs) {
+                for (n, (o, r)) in ops.into_iter().zip(rhs).enumerate() {
                     docs.push(self.sp(o));
                     docs.push(self.t(o));
-                    docs.push(self.sp(o + 1));
+                    let mut value = o + 1;
+                    if n == 0 {
+                        for &k in &pragmas {
+                            docs.push(self.sp(k));
+                            docs.push(self.t(k));
+                        }
+                        value += pragmas.len();
+                    }
+                    docs.push(self.sp(value));
                     docs.push(b::cont(vec![r]));
                 }
                 docs.push(self.period());

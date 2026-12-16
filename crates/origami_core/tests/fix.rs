@@ -1014,7 +1014,7 @@ fn f8_the_rules_see_a_period_behind_a_comment_where_format_puts_it() {
                 &format!("DATA: a TYPE string \"#EC NEEDED\n{comma}"),
                 &["ABAP-FIX-034"]
             ),
-            "DATA: a TYPE string ##NEEDED,\n  b TYPE string.\n"
+            "DATA: a TYPE string ##NEEDED,\n      b TYPE string.\n"
         );
     }
     // a comment in front of the first token moves nothing

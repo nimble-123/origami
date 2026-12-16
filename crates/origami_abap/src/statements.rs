@@ -2591,7 +2591,9 @@ fn keyword_statement(p: &mut P, spec: &Spec) -> Option<Doc> {
         p.c.reset(saved);
         p.pos = start + spec.lead.len();
     }
-    if p.kind(p.pos) == COLON && !spec.commas {
+    // A chain splits at every comma, also in database DML (`DELETE FROM:
+    // t1, t2.`); only `SELECT` field lists use commas themselves.
+    if p.kind(p.pos) == COLON && (!spec.commas || spec.lead.first() != Some(&"SELECT")) {
         return spec_chain(p, spec, b::concat(head));
     }
     // Keywords before the colon belong to every item (`WRITE /: a, b.`).
@@ -4413,7 +4415,8 @@ fn declaration(p: &mut P) -> Option<Stmt> {
                 items.push((item_start, i));
                 item_start = i + 1;
             }
-            COLON | PRAGMA => return None,
+            COLON => return None,
+            PRAGMA if depth != 0 => return None,
             _ => {}
         }
     }
@@ -4429,15 +4432,28 @@ fn declaration(p: &mut P) -> Option<Stmt> {
     {
         return None;
     }
+    // Pragmas behind an item (`a TYPE i ##NEEDED, …`) stay with the item,
+    // in front of its comma; the declaration is the part before them.
+    let mut cores = Vec::with_capacity(items.len());
+    for &(a, e) in &items {
+        let mut e2 = e;
+        while e2 > a && p.kind(e2 - 1) == PRAGMA {
+            e2 -= 1;
+        }
+        if a >= e2 || (a..e2).any(|k| p.kind(k) == PRAGMA) {
+            return None;
+        }
+        cores.push((a, e2));
+    }
     let mut lines: Vec<(u32, Line, usize)> = Vec::new(); // (level, line, first token)
     let mut level = 0u32;
     // ABAP-DECL-001, aligned style: a chain of two or more items always has
     // one item per line.
     let mut forced = aligned && items.len() > 1;
     p.c.multi_line |= forced;
-    for (n, &(a, e)) in items.iter().enumerate() {
-        let comma = if e < p.end && p.kind(e) == COMMA {
-            Some(e)
+    for (n, (&(_, last), &(a, e))) in items.iter().zip(&cores).enumerate() {
+        let comma = if last < p.end && p.kind(last) == COMMA {
+            Some(last)
         } else {
             None
         };
@@ -4449,6 +4465,10 @@ fn declaration(p: &mut P) -> Option<Stmt> {
             level = level.saturating_sub(1);
         }
         let mut tail_end = vec![];
+        for k in e..last {
+            tail_end.push(p.sp(k));
+            tail_end.push(p.t(k));
+        }
         if let Some(c) = comma {
             tail_end.push(p.sp(c));
             tail_end.push(p.t(c));
