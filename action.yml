@@ -1,5 +1,5 @@
 name: origami
-description: Check or format ABAP and CDS sources with origami, a formatter that changes nothing you didn't ask for. Optionally apply the opt-in rewrite rules of `origami fix`.
+description: Check or format ABAP and CDS sources with origami (layout only), or run `origami fix` to apply the rewrite rules listed in origami.toml.
 branding:
   icon: check-square
   color: blue

@@ -2,15 +2,16 @@
 // formatted line comes from origami itself, never from hand. site/build.sh
 // runs it after building origami.wasm:
 //   node site/fill.mjs site/dist
-// The inputs live in site/samples/: the sample class and its origami.toml,
-// and review.ansi, the output of `origami --review` on it (regenerate that
-// with site/samples/review.sh after a formatter change). With scripting, the
-// page computes the same views live from the same samples and origami.wasm.
-// Markers in index.html: <!-- fill:NAME --> … <!-- /fill -->.
+// The inputs: the sample class site/samples/zcl_flight_check.clas.abap (with
+// its origami.toml) and the playground's first example (samples.js). With
+// scripting, the page computes the hero and the playground live from the same
+// samples and origami.wasm.
+// Markers in index.html: <!-- fill:NAME --> … <!-- /fill -->, and the
+// playground's <textarea id="pg-input">, whose text cannot hold a marker.
 
 import { readFile, writeFile } from "node:fs/promises";
-import { codeRows, inputRows, layoutMarks, ansiHtml, esc, paintHtml } from "./render.js";
-import { SAMPLE_WIDTH, CHECK_SOURCE, LAYOUT_SOURCE } from "./samples.js";
+import { codeRows, esc, fragmentLines, inputRows, lineDiff, outputRows, paintHtml, reviewDiff } from "./render.js";
+import { CHANGED_LINE, FORMAT_EXAMPLES, PHONE_WIDTH, SAMPLE_WIDTH } from "./samples.js";
 
 const dist = process.argv[2] ?? "site/dist";
 const here = new URL(".", import.meta.url);
@@ -26,6 +27,7 @@ function call(fn, source, ...args) {
   w.dealloc(res, len);
   return JSON.parse(json);
 }
+// review(source, cds, width, indent, lower, compact)
 const review = (source, width) => call("review", source, 0, width, 2, 0, 0);
 
 const kwSrc = await readFile(`${dist}/keywords.js`, "utf8");
@@ -33,39 +35,70 @@ const keywords = new Set(kwSrc.match(/abap: "([^"]*)"/)[1].split(" ").filter(Boo
 
 const sample = await readFile(new URL("samples/zcl_flight_check.clas.abap", here), "utf8");
 const hero = review(sample, SAMPLE_WIDTH);
-const check = review(`${CHECK_SOURCE}\n`, SAMPLE_WIDTH);
-const layout = review(`${LAYOUT_SOURCE}\n`, SAMPLE_WIDTH);
-for (const [name, r] of [["sample", hero], ["check", check], ["layout", layout]]) {
-  if (r.output == null) throw new Error(`fill.mjs: origami did not format the ${name} sample`);
+const heroPhone = review(sample, PHONE_WIDTH);
+const example = FORMAT_EXAMPLES.call;
+const pg = review(example.text, 120);
+for (const [name, r] of [["sample", hero], ["sample at the phone's width", heroPhone], ["playground example", pg]]) {
+  if (r.output == null) throw new Error(`fill.mjs: origami did not format the ${name}`);
 }
 
-// The check: the line as written and the output, each token underlined,
-// and the count.
-const lexIn = call("lex", `${CHECK_SOURCE}\n`, 0);
-const lexOut = call("lex", check.output, 0);
-function underline(text, tokens) {
-  let html = "";
-  let pos = 0;
-  for (const t of tokens) {
-    html += esc(text.slice(pos, t.start)) + `<u>${esc(text.slice(t.start, t.end))}</u>`;
-    pos = t.end;
+// The review card: the sample against origami's output (as `origami --review`
+// shows it), the first split statement as the reviewed line.
+const diff = reviewDiff(sample, hero.output, hero.notes, keywords);
+const reviewHtml = `<div class="ui ui-panel ui-diff" data-ui="diff-review">
+  <div class="ui-diff__head">
+    <span class="ui-diff__path"><b>zcl_flight_check.clas.abap</b></span>
+    <span class="ui-spacer"></span>
+    <span class="ui-diff__stat"><b class="is-add"><span class="ui-diff__was">+${diff.was.add}</span><span class="ui-diff__now">+${diff.now.add}</span></b><b class="is-del"><span class="ui-diff__was">&minus;${diff.was.del}</span><span class="ui-diff__now">&minus;${diff.now.del}</span></b></span>
+  </div>
+  <div class="ui-diff__hunk"><span>${diff.hunk}</span> <em class="ui-diff__sig">METHOD check</em></div>
+  <div class="ui-diff__lines">${diff.html}</div>
+</div>`;
+
+// The "--changed main" card: what `origami --lines 5:5` prints. origami
+// formats the whole file, then keeps only the changes that touch the line;
+// a change is a run of removed and added lines.
+const a = sample.replace(/\n$/, "").split("\n");
+const b = hero.output.replace(/\n$/, "").split("\n");
+const partial = [];
+let run = [];
+const flush = () => {
+  const keep = run.some((op) => op.t === "-" && op.i === CHANGED_LINE);
+  for (const op of run) {
+    if (keep && op.t === "+") partial.push(b[op.j - 1]);
+    if (!keep && op.t === "-") partial.push(a[op.i - 1]);
   }
-  return html + esc(text.slice(pos));
+  run = [];
+};
+for (const op of lineDiff(a, b)) {
+  if (op.t === "=") {
+    flush();
+    partial.push(a[op.i - 1]);
+  } else run.push(op);
 }
-const checkHtml = underline(check.output.replace(/\n$/, ""), lexOut.tokens);
-const checkInHtml = `<div class="check-in-track">${underline(CHECK_SOURCE, lexIn.tokens)}</div>`;
-const same = lexIn.tokens.length === lexOut.tokens.length;
+flush();
+const ifLine = partial.findIndex((l) => /^\s*IF\s/.test(l)) + 1;
+const keptLine = partial.findIndex((l, i) => a.includes(l) && !b.includes(l) && i > ifLine - 1) + 1;
+if (!ifLine || !keptLine) throw new Error("fill.mjs: the --changed card found no folded IF or no line left as written");
+const ifNote = hero.notes.find((n) => n.rule === "ABAP-COND-001");
+const changedHtml = fragmentLines(
+  partial.join("\n"),
+  keywords,
+  new Map([
+    [ifLine, `Changed since main: split before AND (${ifNote ? ifNote.rule : "ABAP-COND-001"})`],
+    [keptLine, "Not changed since main: left as written"],
+  ]),
+);
 
-const review_ = await readFile(new URL("samples/review.ansi", here), "utf8");
 const fills = {
   "hero-in": inputRows(sample, hero.output, keywords),
   "hero-out": codeRows(hero.output, keywords, { notes: hero.notes }),
-  "check-out": checkHtml,
-  "check-in": checkInHtml,
-  "check-count": same ? String(lexOut.tokens.length) : "?",
-  "layout-out": layoutMarks(`${LAYOUT_SOURCE}\n`, layout.output, keywords),
-  "layout-in": LAYOUT_SOURCE.split("\n").map((l) => paintHtml(l, keywords)).join("\n"),
-  "review": ansiHtml(review_),
+  "hero-out-phone": codeRows(heroPhone.output, keywords, { notes: heroPhone.notes }),
+  review: reviewHtml,
+  "changed-code": changedHtml,
+  "pg-highlight": `${paintHtml(example.text, keywords)}\n`,
+  "pg-output": outputRows(pg.output, keywords, pg.notes),
+  "pg-status": `Formatted by origami at width 120: ${pg.notes.length} line ${pg.notes.length === 1 ? "break" : "breaks"} with a note.`,
 };
 
 const file = `${dist}/index.html`;
@@ -73,7 +106,10 @@ let html = await readFile(file, "utf8");
 for (const [name, value] of Object.entries(fills)) {
   const re = new RegExp(`(<!-- fill:${name} -->)[\\s\\S]*?(<!-- /fill -->)`, "g");
   if (!re.test(html)) throw new Error(`fill.mjs: no marker fill:${name} in index.html`);
-  html = html.replace(re, (_, a, b) => a + value + b);
+  html = html.replace(re, (_, x, y) => x + value + y);
 }
+const area = /(<textarea id="pg-input"[^>]*>)(<\/textarea>)/;
+if (!area.test(html)) throw new Error('fill.mjs: no empty <textarea id="pg-input"> in index.html');
+html = html.replace(area, (_, x, y) => x + esc(example.text) + y);
 await writeFile(file, html);
-console.log(`fill.mjs: ${Object.keys(fills).length} views filled from origami.wasm`);
+console.log(`fill.mjs: ${Object.keys(fills).length + 1} views filled from origami.wasm`);

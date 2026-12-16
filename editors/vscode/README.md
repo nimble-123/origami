@@ -1,6 +1,6 @@
 # origami – ABAP & CDS formatter
 
-**Format ABAP. Change nothing you didn't ask for.**
+**ABAP and CDS layout on save or on demand. Rewrites only after a preview you apply.**
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/nimble-123/origami/main/editors/vscode/media/review-demo.gif" alt="Terminal recording of origami --review on an ABAP class at line width 80: the method signature, a method call and a SELECT are broken onto several lines, and each change carries a note such as ABAP-CALL-001: one parameter per line, because the call would end at column 93 (limit 80)." width="860">
@@ -19,9 +19,11 @@ Formatting changes layout only. After every run the extension checks that only
 whitespace, line breaks and letter case changed, and it never touches a
 document with a structural error.
 
-The extension can also preview and apply `origami fix` (experimental), the
-opt-in command that rewrites code with rules you list in `origami.toml`. Rewrites
-are shown as a diff first and never run on save; see "Preview Fix" below.
+The extension also previews and applies `origami fix` (experimental), the
+second command of origami: it rewrites code with the rules you list in
+`origami.toml` (42 rules, all off until listed) and then formats the result.
+Every rewrite is checked against its rule before the diff opens, and none
+runs on save; see "Preview Fix" below.
 
 ## Setup
 

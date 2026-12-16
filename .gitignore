@@ -21,3 +21,9 @@ site/dist/
 # Local secrets (API keys)
 .env
 __pycache__/
+
+# design-skill working files (plans, check reports, screenshots)
+site/.taste-skill/
+
+# launch assets (local only)
+.launch/

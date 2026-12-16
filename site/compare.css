@@ -1,0 +1,222 @@
+/*
+  abap-cleaner.html: the comparison page's own CSS, loaded after style.css (the fonts, the palette and the
+  code colours both pages share). Everything here sits inside a visual (the windows, the code, the rule
+  lists) or is a class for a value the kit's examples set with style="" (the policy allows none).
+  1. the windows: the editor's colours on every drawn window of this page, the status chips, the code
+  2. P1 the hero's rule table and its small card
+  3. P2 the examples in the app frame
+  4. P3 the four differences (pinned-chapters)
+  5. P4 the rules by status (tabs-tour)
+*/
+
+/* ---------------------------------------------------------------- 1. the windows */
+.cmp-ui.ui {
+  --fx-bg: var(--code-bg); --fx-surface: var(--p-surface); --fx-ink: var(--p-ink); --fx-muted: var(--p-muted);
+  --fx-accent: var(--p-accent); --fx-accent-ink: var(--p-accent-ink); --ui-font: var(--font-text); --ui-radius: 8px;
+}
+.cmp-ui :focus-visible { outline: 2px solid var(--p-action); outline-offset: -2px; }
+/* a status: one chip, its colour from the code colours (the margin's blue for what origami does alike) */
+.cmp-st { display: inline-flex; align-items: center; gap: 6px; justify-self: start; height: 22px; padding: 0 8px; border-radius: 6px;
+  font: 500 13px/1 var(--font-text); white-space: nowrap; color: var(--p-ink); box-shadow: inset 0 0 0 1px rgb(233 237 243 / .18); background: none; }
+.cmp-st::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8; }
+.cmp-st--yes, .cmp-st--same { color: var(--code-add); background: color-mix(in oklab, var(--code-add) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--code-add) 32%, transparent); }
+.cmp-st--no { color: var(--code-warn); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--code-warn) 34%, transparent); }
+.cmp-st--fixed { color: var(--code-str); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--code-str) 34%, transparent); }
+.cmp-st--planned, .cmp-st--unplanned { color: var(--p-muted); }
+.cmp-st--diff { color: var(--code-del); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--code-del) 34%, transparent); }
+/* the code: one label, then the lines as the tool wrote them, numbered; a line longer than the pane wraps under
+   its own start and keeps one number (an editor's soft wrap), so nothing is cut and nothing scrolls sideways */
+.cmp-block { min-width: 0; }
+.cmp-block__label { margin: 0; padding: var(--s-3) 20px var(--s-1); font: 500 12px/16px var(--font-text); color: var(--u-muted); }
+.cmp-block--ours .cmp-block__label { color: var(--code-add); }
+.cmp-code { margin: 0; padding: 0 20px 0 12px; font: 400 12.5px/19px var(--font-mono); color: var(--code-ink); tab-size: 2; }
+.cmp-code code { display: block; }
+.cmp-code .ln { display: grid; grid-template-columns: 3ch minmax(0, 1fr); column-gap: 1.5ch; }
+.cmp-code .gut { color: var(--p-muted); text-align: right; user-select: none; }
+.cmp-code .src { min-height: 1lh; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 4ch; text-indent: -4ch; }
+.cmp-ui .p { color: inherit; }
+.cmp-ui code { font-size: inherit; }
+
+/* ---------------------------------------------------------------- 2. P1 the hero */
+.hero--collage .hero__proof { font-size: var(--t-small); line-height: 1.5; color: color-mix(in oklab, var(--ink) 86%, var(--bg)); max-width: 46ch; }
+.cmp-hwin.ui-win { width: 100%; }
+.cmp-hwin .ui-win__crumb b { color: var(--u-ink); }
+.cmp-hwin .ui-win__body { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.cmp-hwin :is(.ui-win__cols, .ui-win__row) { grid-template-columns: minmax(0, 1fr) 136px 124px; padding-right: var(--ly-cut-room, 48px); }
+.cmp-hwin .ui-win__cols span:first-child { grid-column: auto; }
+.cmp-hwin .ui-win__sub { font: 400 12px/16px var(--font-mono); }
+@container ui-win (max-width: 539px) {
+  .cmp-hwin .ui-win__cols { display: none; }
+  .cmp-hwin .ui-win__row { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 18px 16px; height: 56px; }
+  .cmp-hwin .ui-win__who { grid-column: 1; grid-row: 1; }
+  .cmp-hwin .ui-win__sub { grid-column: 1; grid-row: 2; }
+  .cmp-hwin .ui-win__st { grid-column: 2; grid-row: 1 / 3; }
+}
+/* the small card: the layout rules' result, its rows arriving one by one (layout.js, data-ly-steps) */
+.hero__art > .cmp-tally { left: var(--s-6); bottom: var(--s-6); width: 320px; gap: 0; }
+.cmp-tally .ly-float__title { margin: 0 0 var(--s-2); }
+.cmp-tally__row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin: 0; padding: var(--s-2) 0;
+  border-top: 1px solid var(--line); font-size: var(--t-small); line-height: 1.4; }
+.cmp-tally__row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 1023px) { .hero__art > .cmp-tally { left: var(--s-4); bottom: var(--s-4); width: 290px; } }
+
+/* ---------------------------------------------------------------- 3. P2 the examples */
+#examples .cmp-head { align-items: start; }
+/* the app frame (sections-library.md, app-frame): the list beside the open example, one window */
+.cmp-app.app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+/* nothing clips but the two scrollers (the list's rows, the open example's code), so a line half under the fade
+   is the scroller's, never a box's that cuts it */
+.cmp-app.app.ui { overflow: visible; }
+.cmp-app > .app__pane { position: relative; min-width: 0; min-height: 0; }
+.cmp-app > .app__pane--list::after { border-radius: 0 0 0 var(--u-r); }
+.cmp-app > .app__pane--open::after { border-radius: 0 0 var(--u-r) 0; }
+.cmp-app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+.cmp-app > .app__pane > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.cmp-app > .app__pane::after { content: ""; position: absolute; inset: auto 0 0 0; height: 64px; background: linear-gradient(transparent, var(--u-bg)); pointer-events: none; z-index: 1; }
+/* the list: the window as tall as its pane; its rows scroll under the fade when they run past it */
+.cmp-list.ui-win { height: 100%; display: flex; flex-direction: column; overflow: visible; border-radius: var(--u-r) 0 0 var(--u-r); }
+.cmp-list .ui-win__crumb b { color: var(--u-ink); }
+.cmp-list .ui-win__body { flex: 1 1 0; min-height: 0; }
+.cmp-list .ui-win__main { overflow: hidden auto; padding-bottom: 64px; scrollbar-width: thin; scrollbar-color: var(--u-line-2) transparent; }
+.cmp-list .ui-win__rows { display: grid; background: color-mix(in oklab, var(--u-ink) 6%, var(--u-bg)); }
+.cmp-list button.ui-win__row {
+  width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  grid-template-columns: 24px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-content: center; height: auto; min-height: 60px;
+  row-gap: 2px; padding: var(--s-2) 14px;
+}
+.cmp-list .ui-win__row .ui-avatar { grid-row: 1 / 3; font-size: 11px; }
+.cmp-list .ui-win__who { grid-column: 2; grid-row: 1; line-height: 18px; white-space: normal; }
+.cmp-list .ui-win__sub { grid-column: 2; grid-row: 2; white-space: normal; line-height: 18px; }
+.cmp-list .ui-win__st { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+.cmp-list .ui-win__row:hover { background: color-mix(in oklab, var(--u-ink) 9%, var(--u-bg)); }
+.cmp-list .ui-win__row[aria-selected="true"] { background: color-mix(in oklab, var(--u-ink) 13%, var(--u-bg)); box-shadow: inset 2px 0 0 var(--code-add); }
+/* the open example: its name and explanation, then the code, which scrolls (the visitor's own scrolling) */
+.cmp-ex { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.cmp-ex[hidden] { display: none; }
+.cmp-ex__head { flex: none; padding: var(--s-4) 20px var(--s-3); border-bottom: 1px solid var(--u-line); }
+.cmp-ex__head .cmp-ex__title { margin: 0; font: 500 15px/22px var(--font-text); color: var(--u-ink); }
+.cmp-ex__head p + p { margin: var(--s-1) 0 0; max-width: 78ch; font-size: 13px; line-height: 20px; color: var(--u-text-2); }
+.cmp-ex__head code { font-size: 12px; color: var(--u-ink); }
+/* each tool's code on a sheet a step lighter than the pane (an editor's code card) */
+.cmp-ex__code .cmp-code { margin: 0 var(--s-3); padding-block: var(--s-2); border-radius: 6px; background: color-mix(in oklab, var(--u-ink) 6%, var(--u-bg)); }
+.cmp-ex__code { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: var(--s-1) 0 72px; scrollbar-width: thin; scrollbar-color: var(--u-line-2) transparent; }
+/* a phone: a select of the examples above the open one */
+.cmp-pick { display: none; }
+@media (min-width: 1024px) and (max-width: 1279px) { .cmp-app.app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+@media (max-width: 1023px) {
+  .cmp-app.app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: 252px minmax(0, 1fr); min-height: 640px; }
+  .cmp-app > .app__pane--list::after { display: none; }
+  .cmp-app .ui-win__side { display: none; }
+  .cmp-app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+  .cmp-app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+}
+@media (max-width: 639px) {
+  #examples { --hm: 2; }
+  .cmp-app.app.ui { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .cmp-app > .app__pane--list { display: none; }
+  .cmp-app > .app__pane + .app__pane { border-top: 0; }
+  .cmp-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); margin-top: var(--s-6); font-size: var(--t-small); color: var(--muted); }
+  .cmp-pick select {
+    width: 100%; min-width: 0; height: 44px; padding: 0 var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--r-btn);
+    background: var(--surface); color: var(--ink); font: 400 16px/1 var(--font-text);
+  }
+  .cmp-pick + .cmp-app.app.ui { margin-top: var(--s-4); }
+  .cmp-ex__head { padding: var(--s-3) var(--s-4); }
+  .cmp-block__label { padding-inline: var(--s-4); }
+  .cmp-code { padding-inline: var(--s-2) var(--s-4); }
+  .cmp-code { font-size: 12px; line-height: 18px; }
+}
+
+/* ---------------------------------------------------------------- 4. P3 the four differences */
+.cmp-h2 { --h: 2; }
+.cmp-vis.ui-panel { display: flex; flex-direction: column; width: 100%; max-height: 100%; overflow: hidden; background: var(--u-bg);
+  border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
+.cmp-vis__bar { flex: none; display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 14px; border-bottom: 1px solid var(--u-line);
+  background: var(--u-fill); font: 400 12px/1 var(--font-mono); color: var(--u-muted); }
+.cmp-vis .cmp-block { position: relative; flex: none; }
+#differences .mo-pc__visual.mo-pc__visual--lit { padding: clamp(16px, 2.4vw, 32px); }
+/* the moment's frame takes the page's surface in place of the lit sand ground (the kit has no dark lit ground, so
+   the page sets the frame's ground token), with the kit frame's hairline; the window one step lighter than it */
+#differences .mo-pc__visual--lit { --ground-bg: var(--p-surface); border: 1px solid var(--line); }
+#differences .mo-pc__visual--lit .cmp-ui.ui { --fx-bg: oklch(from var(--p-surface) calc(l + 0.05) c h); }
+.cmp-vis .cmp-block + .cmp-block { border-top: 1px solid var(--u-line); margin-top: var(--s-3); }
+.cmp-vis .cmp-code { font-size: 11.5px; line-height: 17px; padding-bottom: var(--s-2); }
+/* live, the shared frame is square, so each pair of outputs stands whole in it; at rest (a tablet, a phone,
+   reduced motion) each step's window is as tall as its code, and the section takes exactly two screens */
+#differences.is-live .mo-pc__visuals { aspect-ratio: 5 / 6; }
+#differences .mo-pc__visuals.frame { background: none; border: 0; padding: 0; }
+#differences .mo-pc__visual.mo-pc__visual--lit { aspect-ratio: auto; }
+@media (max-width: 1023px) {
+  main > #differences[data-moment]:not(.is-live) { min-height: 200vh; min-height: 200svh; }
+  /* a tablet: each step's window under its words, across the column (beside them it would wrap every line) */
+  #differences:not(.is-live) .mo-pc__step { grid-template-columns: minmax(0, 1fr); }
+  #differences:not(.is-live) .mo-pc__step :is(h3, p, .mo-pc__visual) { grid-column: 1; grid-row: auto; }
+  #differences:not(.is-live) .mo-pc__step .mo-pc__visual { margin-top: var(--s-3); }
+  #differences:not(.is-live) .mo-pc__visual.mo-pc__visual--lit { padding: 0; background: none; border: 0; }
+  .cmp-vis .cmp-code { font-size: 11.5px; line-height: 16px; }
+  /* the steps share the two screens: the room the windows leave goes between them, not under the last one */
+  main > #differences[data-moment]:not(.is-live) > .mo-pc__grid { align-content: stretch; }
+  #differences:not(.is-live) .mo-pc__text { grid-template-rows: auto minmax(0, 1fr); }
+  #differences:not(.is-live) .mo-pc__steps { align-content: space-between; }
+}
+@media (max-width: 639px) {
+  main > #differences[data-moment]:not(.is-live) { min-height: 200vh; min-height: 200lvh; }
+  #differences .mo-pc__visual.mo-pc__visual--lit { padding: 0; background: none; }
+  .cmp-vis .cmp-code { font-size: 11px; line-height: 15px; }
+  .cmp-vis .cmp-block__label { padding-block: var(--s-2) 2px; }
+  .cmp-vis__bar { display: none; }
+  #differences .mo-pc__step p { font-size: var(--t-small); line-height: 1.45; }
+  #differences .mo-pc__text { gap: var(--s-4); }
+  #differences .mo-pc__steps { gap: var(--s-4); }
+  #differences .mo-pc__visual { margin-top: var(--s-2); }
+  .cmp-vis .cmp-code { padding-inline: var(--s-2); }
+  .cmp-vis .cmp-code .ln { grid-template-columns: 2ch minmax(0, 1fr); column-gap: 1ch; }
+  .cmp-vis .cmp-block + .cmp-block { margin-top: var(--s-1); }
+}
+
+/* ---------------------------------------------------------------- 5. P4 the rules by status */
+.cmp-rules-text { display: flex; flex-direction: column; gap: var(--s-6); }
+.cmp-rules-text .section-head { margin-bottom: 0; }
+.cmp-tabs .tab__n { margin-left: var(--s-1); font-variant-numeric: tabular-nums; }
+/* every status's words take the same room, so choosing a tab never moves the note under them */
+.cmp-panels { min-height: 104px; }
+.cmp-panel { display: grid; gap: var(--s-4); justify-items: start; }
+.cmp-panel p { max-width: 46ch; }
+.cmp-note { margin-top: auto; max-width: 52ch; font-size: var(--t-small); line-height: 1.5; color: var(--muted); }
+/* the frame on the kit's own frame ground (the surface token and its hairline: the site is dark, so no lit sand
+   ground); the window inside one step lighter than it (cards.css: the fragment surface on a dark card) */
+.cmp-rules-frame { --ratio: 0px; }
+.cmp-rules-frame .cmp-ui.ui { --fx-bg: oklch(from var(--surface) calc(l + 0.05) c h); }
+.cmp-screen { --ax: 40px; --ay: 48px; right: 40px; bottom: -1px; }
+.cmp-screen > .cmp-rules { height: 100%; }
+.cmp-rules.ui-panel { display: flex; flex-direction: column; width: 100%; overflow: hidden; background: var(--u-bg);
+  border: 1px solid var(--u-border); border-bottom: 0; border-radius: var(--u-r) var(--u-r) 0 0; box-shadow: var(--u-shadow); }
+.cmp-rules__bar { flex: none; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--u-line);
+  background: var(--u-fill); color: var(--u-muted); }
+.cmp-rules__title i { font-style: normal; }
+.cmp-rules__title b { font-weight: 500; color: var(--u-ink); }
+.cmp-rules__cols { flex: none; display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-2) 16px; border-bottom: 1px solid var(--u-line); color: var(--u-soft); }
+.cmp-rules__list { flex: 1 1 0; min-height: 0; margin: 0; padding: 0 0 88px; overflow-y: auto; list-style: none; scrollbar-width: thin; scrollbar-color: var(--u-line-2) transparent; }
+.cmp-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s-4); padding: var(--s-3) 16px; border-bottom: 1px solid var(--u-line); }
+.cmp-rule__name { font-weight: 500; color: var(--u-ink); }
+.cmp-rule__n { color: var(--u-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.cmp-rule__how { grid-column: 1 / -1; margin: 0; font-size: 13px; line-height: 20px; color: var(--u-text-2); }
+.cmp-rule__how a { color: var(--code-add); font: 400 12px/20px var(--font-mono); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--code-add) 40%, transparent); text-underline-offset: 3px; }
+.cmp-rule__how a:hover { text-decoration-color: currentColor; }
+@media (min-width: 640px) and (max-width: 1279px) {
+  #rules { --h: 2; }
+  .cmp-note { margin-top: 0; }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .cmp-rules-frame { min-height: 560px; }
+}
+@media (max-width: 639px) {
+  #rules { --hm: 2; }
+  /* a phone shows the first rules of each status, cut by the frame's fade (no list scrolling inside the page's
+     scroll); the tab's link leads to all of them */
+  .cmp-rules__list { overflow: hidden; }
+  .cmp-rules__list > .cmp-rule:nth-child(n+9) { display: none; }
+  .cmp-hwin .ui-win__row:nth-child(n+7) { display: none; }
+  .cmp-panels { min-height: 128px; }
+  .cmp-rules-frame { min-height: 620px; }
+}

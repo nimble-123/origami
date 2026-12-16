@@ -8,36 +8,44 @@ appended here by the release workflow.
 
 ## Fonts (website)
 
-The website under `site/` serves Inter (Copyright 2016 The Inter Project Authors, https://github.com/rsms/inter; the variable font with the weight axis) and Geist Mono (Copyright 2024 The Geist Project Authors, https://github.com/vercel/geist-font; the variable font with the weight axis) as WOFF2 files, Latin subsets as Google Fonts distributes them, both under the SIL Open Font License 1.1 (https://openfontlicense.org).
+The website under `site/` serves Host Grotesk (Copyright 2023 The Host Grotesk Project Authors, https://github.com/Element-Type/HostGrotesk; the variable font with the weight axis) and JetBrains Mono (Copyright 2020 The JetBrains Mono Project Authors, https://github.com/JetBrains/JetBrainsMono; the variable font with the weight axis) as WOFF2 files in `site/fonts/`, Latin subsets as Google Fonts distributes them, both under the SIL Open Font License 1.1 (https://openfontlicense.org).
 
-## three.js (website)
+## Icons (website)
 
-The website under `site/` serves three.js r170 (`three@0.170.0`, the file
-`build/three.module.min.js` of the npm package, unchanged, as
-`site/vendor/three.module.min.js`; https://threejs.org) for the paper crane in
-the hero. Its licence is copied next to it as `site/vendor/three.LICENSE`.
+`site/assets/icons/` holds the marks of the tools the install section names,
+each as its source publishes it (the list with sources and licences is
+`site/assets/icons/icons-credits.json`). Product names and logos are
+trademarks of their owners; they are shown only to name the tools origami
+works with.
 
-The MIT License
+| Files | Source | Licence |
+|---|---|---|
+| `homebrew.svg`, `rust.svg`, `visual-studio-code.svg`, `github-actions.svg`, `mcp.svg` | SVG Logos by Gil Barbara (https://github.com/gilbarbara/logos, commit `d6960edc1b73`) | CC0 1.0 |
+| `precommit.svg` | vscode-icons (`@iconify-json/vscode-icons` 1.2.30, https://github.com/vscode-icons/vscode-icons), Copyright (c) 2016 Roberto Huertas | MIT |
+| `ui-*.svg` | Lucide (`@iconify-json/lucide` 1.2.100, https://lucide.dev), Copyright (c) Lucide Contributors 2022, portions Copyright (c) 2013-2022 Cole Bemis (Feather) | ISC |
 
-Copyright © 2010-2024 three.js authors
+The MIT and ISC licences ask that their notice travel with the files:
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to
+> deal in the Software without restriction, including without limitation the
+> rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+> sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions: The above copyright
+> notice and this permission notice shall be included in all copies or
+> substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS",
+> WITHOUT WARRANTY OF ANY KIND. (MIT)
 
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
+> Permission to use, copy, modify, and/or distribute this software for any
+> purpose with or without fee is hereby granted, provided that the above
+> copyright notice and this permission notice appear in all copies. THE
+> SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES. (ISC)
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
+## Design system (website)
+
+The rest of `site/assets/` (the layout, motion, UI fragment, ground, effect,
+diagram and moment files the pages load) is the frontend kit of the
+tasteskill design skill (version 2.5.1), copied unchanged.
 
 ## References consulted
 

@@ -1,28 +1,68 @@
 <!doctype html>
-<html><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <!-- The link preview (docs/assets/social-preview.png): render this page with a
-     headless browser at 1280x640, e.g. puppeteer's page.screenshot. The look
-     is the website's (docs/brand.md): the dark ground, a cone of light from
-     the top, a faint grid, the headline in Inter with its white-to-slate
-     gradient. -->
+     headless browser at 1280x640, e.g.
+     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" --headless=new
+       --window-size=1280,640 --hide-scrollbars --screenshot=social-preview.png file://…/site/og/og.html
+     The look is the website's (docs/brand.md): the dark ground #0a0d14, the
+     surface #131824, Host Grotesk and JetBrains Mono, the cornflower accent,
+     no violet. The code is real output of origami 0.8.1: `origami --review` at
+     line width 80 on docs/demo/zcl_flight_check.clas.abap (the SELECT), and
+     `origami fix --review` with ABAP-FIX-001 and 002 on README's example IF. -->
 <style>
-  @font-face { font-family: "Inter"; src: url(../fonts/inter-latin.woff2) format("woff2"); font-weight: 400 700; }
-  @font-face { font-family: "Geist Mono"; src: url(../fonts/geist-mono-latin.woff2) format("woff2"); font-weight: 400 600; }
-  html,body{margin:0;width:1280px;height:640px;overflow:hidden;background:#0d0e14;color:#c0caf5;-webkit-font-smoothing:antialiased;font-family:Inter,sans-serif}
-  .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(192,202,245,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(192,202,245,.05) 1px,transparent 1px);background-size:64px 64px;background-position:center top;-webkit-mask-image:radial-gradient(ellipse 60% 70% at 50% 20%,#000 20%,transparent 75%)}
-  .cone{position:absolute;left:50%;top:-360px;width:1200px;height:900px;transform:translateX(-50%);background:conic-gradient(from 180deg at 50% 0%,transparent 150deg,rgba(122,162,247,.42) 172deg,rgba(187,154,247,.5) 180deg,rgba(125,207,255,.38) 188deg,transparent 210deg);filter:blur(46px)}
-  .wrap{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;text-align:center}
-  .brand{display:flex;align-items:center;gap:14px;font:600 30px/1 Inter;color:#fff;letter-spacing:-.01em}
-  h1{margin:0;padding-bottom:.12em;font:600 86px/1.02 Inter;letter-spacing:-.045em;background:linear-gradient(180deg,#fff 30%,#a9b1d6);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .foot{font:400 28px/1.4 Inter;color:#a9b1d6}
-  code{font:500 22px "Geist Mono";color:#c0caf5;padding:10px 18px;border-radius:12px;background:rgba(22,22,30,.85);box-shadow:inset 0 0 0 1px rgba(192,202,245,.2);font-variant-ligatures:none}
-  code b{color:#7aa2f7;font-weight:500}
+  @font-face { font-family: "Host Grotesk"; src: url(../fonts/host-grotesk-latin.woff2) format("woff2"); font-weight: 300 800; }
+  @font-face { font-family: "JetBrains Mono"; src: url(../fonts/jetbrains-mono-latin.woff2) format("woff2"); font-weight: 100 800; }
+  html,body{margin:0;width:1280px;height:640px;overflow:hidden;background:#0a0d14;color:#e9edf3;-webkit-font-smoothing:antialiased;font-family:"Host Grotesk",sans-serif}
+  .glow{position:absolute;right:-160px;top:-120px;width:900px;height:760px;background:radial-gradient(closest-side,rgba(90,185,252,.16),rgba(90,185,252,0));pointer-events:none}
+  .page{position:relative;display:grid;grid-template-columns:560px 1fr;gap:56px;height:100%;box-sizing:border-box;padding:64px 72px}
+  .copy{display:flex;flex-direction:column;justify-content:space-between}
+  .lockup{height:40px;width:auto;align-self:flex-start}
+  h1{margin:0;font:500 70px/1.02 "Host Grotesk";letter-spacing:-.04em;color:#e9edf3}
+  .sub{margin:22px 0 0;font:400 25px/1.4 "Host Grotesk";color:#8891a1;max-width:520px}
+  .sub b{font-weight:500;color:#e9edf3}
+  .cmd{align-self:flex-start;font:500 19px "JetBrains Mono";color:#e9edf3;padding:12px 18px;background:#131824;box-shadow:inset 0 0 0 1px rgba(233,237,243,.12);font-variant-ligatures:none}
+  .cmd i{font-style:normal;color:#5ab9fc}
+  .win{align-self:center;background:#131824;box-shadow:inset 0 0 0 1px rgba(233,237,243,.10),0 30px 80px rgba(0,0,0,.45)}
+  .bar{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid rgba(233,237,243,.08)}
+  .bar span{width:10px;height:10px;border-radius:50%;background:#2a3142}
+  .bar em{margin-left:10px;font:500 14px "JetBrains Mono";font-style:normal;color:#8891a1}
+  .block{padding:16px 20px 18px;background:#0e121b}
+  .block+.block{border-top:1px solid rgba(233,237,243,.08)}
+  .label{font:500 13px "JetBrains Mono";font-variant-ligatures:none;color:#8891a1;margin-bottom:10px}
+  pre{margin:0;font:400 14px/1.6 "JetBrains Mono";color:#e9edf3;font-variant-ligatures:none;white-space:pre}
+  .k{color:#73daca}.n{color:#ff9e64}
+  .add{color:#5ab9fc}.del{color:#f7768e}.fix{color:#e0af68}
+  .note{color:#5ab9fc}.note.f{color:#e0af68}
+  .m{color:#8891a1}
 </style></head><body>
-<div class="grid"></div><div class="cone"></div>
-<div class="wrap">
-  <div class="brand"><img src="../../docs/assets/logo-small-dark.svg" width="44" height="44" alt="">origami</div>
-  <h1>Format ABAP.<br>Change nothing<br>you didn't ask for.</h1>
-  <div class="foot">Layout only by default, verified rewrites on request. Checked token by token.</div>
-  <code><b>$</b> brew install nimble-123/tap/origami</code>
+<div class="glow"></div>
+<div class="page">
+  <div class="copy">
+    <img class="lockup" src="../../docs/assets/logo-lockup-dark.svg" alt="origami" width="186" height="40">
+    <div>
+      <h1>Code formatter for ABAP and CDS</h1>
+      <p class="sub">Layout only by default. <b>origami fix</b> rewrites with the rules you list. Every change is checked before it is written.</p>
+    </div>
+    <div class="cmd"><i>$</i> brew install nimble-123/tap/origami</div>
+  </div>
+  <div class="win">
+    <div class="bar"><span></span><span></span><span></span></div>
+    <div class="block">
+      <div class="label">origami --review</div>
+<pre><span class="add">+</span>   <span class="k">SELECT</span> carrid, connid
+<span class="add">+</span>     <span class="k">FROM</span> sflight
+<span class="add">+</span>     <span class="k">WHERE</span> carrid = @is_flight-carrid
+<span class="add">+</span>     <span class="k">INTO</span> <span class="k">TABLE</span> @<span class="k">DATA</span>(lt_flights).
+<span class="note">  ↳ ABAP-SQL-001: each clause on its own line, because</span>
+<span class="note">    the statement would end at column 101 (limit 80)</span></pre>
+    </div>
+    <div class="block">
+      <div class="label">origami fix --review</div>
+<pre><span class="del">-</span>   <span class="k">IF NOT</span> lo_item <span class="k">IS BOUND AND</span> lv_count <span class="k">GE</span> <span class="n">10</span>.
+<span class="fix">+</span>   <span class="k">IF</span> lo_item <span class="k">IS NOT BOUND AND</span> lv_count &gt;= <span class="n">10</span>.
+<span class="note f">  ↳ ABAP-FIX-002: NOT moved behind IS</span>
+<span class="note f">  ↳ ABAP-FIX-001: comparison operator replaced</span></pre>
+    </div>
+  </div>
 </div>
 </body></html>

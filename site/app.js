@@ -1,29 +1,24 @@
-// origami website, the entry module: entrances, the light on the tiles, copy
-// buttons, tabs, the playground, the install tabs, the live speed
-// measurement and the closing crane; the hero (hero.js) and the chapters
-// (chapters.js). One worker formats for all of them (format.js, worker.js).
+// origami website, the page's own module (the design system's scripts in
+// assets/ run the nav, the tabs, the grounds, the fragments, the moments and
+// the hover layer): copy buttons, the hero's live fold (hero.js), the
+// playground, the install tab for this platform and the live speed row. One
+// worker formats for all of them (format.js, worker.js).
 
 import {
   $,
-  REPO,
   RUN_TIMEOUT_MS,
   announce,
   cancelAnnounce,
   formatMs,
   formatter,
   paint,
-  reduceMotion,
   request,
   startWorker,
   submit,
 } from "./format.js";
 import { hero } from "./hero.js";
-import { chapters } from "./chapters.js";
-import { FIX_EXAMPLES } from "./samples.js";
-
-for (const a of document.querySelectorAll("[data-repo-path]")) {
-  a.href = `${REPO}/blob/main/${a.dataset.repoPath}`;
-}
+import { ruleHref } from "./render.js";
+import { FIX_EXAMPLES, FORMAT_EXAMPLES } from "./samples.js";
 
 // ---- copy buttons ---------------------------------------------------------
 
@@ -57,8 +52,6 @@ for (const b of document.querySelectorAll("[data-copy]")) {
   });
 }
 
-// ---- tabs (playground panes, install) -----------------------------------------
-
 /** Arrow keys, Home and End move between the tabs and select them. */
 function tabKeys(tabs, select) {
   tabs.forEach((tab, i) => {
@@ -76,50 +69,11 @@ function tabKeys(tabs, select) {
 
 // ---- playground -------------------------------------------------------------
 
-const EXAMPLES = {
-  call: {
-    lang: "abap",
-    text: `CLASS zcl_flight_check DEFINITION PUBLIC FINAL CREATE PUBLIC.
-  PUBLIC SECTION.
-    METHODS check IMPORTING is_flight TYPE sflight iv_mode TYPE c DEFAULT 'A' iv_strict TYPE abap_bool DEFAULT abap_false RETURNING VALUE(rv_ok) TYPE abap_bool.
-ENDCLASS.
-
-CLASS zcl_flight_check IMPLEMENTATION.
-  METHOD check.
-    DATA(ls_rule) = zcl_flight_rules=>get( iv_carrier = is_flight-carrid iv_connection = is_flight-connid iv_date = sy-datum iv_mode = iv_mode ).
-    data lv_count type i. lv_count = lines( ls_rule-exceptions ).
-    if ls_rule-active = abap_true and lv_count = 0 and is_flight-seatsmax > is_flight-seatsocc and ( iv_mode <> 'X' or iv_strict = abap_false ).
-      rv_ok = abap_true.
-    endif.
-  ENDMETHOD.
-ENDCLASS.
-`,
-  },
-  sql: {
-    lang: "abap",
-    text: `REPORT zflights.
-SELECT carrid, connid, fldate, price, currency FROM sflight WHERE carrid = @p_carr AND fldate >= @sy-datum ORDER BY fldate INTO TABLE @DATA(lt_flights).
-UPDATE zflight_stats SET last_run = @sy-datum, flights = @( lines( lt_flights ) ) WHERE carrid = @p_carr AND connid = @p_conn.
-LOOP AT lt_flights INTO DATA(ls_flight) WHERE price > 1000. WRITE: / ls_flight-carrid, ls_flight-connid, ls_flight-price. ENDLOOP.
-`,
-  },
-  cds: {
-    lang: "cds",
-    text: `@AbapCatalog.viewEnhancementCategory: [#NONE] @AccessControl.authorizationCheck: #CHECK
-@EndUserText.label: 'Flights with price class'
-define view entity ZI_FlightPrice as select from sflight association [0..1] to ZI_Carrier as _Carrier on $projection.carrid = _Carrier.carrid {
-key carrid, key connid, key fldate,
-price, currency,
-case when price > 1000 then 'expensive' when price > 500 then 'medium' else 'cheap' end as price_class,
-_Carrier
-}
-`,
-  },
-  ...FIX_EXAMPLES,
-};
+const EXAMPLES = { ...FORMAT_EXAMPLES, ...FIX_EXAMPLES };
 
 const input = $("pg-input");
 const highlight = $("pg-highlight");
+const highlightText = highlight?.querySelector("pre");
 const output = $("pg-output");
 const outputText = $("pg-output-text");
 const status = $("pg-status");
@@ -141,10 +95,8 @@ function ruleLink(text, rule) {
     return span;
   }
   const a = document.createElement("a");
-  // A rewrite rule is specified in REWRITES.md, under the heading "ID: title".
-  a.href = /-FIX-/.test(rule)
-    ? `${REPO}/blob/main/docs/REWRITES.md#:~:text=${encodeURIComponent(`${rule}:`)}`
-    : `${REPO}/blob/main/docs/STYLE.md#:~:text=${encodeURIComponent(rule)}`;
+  // A rewrite rule is specified in REWRITES.md, a layout rule in STYLE.md.
+  a.href = ruleHref(rule);
   a.textContent = rule;
   a.target = "_blank";
   a.rel = "noopener";
@@ -233,7 +185,9 @@ function render(r, opts, rulesOn = null) {
     for (let l = n.first; l <= n.last; l++) broken.add(l);
     put(n);
   }
-  const frag = document.createDocumentFragment();
+  // The rows are one sheet of code in the pane, which scrolls it.
+  const frag = document.createElement("div");
+  frag.className = "ui ui-sheet out-rows";
   lines.forEach((text, i) => {
     const n = i + 1;
     const row = document.createElement("div");
@@ -299,7 +253,7 @@ const HIGHLIGHT_MAX = 200_000;
 function paintInput() {
   const text = input.value;
   // The trailing line keeps the last line reachable when the textarea scrolls.
-  highlight.replaceChildren(
+  highlightText.replaceChildren(
     ...(text.length > HIGHLIGHT_MAX ? [text] : paint(text, { cds: options().cds })),
     "\n",
   );
@@ -631,10 +585,10 @@ async function openFile(file) {
   run();
 }
 
-/** Below 56rem the panes are tabs: "Your code" and "Formatted". The tab of
+/** On a phone the panes are tabs: "Your code" and "Formatted". The tab of
  * the output gets a dot when a result arrives while the input is shown. */
 const panes = {
-  narrow: matchMedia("(max-width: 55.99rem)"),
+  narrow: matchMedia("(max-width: 639px)"),
   index: 0,
   seen: null,
   tabs: [],
@@ -642,6 +596,14 @@ const panes = {
     const list = $("pg-tabs");
     this.tabs = [$("pg-tab-in"), $("pg-tab-out")];
     this.panels = [$("pg-pane-in"), $("pg-pane-out")];
+    // The roles are set here, after the design system has wired the page's
+    // other tab lists: these two tabs follow the screen width, not a click alone.
+    list.setAttribute("role", "tablist");
+    list.setAttribute("aria-label", "Playground");
+    this.tabs.forEach((t, i) => {
+      t.setAttribute("role", "tab");
+      t.setAttribute("aria-controls", this.panels[i].id);
+    });
     tabKeys(this.tabs, (i) => this.select(i));
     const apply = () => {
       const on = this.narrow.matches;
@@ -688,8 +650,9 @@ const panes = {
 };
 
 function playground() {
-  if (!input) return;
-  input.value = EXAMPLES.call.text;
+  if (!input) return false;
+  input.value = FORMAT_EXAMPLES.call.text;
+  status.textContent = "Loading origami…";
   panes.setup();
   $("pg-examples-fix").append(...Object.entries(FIX_EXAMPLES).map(([key, ex]) => new Option(ex.label, key)));
   $("pg-example").addEventListener("change", (e) => loadExample(e.target.value));
@@ -788,76 +751,29 @@ function playground() {
   formatter.readyHandlers.push(run);
   formatter.failHandlers.push(() => showError(LOAD_ERROR));
   paintInput();
+  return true;
 }
 
-// ---- install tabs -------------------------------------------------------------
+// ---- install: the tab for this platform ----------------------------------------
 
-/** One panel at a time, chosen by tabs that are built from the panel titles;
- * without scripting every panel is shown. Preselected: Homebrew on macOS and
- * Linux, Cargo elsewhere. */
-function installTabs() {
-  const box = $("inst");
-  if (!box) return;
-  const panels = [...box.querySelectorAll(".inst-panel")];
-  const list = document.createElement("div");
-  list.className = "inst-tabs";
-  list.setAttribute("role", "tablist");
-  list.setAttribute("aria-label", "Ways to install origami");
-  const tabs = panels.map((p) => {
-    const t = document.createElement("button");
-    t.type = "button";
-    t.id = `${p.id}-tab`;
-    t.setAttribute("role", "tab");
-    t.setAttribute("aria-controls", p.id);
-    t.textContent = p.querySelector("h3").textContent;
-    p.setAttribute("role", "tabpanel");
-    p.setAttribute("aria-labelledby", t.id);
-    list.append(t);
-    return t;
-  });
-  const select = (i) => {
-    tabs.forEach((t, j) => {
-      t.setAttribute("aria-selected", String(i === j));
-      t.tabIndex = i === j ? 0 : -1;
-    });
-    panels.forEach((p, j) => (p.hidden = i !== j));
-  };
-  tabKeys(tabs, select);
+/** Homebrew is the first tab (macOS and Linux); elsewhere Cargo is shown
+ * first. The design system runs the tabs; this only picks one. */
+function installTab() {
+  const cargo = $("tab-cargo");
+  if (!cargo) return;
   const platform = (navigator.userAgentData?.platform || navigator.platform || "").toLowerCase();
   const ua = navigator.userAgent.toLowerCase();
   const unix = /mac|linux/.test(platform) && !/android|iphone|ipad/.test(ua);
-  select(unix ? 0 : 1);
-  box.prepend(list);
-  box.classList.add("tabbed");
-}
-
-// ---- diagrams that scroll sideways get a tab stop -------------------------
-
-function scrollers() {
-  const ro = new ResizeObserver((entries) => {
-    for (const { target } of entries) {
-      const scrolls = target.scrollWidth > target.clientWidth + 1;
-      if (scrolls) {
-        target.tabIndex = 0;
-        target.setAttribute("role", "region");
-        target.setAttribute("aria-label", "Diagram");
-      } else {
-        target.removeAttribute("tabindex");
-        target.removeAttribute("role");
-        target.removeAttribute("aria-label");
-      }
-    }
-  });
-  for (const el of document.querySelectorAll("[data-scroll]")) ro.observe(el);
+  if (!unix) cargo.click();
 }
 
 // ---- speed: measured here ------------------------------------------------------
 
-/** Formats the playground's code 200 times in the worker and reports the
- * median of one call, next to the published numbers. */
+/** Formats the playground's code 200 times in the worker and adds the
+ * median and the 99th percentile of one call to the published rows. */
 function speed() {
   const box = $("measure");
-  if (!box) return;
+  if (!box || !input) return;
   const button = $("measure-button");
   const out = $("measure-out");
   box.hidden = false;
@@ -872,15 +788,16 @@ function speed() {
       const r = await request("bench", { op: "bench", source, opts: options(), runs: 200, timeout: 30000 });
       const sorted = [...r.perCall].sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length / 2)];
+      const p99 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
       out.innerHTML = "";
       const strong = document.createElement("strong");
       strong.textContent = `${formatMs(median)} ms`;
       out.append(
         "In this browser: ",
         strong,
-        ` per call, the median of ${r.calls} calls on the playground's ${lines} lines, in WebAssembly.`,
+        ` a call, the median of ${r.calls} calls on the playground's ${lines} lines, in WebAssembly.`,
       );
-      mineRow(median);
+      mineRow(median, p99);
       announce(out.textContent);
     } catch {
       out.textContent = "The measurement did not finish. Try again, or with less code in the playground.";
@@ -890,114 +807,25 @@ function speed() {
 }
 
 /** A row for this browser in the published table, on the same scale. */
-function mineRow(ms) {
+function mineRow(ms, p99) {
   const body = document.querySelector(".bars tbody");
   let row = body.querySelector(".mine");
   if (!row) {
     row = document.createElement("tr");
     row.className = "mine";
-    row.innerHTML = '<th scope="row">This browser, playground code</th><td class="num"></td><td class="num">–</td><td class="bar" aria-hidden="true"><span class="b"></span></td>';
+    row.innerHTML = '<th scope="row">This browser, WebAssembly</th><td class="num"></td><td class="num"></td><td class="bar" aria-hidden="true"><span class="b"></span></td>';
     body.insertBefore(row, body.querySelector(".other"));
   }
-  row.querySelector(".num").textContent = formatMs(ms);
+  const [mid, high] = row.querySelectorAll(".num");
+  mid.textContent = formatMs(ms);
+  high.textContent = formatMs(p99);
   // The scale of the published bars: log10 from 0.063 ms (0) to 315 ms (100%).
   const pct = Math.max(1, Math.min(100, ((Math.log10(Math.max(ms, 0.01)) + 1.2) / 3.7) * 100));
   row.querySelector(".b").style.width = `${pct}%`;
 }
 
-// ---- entrances: once, as a group comes into view --------------------------
-
-function entrances() {
-  if (reduceMotion || !("IntersectionObserver" in window)) return;
-  const items = [...document.querySelectorAll("[data-rise]")];
-  // Siblings in a group follow each other by 70 ms.
-  for (const el of items) {
-    const group = [...el.parentElement.children].filter((c) => c.hasAttribute("data-rise"));
-    el.style.setProperty("--d", `${Math.min(5, group.indexOf(el)) * 70}ms`);
-  }
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        e.target.classList.add("in");
-        io.unobserve(e.target);
-      }
-    },
-    { rootMargin: "0px 0px -8% 0px" },
-  );
-  // Whatever is already on screen comes in at once.
-  document.documentElement.classList.add("rise");
-  for (const el of items) io.observe(el);
-}
-
-// ---- a light that follows the pointer over a tile ---------------------------
-
-function tileLight() {
-  if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-  let raf = 0;
-  let last = null;
-  addEventListener(
-    "pointermove",
-    (e) => {
-      last = e;
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        const tile = last.target.closest?.(".tile");
-        if (!tile) return;
-        const r = tile.getBoundingClientRect();
-        tile.style.setProperty("--mx", `${Math.round(last.clientX - r.left)}px`);
-        tile.style.setProperty("--my", `${Math.round(last.clientY - r.top)}px`);
-      });
-    },
-    { passive: true },
-  );
-}
-
-// ---- the version in the badge: from the release-please line ----------------
-
-function version() {
-  const m = $("inst-actions-code")?.textContent.match(/origami@v(\d+\.\d+\.\d+)/);
-  const tag = $("version");
-  if (!m || !tag) return;
-  tag.textContent = m[1];
-  tag.hidden = false;
-}
-
-// ---- the closing crane: loaded as its section comes near --------------------
-
-function closingCrane() {
-  const box = $("crane-box");
-  if (!box) return;
-  const still = () => box.classList.add("still");
-  const conn = navigator.connection;
-  if (conn?.saveData || (navigator.deviceMemory && navigator.deviceMemory < 2)) return still();
-  const probe = document.createElement("canvas");
-  // three.js r170 needs WebGL 2.
-  const gl = probe.getContext("webgl2");
-  if (!gl) return still();
-  gl.getExtension("WEBGL_lose_context")?.loseContext();
-  const io = new IntersectionObserver(
-    ([e]) => {
-      if (!e.isIntersecting) return;
-      io.disconnect();
-      import("./crane.js")
-        .then((m) => m.mount(box, { reduceMotion, onFail: still }))
-        .catch(still);
-    },
-    { rootMargin: "600px 0px" },
-  );
-  io.observe(box);
-}
-
-version();
-entrances();
-tileLight();
-hero();
-chapters();
-playground();
-installTabs();
-scrollers();
+installTab();
+const live = hero();
+const pg = playground();
 speed();
-closingCrane();
-startWorker();
+if (live || pg) startWorker();
