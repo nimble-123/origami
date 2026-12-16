@@ -427,15 +427,15 @@ fn w006_withdrawn_where_the_method_is_not_analysable_043_6() {
         "    mac 1.\n",
         "condition 2",
     );
-    // `EXEC SQL` is not recognized (condition 2) and holds a verbatim region.
+    // `EXEC SQL` is recognized, but its body is a verbatim region
+    // (condition 3).
     not_analysable(
         "",
         "    EXEC SQL.\n      SELECT 1 FROM dual\n    ENDEXEC.\n",
-        "condition 2",
+        "condition 3",
     );
     // 3: a statement that starts with a macro's name, though the grammar
-    // recognizes it. A macro body in the body is a verbatim region, but its
-    // `DEFINE` is not recognized first (condition 2).
+    // recognizes it, and a macro body in the body (a verbatim region).
     not_analysable(
         "DEFINE clear.\n  WRITE &1.\nEND-OF-DEFINITION.\n",
         "    clear lv_x.\n",
@@ -444,7 +444,7 @@ fn w006_withdrawn_where_the_method_is_not_analysable_043_6() {
     not_analysable(
         "",
         "    DEFINE local.\n      WRITE &1.\n    END-OF-DEFINITION.\n    WRITE 1.\n",
-        "condition 2",
+        "condition 3",
     );
     // 4: an include, a test seam, an enhancement, `ASSIGN … INCREMENT`.
     not_analysable("", "    INCLUDE zinclude.\n", "condition 4");

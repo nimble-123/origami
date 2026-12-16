@@ -112,7 +112,9 @@ Milestone: M0
 
 The bodies of AMDP methods (`BY DATABASE PROCEDURE|FUNCTION|GRAPH WORKSPACE`),
 `EXEC SQL … ENDEXEC` and `DEFINE … END-OF-DEFINITION` are never changed, not
-even re-indented.
+even re-indented. The opener and the closer statement are ABAP and formatted
+like other statements: `define m.` becomes `DEFINE m.`, the `endmethod.` after
+an AMDP body becomes `ENDMETHOD.`.
 
 ```abap
 METHOD get BY DATABASE PROCEDURE FOR HDB LANGUAGE SQLSCRIPT.
@@ -179,6 +181,18 @@ Approved by the maintainer, Nils Lutz, on 2026-11-26: `STRING_AGG`, `MEDIAN`,
 `STDDEV`, `VAR`, `CORR` and `CORR_SPEARMAN` are upper-cased like the other
 aggregate functions, and only where a bracket follows the word directly. A
 column or variable named `var` or `median` is a name and keeps its case.
+
+Approved by the maintainer, Nils Lutz, on 2026-12-16, from the ABAP keyword
+documentation (release 8.16): the hierarchy generator `HIERARCHY( SOURCE … )` and
+the hierarchy navigators (`HIERARCHY_DESCENDANTS( SOURCE … )` and the other
+`HIERARCHY_…` functions) are keywords together with their additions (`CHILD TO
+PARENT ASSOCIATION`, `START WHERE`, `SIBLINGS ORDER BY`, `DEPTH`, `LEVELS`,
+`DISTANCE FROM … TO`, `MEASURES`, `CACHE ON`, `WITH SUBTOTAL`, …), each only in
+its phrase, so a column named `depth` or `measures` stays a name. So are
+`GROUPING SETS`, `WITH PRIVILEGED ACCESS`, `PROVIDED BY`, `DECLARE CLIENT`,
+`EXPOSE CLIENT`, `USING CLIENTS IN` and `ALL CLIENTS` in ABAP SQL, and
+`FOR DDL OBJECT`, `FOR SQL SERVICE`, `CLIENT INDEPENDENT` and `REQUIRED` in AMDP
+method declarations.
 
 ```abap
 before: data(lv_count) = lines( mt_items ).
@@ -1162,6 +1176,13 @@ that fits is printed on one line. Otherwise each clause (`FROM`, `FIELDS`,
 `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `INTO`, `APPENDING`, `UP TO`) starts
 a new line at the continuation indent.
 
+Approved by the maintainer, Nils Lutz, on 2026-12-16 (release 8.16):
+`OPTIONS` in front of the ABAP-specific additions (`OPTIONS PRIVILEGED ACCESS BYPASSING BUFFER`)
+is a clause of `SELECT`, `WITH`, `OPEN CURSOR` and the database DML statements.
+The dynamic forms `WITH (syntax) INTO …` and `OPEN CURSOR … FOR (syntax) …`
+keep the dynamic part as written and break before `INTO`, `APPENDING`, `UP
+TO`, `OFFSET`, `PACKAGE SIZE` and `OPTIONS`.
+
 ```abap
 SELECT carrid, connid, fldate
     FROM sflight
@@ -1573,6 +1594,8 @@ Milestone: M2
 In a block that contains `key` elements, the other elements and their
 annotations are indented by the width of `key ` (four columns, whatever the
 indent width), so that element names line up with the names after `key `.
+A RAP key function in a behavior definition (`key function GetByKey …;`,
+release 8.16) is an operation, not a `key` element.
 
 ```cds
 {

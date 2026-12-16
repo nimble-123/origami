@@ -1154,3 +1154,119 @@ fn unrecognized_statements_keep_their_case() {
         assert_eq!(String::from_utf8(r.output.unwrap()).unwrap(), src);
     }
 }
+
+/// Statements and additions found missing by comparing the grammars with the
+/// ABAP keyword documentation (release 8.16): obsolete statements, RAP
+/// statements, the openers and closers of embedded code, and the ABAP SQL
+/// additions of 8.16.
+#[test]
+fn keyword_documentation_statements() {
+    for src in [
+        "CLASS-POOL MESSAGE-ID zmsg.",
+        "INTERFACE-POOL.",
+        "NEW-SECTION.",
+        "TRY.\n  x = 1.\nCATCH cx_root.\n  RETRY.\nENDTRY.",
+        "ON CHANGE OF a OR b.\n  WRITE a.\nENDON.",
+        "PROVIDE FIELDS * FROM it1 INTO wa1 VALID f1 BOUNDS b1 AND e1 WHERE c = 1 \
+         FIELDS c2 FROM it2 INTO wa2 VALID f2 BOUNDS b2 AND e2 BETWEEN lo AND hi INCLUDING GAPS.\nENDPROVIDE.",
+        "SET ASSOCIATION mesh-node LIKE wa.",
+        "SET HOLD DATA ON.",
+        "SET HOLD DATA OFF.",
+        "MAXIMUM a.",
+        "MINIMUM a.",
+        "SUMMING a.",
+        "TRACE-ENTRY a.",
+        "SYNTAX-TRACE ON.",
+        "SYNTAX-TRACE OFF.",
+        "SYNTAX-CHECK FOR DYNPRO h f e m MESSAGE m LINE l WORD w.",
+        "SET ENTITIES OF zi_root BLOCKED.",
+        "SET ENTITIES OF zi_root UNBLOCKED.",
+        "SET FLAGS ls_c FROM NAMES lt_f MAPPING TYPE zs_t.",
+        "SET NAMES lt_f FROM FLAGS ls_c MAPPING LIKE ls_v.",
+        "CONVERT KEY OF zi_root FROM TEMPORARY ls_pre TO ls_final.",
+        "AUTHORITY-CHECK DISABLE BEGIN CONTEXT zi_root~ctx.",
+        "AUTHORITY-CHECK DISABLE END.",
+        "COMMIT ENTITIES BEGIN.",
+        "COMMIT ENTITIES END.",
+        "ENHANCEMENT-SECTION zs SPOTS zspot STATIC.\n  WRITE a.\nEND-ENHANCEMENT-SECTION.",
+        "ENHANCEMENT 1 zenh.\n  WRITE a.\nENDENHANCEMENT.",
+        "EXEC SQL PERFORMING frm.\n  select a into :b from t\nENDEXEC.",
+        "DEFINE mac.\n  write &1.\nEND-OF-DEFINITION.",
+    ] {
+        check_case_in_both_styles(src);
+    }
+}
+
+#[test]
+fn keyword_documentation_sql_816() {
+    for src in [
+        "SELECT * FROM zt WITH PRIVILEGED ACCESS INTO TABLE @DATA(r).",
+        "SELECT * FROM zt INTO TABLE @DATA(r) OPTIONS PRIVILEGED ACCESS BYPASSING BUFFER.",
+        "SELECT * FROM zt INTO TABLE @DATA(r) OPTIONS USING ALL CLIENTS.",
+        "SELECT * FROM zt INTO TABLE @DATA(r) OPTIONS CONNECTION r3.",
+        "SELECT * FROM zt PROVIDED BY zschema INTO TABLE @DATA(r).",
+        "SELECT * FROM @itab AS i DECLARE CLIENT col INTO TABLE @DATA(r).",
+        "SELECT * FROM zt EXPOSE CLIENT AS cl USING ALL CLIENTS INTO TABLE @DATA(r).",
+        "SELECT * FROM zt USING CLIENTS IN @rng INTO TABLE @DATA(r).",
+        "SELECT a, COUNT( * ) AS c FROM zt GROUP BY GROUPING SETS ( ( a ), ( ) ) INTO TABLE @DATA(r).",
+        "UPDATE zt SET col = 1 WHERE id = 2 OPTIONS PRIVILEGED ACCESS.",
+        "DELETE FROM zt WHERE id = 2 OPTIONS PRIVILEGED ACCESS.",
+        "INSERT zt FROM @ls OPTIONS PRIVILEGED ACCESS.",
+        "MODIFY zt FROM TABLE @lt OPTIONS CONNECTION r3.",
+        "WITH (dyn) INTO TABLE @DATA(r) UP TO 10 ROWS OPTIONS PRIVILEGED ACCESS.",
+        "WITH (dyn) INTO @DATA(wa).\n  WRITE wa.\nENDWITH.",
+        "OPEN CURSOR @DATA(c) FOR (dyn) UP TO 5 ROWS OPTIONS BYPASSING BUFFER.",
+        "OPEN CURSOR WITH HOLD @DATA(c) FOR (dyn).",
+        "SELECT * FROM HIERARCHY( SOURCE zsrc CHILD TO PARENT ASSOCIATION _parent \
+         PERIOD FROM vf TO vt VALID FROM @d1 TO @d2 START WHERE id = 1 \
+         SIBLINGS ORDER BY id DESCENDING DEPTH 3 MULTIPLE PARENTS NOT ALLOWED \
+         ORPHANS ROOT CYCLES BREAKUP LOAD BULK GENERATE SPANTREE CACHE ON ) AS h \
+         INTO TABLE @DATA(r).",
+        "SELECT * FROM HIERARCHY( SOURCE zt LEVELS ( a, b ) CACHE FORCE ) INTO TABLE @DATA(r).",
+        "SELECT * FROM HIERARCHY_DESCENDANTS( SOURCE zh START WHERE id = 1 DISTANCE FROM 1 TO 2 ) \
+         INTO TABLE @DATA(r).",
+        "SELECT * FROM HIERARCHY_DESCENDANTS_AGGREGATE( SOURCE zh AS h JOIN zt AS t ON h~id = t~id \
+         MEASURES SUM( t~amount ) AS total WHERE h~depth = 1 WITH SUBTOTAL WITH NOT MATCHED ) \
+         INTO TABLE @DATA(r).",
+        "SELECT * FROM HIERARCHY_ANCESTORS_AGGREGATE( SOURCE zh START WHERE depth = 2 \
+         MEASURES COUNT( * ) AS cnt ) INTO TABLE @DATA(r).",
+        "CLASS c DEFINITION.\n  PUBLIC SECTION.\n    \
+         CLASS-METHODS m AMDP OPTIONS CDS SESSION CLIENT DEPENDENT FOR DDL OBJECT.\n    \
+         CLASS-METHODS n FOR SQL SERVICE.\nENDCLASS.",
+    ] {
+        check_case_in_both_styles(src);
+    }
+}
+
+/// The additions above are keywords only in their phrase: a column or
+/// variable named like one keeps its case.
+#[test]
+fn keyword_documentation_names_stay_names() {
+    check(&[
+        (
+            "select * from +r order by name, connection into table @data(t).\n",
+            "SELECT * FROM +r ORDER BY name, connection INTO TABLE @DATA(t).\n",
+        ),
+        (
+            "select clients, access from zt into table @data(t).\n",
+            "SELECT clients, access FROM zt INTO TABLE @DATA(t).\n",
+        ),
+        (
+            "select * from hierarchy( source zh start where depth = measures ) into table @data(t).\n",
+            "SELECT * FROM HIERARCHY( SOURCE zh START WHERE depth = measures ) INTO TABLE @DATA(t).\n",
+        ),
+        (
+            "insert options into table lt.\n",
+            "INSERT options INTO TABLE lt.\n",
+        ),
+    ]);
+}
+
+/// GEN-SAFETY-001: the body of an AMDP method stays as written, its closer
+/// is a keyword.
+#[test]
+fn closer_after_embedded_body() {
+    let src = "CLASS c IMPLEMENTATION.\n  method m by database procedure for hdb language sqlscript.\n    select   *   from t;\n  endmethod.\nENDCLASS.\n";
+    let expected = "CLASS c IMPLEMENTATION.\n  METHOD m BY DATABASE PROCEDURE FOR HDB LANGUAGE SQLSCRIPT.\n    select   *   from t;\n  ENDMETHOD.\nENDCLASS.\n";
+    check_style(Style::Aligned, "t.clas.abap", &[(src, expected)]);
+}
