@@ -3,8 +3,8 @@
     "abap": {
       "files": 1920,
       "statements": 210167,
-      "fallback": 118,
-      "fallback_rate": 0.0005614582689004459
+      "fallback": 86,
+      "fallback_rate": 0.0004091983993681215
     },
     "bdef": {
       "files": 36,
@@ -41,8 +41,8 @@
     "abap": {
       "files": 200,
       "statements": 35731,
-      "fallback": 66,
-      "fallback_rate": 0.0018471355405670147
+      "fallback": 48,
+      "fallback_rate": 0.001343371302230556
     },
     "bdef": {
       "files": 36,

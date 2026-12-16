@@ -1270,3 +1270,28 @@ fn closer_after_embedded_body() {
     let expected = "CLASS c IMPLEMENTATION.\n  METHOD m BY DATABASE PROCEDURE FOR HDB LANGUAGE SQLSCRIPT.\n    select   *   from t;\n  ENDMETHOD.\nENDCLASS.\n";
     check_style(Style::Aligned, "t.clas.abap", &[(src, expected)]);
 }
+
+/// Chains whose items carry a trailing pragma, DML chains, a pragma after
+/// the assignment operator and the word operators DIV and MOD used as
+/// names: all recognized, so their keywords are upper-cased.
+#[test]
+fn chains_pragmas_and_operator_names() {
+    check(&[
+        (
+            "constants: a type i value 1 ##NO_TEXT,\n  bb type i value 2.\n",
+            "CONSTANTS: a TYPE i VALUE 1 ##NO_TEXT, bb TYPE i VALUE 2.\n",
+        ),
+        (
+            "delete from: ztab1, ztab2.\n",
+            "DELETE FROM: ztab1, ztab2.\n",
+        ),
+        (
+            "data(r) = ##NO_TEXT `abc`.\n",
+            "DATA(r) = ##NO_TEXT `abc`.\n",
+        ),
+        ("data(x) = div + mod.\n", "DATA(x) = div + mod.\n"),
+        ("x = div( 1 ).\n", "x = div( 1 ).\n"),
+        ("method mod.\nendmethod.\n", "METHOD mod.\nENDMETHOD.\n"),
+        ("x = a div b.\n", "x = a DIV b.\n"),
+    ]);
+}
