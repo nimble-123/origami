@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.2](https://github.com/nimble-123/origami/compare/v0.8.1...v0.8.2) (2026-12-16)
+
+
+### Formatting output
+
+* **abap:** recognize chains with pragmas, DML chains and DIV/MOD as names (ABAP-DECL-001) ([#264](https://github.com/nimble-123/origami/issues/264)) ([d62b98e](https://github.com/nimble-123/origami/commit/d62b98e5639046f643689d34d96bfb5faaa98d11))
+* **abap:** recognize statements and 8.16 additions missing against the keyword docs (ABAP-CASE-001) ([#262](https://github.com/nimble-123/origami/issues/262)) ([321385f](https://github.com/nimble-123/origami/commit/321385faf60ecb4a79efb280ee534b739c3c78fc))
+
 ## [0.8.1](https://github.com/nimble-123/origami/compare/v0.8.0...v0.8.1) (2026-12-13)
 
 
