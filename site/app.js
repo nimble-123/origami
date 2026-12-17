@@ -346,7 +346,7 @@ function showError(message) {
 // the file kinds of the rules come from origami itself (the `rules` export of
 // origami-fix.wasm); a rule that is in no group here is listed under "More".
 const RULE_GROUPS = [
-  ["Statements and operators", "001 002 003 004 005 006 007 014 020 021 022 026"],
+  ["Statements and operators", "001 002 003 004 005 006 007 014 020 021 022 026 045"],
   ["Declarations", "009 015 016 023 024 025"],
   ["Calls", "008 010 011 012 013 017"],
   ["Control flow", "027 028 029 030 031"],
