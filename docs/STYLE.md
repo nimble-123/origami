@@ -1483,15 +1483,24 @@ of a chain (`DATA:`, `CLEAR:`, `WRITE:`, …) and, as in ABAP Cleaner, the
 commas of ABAP SQL lists (`SELECT a, b`, `ORDER BY a, b`); commas inside
 brackets (`IN ( 'AA' , 'LH' )`, SQL function arguments, embedded expressions
 of string templates) keep their spacing. A period or comma on a line of its
-own after an end-of-line comment or comment lines moves up behind the token
-before it: the end-of-line comment then follows the period or comma, and the
-comment lines stand before the next item or statement. A pragma counts as a
-token (`##NEEDED.`).
+own after an end-of-line comment moves up behind the token before it, and the
+end-of-line comment then follows the period or comma on the same line. A
+period or comma behind comment lines stays behind them, on a line of its own:
+moved up, the comment lines (often commented-out parameters such as
+`*  IMPORTING …`) would stand after the statement and read as part of the
+next one. That period or comma and the comment lines in front of it get the
+continuation indent of the statement (ABAP-INDENT-001); a `*` comment stays
+in column 1. A pragma counts as a token (`##NEEDED.`).
+
+Changed on 2026-12-17 (issue #267, layout revision 11): before, the period or
+comma also moved up past comment lines, which then followed the statement,
+as in ABAP Cleaner.
 
 Kept as in ABAP Cleaner: a period or comma after `/` (`WRITE / .`), a
 period or comma with its own end-of-line comment that would have to move in
 front of other comments, and the period of a `FUNCTION` statement behind
-comment lines (the generated signature comment). Units printed as written
+comment lines (the generated signature comment). Unlike ABAP Cleaner, no
+other period or comma moves past comment lines either (see above). Units printed as written
 (W001, W002, W004) keep their spacing, and in statements without grammar
 (W003) only spaces and line breaks are removed; comments do not move there.
 One deviation: where a comma with its own end-of-line comment would move in
@@ -1508,12 +1517,24 @@ before: DATA lo_any TYPE REF TO object ##NEEDED .
                , lv_b
         * comment line
                .
+        CALL FUNCTION 'ZDEMO_FM'
+          EXPORTING
+            iv_wait = 'X'
+        *  IMPORTING
+        *    ev_return = ls_return
+        .
 after:  DATA lo_any TYPE REF TO object ##NEEDED.
         SELECT carrid, connid FROM spfli ORDER BY carrid, connid INTO TABLE @DATA(lt_conn).
         lv_a = 42. " the answer
         CLEAR: lv_a, " first item
-               lv_b.
+               lv_b
         * comment line
+          .
+        CALL FUNCTION 'ZDEMO_FM'
+          EXPORTING iv_wait = 'X'
+        *  IMPORTING
+        *    ev_return = ls_return
+          .
 ```
 
 ### ABAP-DOC-001: Align ABAP Doc parameters and exceptions

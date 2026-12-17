@@ -193,9 +193,25 @@ fn only_marked_tokens_may_become_glued() {
 
 #[test]
 fn comments_move_behind_a_glued_period_or_comma() {
-    // End-of-line comment of the previous token, then a comment line.
-    assert!(glue_kinds("a \"x\n\"y\n.\nb", "a. \"x\n\"y\nb", &[1]).is_empty());
+    // An end-of-line comment of the previous token.
+    assert!(glue_kinds("a \"x\n.\nb", "a. \"x\nb", &[1]).is_empty());
     assert!(glue_kinds("a \"x\n, b", "a, \"x\nb", &[1]).is_empty());
+}
+
+#[test]
+fn comment_lines_never_move_behind_a_period_or_comma() {
+    // Issue #267: a comment line in front of a marked period stays there;
+    // moved behind the glued period, it is a mismatch.
+    assert_eq!(
+        glue_kinds("a \"x\n\"y\n.\nb", "a. \"x\n\"y\nb", &[1]),
+        vec![MismatchKind::CommentAnchor]
+    );
+    assert_eq!(
+        glue_kinds("a\n\"y\n, b", "a,\n\"y\nb", &[1]),
+        vec![MismatchKind::CommentAnchor]
+    );
+    // Left in front of the period, it is no change.
+    assert!(glue_kinds("a\n\"y\n.\nb", "a\n  \"y\n  .\nb", &[1]).is_empty());
 }
 
 #[test]

@@ -2490,12 +2490,17 @@ impl<'c, 'a> P<'c, 'a> {
 
     // ---- statements ----------------------------------------------------
 
-    /// The terminating period.
+    /// The terminating period. Behind comment lines (ABAP-SPACE-001 leaves
+    /// it there), it and those lines get the continuation indent, as the
+    /// lines of the statement in front of them.
     pub fn period(&self) -> Doc {
         let mut docs = Vec::new();
         for i in self.end..=self.period_at {
             docs.push(self.sp(i));
             docs.push(self.t(i));
+        }
+        if self.c.commented[self.end] {
+            return b::cont(docs);
         }
         b::concat(docs)
     }

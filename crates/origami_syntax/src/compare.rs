@@ -9,10 +9,9 @@
 //! Three exceptions, each as narrow as its rule:
 //!
 //! * ABAP-SPACE-001: a token the input marks `may_glue` (a period or comma)
-//!   may become glued. When it does, the comments between it and the
-//!   previous token move behind it: an end-of-line comment that trailed the
-//!   previous token trails the glued token, and a comment line that led the
-//!   glued token leads the next one.
+//!   may become glued. When it does, an end-of-line comment that trailed the
+//!   previous token trails the glued token; it stays on its line. Comment
+//!   lines never move: a period or comma behind them is not glued.
 //! * ABAP-DOC-001: an ABAP Doc comment `"! @parameter name | …` (also
 //!   `@raising`, `@exception`) may change the blanks after the tag and
 //!   between the name and `|`; nothing else (see [`abap_doc_aligned`]).
@@ -134,15 +133,14 @@ pub fn equivalent(
     }
 }
 
-/// ABAP-SPACE-001: comment `a` stood between a `may_glue` token and the
-/// token before it, and in the output (`b`) that token is glued and the
-/// comment is one token later, in the same position.
+/// ABAP-SPACE-001: comment `a`, an end-of-line comment, trailed the token
+/// before a `may_glue` token, and in the output (`b`) that token is glued
+/// and the comment trails it. A comment line never moves.
 fn moved(input: &TokenStream, output: &TokenStream, a: &Trivia, b: &Trivia) -> bool {
     let glue = match a.position {
         // Trailed the previous token, now trails the glued one.
         TriviaPosition::Trailing => a.anchor.0 + 1,
-        // Led the glued token, now leads the next one.
-        TriviaPosition::Leading => a.anchor.0,
+        TriviaPosition::Leading => return false,
     } as usize;
     let marked = input
         .tokens

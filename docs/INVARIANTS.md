@@ -24,7 +24,7 @@ equal when all of these hold:
 |---|---|---|
 | 1.1 | Same number of tokens, same kinds, same texts. Only tokens a parser marked as keywords or (ABAP) identifiers may differ in letter case. | `crates/origami_syntax/tests/compare.rs` |
 | 1.2 | Same `glued` flag on every token: two tokens that touch in the input touch in the output, and two tokens separated by whitespace stay separated. One exception (ABAP-SPACE-001): an ABAP statement's closing period and a comma outside brackets, which the ABAP crate marks `may_glue`, may become glued to the token before them. | `compare.rs`, `crates/origami_abap/tests/lexer.rs::glued_flags` |
-| 1.3 | Same comments: same text, same syntax (`*`, `"`, `"!`, `"#EC`, `//`/`--`, `/* */`), same placement (own line / end of line), attached to the same token in the same position. Three exceptions (section 3): comments in front of a period or comma that 1.2 glues move behind it (ABAP-SPACE-001), ABAP Doc tag lines may change two runs of blanks (ABAP-DOC-001), and a `"` comment may get one space after the `"` (ABAP-COMMENT-003). | `compare.rs`, `crates/origami_syntax/tests/trivia.rs` |
+| 1.3 | Same comments: same text, same syntax (`*`, `"`, `"!`, `"#EC`, `//`/`--`, `/* */`), same placement (own line / end of line), attached to the same token in the same position. Three exceptions (section 3): the end-of-line comment of the token in front of a period or comma that 1.2 glues trails that period or comma, on the same line (ABAP-SPACE-001; comment lines never move), ABAP Doc tag lines may change two runs of blanks (ABAP-DOC-001), and a `"` comment may get one space after the `"` (ABAP-COMMENT-003). | `compare.rs`, `crates/origami_syntax/tests/trivia.rs` |
 | 1.4 | Verbatim regions (AMDP, `EXEC SQL`, macro bodies) are single opaque tokens, so rule 1.1 compares them byte for byte. | `lexer.rs::verbatim_regions` |
 | 1.5 | No ABAP output line exceeds 255 characters unless the same input line already did. | `crates/origami_core/tests/line_limit.rs` |
 
@@ -77,11 +77,12 @@ The only exceptions to rule 1.3, each checked by `equivalent` and tested in
 `crates/origami_syntax/tests/compare.rs`:
 
 * **ABAP-SPACE-001.** When a period or comma marked `may_glue` is glued in the
-  output, the comments that stood between it and the token before it move
-  behind it, by exactly one token and in the same order: an end-of-line
-  comment of the token before now trails the period or comma, and comment
-  lines that led it now lead the next token. Syntax and placement do not
-  change. Any other move is a mismatch, and so is a move without the glue.
+  output, an end-of-line comment of the token before it now trails the
+  period or comma, by exactly one token; it stays an end-of-line comment on
+  the same line. Comment lines never move: a comment line that leads a
+  period or comma leads it in the output too (the formatter does not glue a
+  period or comma behind comment lines, issue #267). Any other move is a
+  mismatch, and so is a move without the glue.
 * **ABAP-DOC-001.** In an ABAP Doc comment (`"!`) of the form
   `"! @parameter name | text` (also `@raising` and `@exception`, in any letter
   case), only the blanks after the tag (at least one) and between the name

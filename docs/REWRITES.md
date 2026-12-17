@@ -746,10 +746,10 @@ absence and needs P closed and its signature known.
 
 ### The source the rules see
 
-`format` puts a period or comma that stands behind an end-of-line comment or
-behind comment lines in front of them ([STYLE.md](STYLE.md),
-ABAP-SPACE-001). The comment then trails the period, or leads the next
-statement, and is attached to another token than before. A rule that reads
+`format` puts a period or comma that stands behind an end-of-line comment in
+front of it ([STYLE.md](STYLE.md), ABAP-SPACE-001). The comment then trails
+the period, and is attached to another token than before. (A period or
+comma behind comment lines stays where it is.) A rule that reads
 comments would decide one way on the input and another way on its own
 output, and `fix` would need a second run (F.8). `fix` therefore makes
 these moves in the source before the first rule runs:
@@ -758,7 +758,7 @@ these moves in the source before the first rule runs:
   with the same options, moves in front of comments. One that `format`
   leaves where it is stays for the rules too: in a statement without
   grammar (W003) or left as written (W001), one with an end-of-line comment
-  of its own, the period of a `FUNCTION` statement behind comment lines.
+  of its own, and every one behind comment lines.
 * A blank stays in front of the moved period or comma. Gluing it is left to
   `format`, so an edit may still put a comment in front of it (section
   "Comments of removed and moved tokens").
@@ -3667,13 +3667,14 @@ passes, if `x` qualifies for ABAP-FIX-013.
   changes a verbatim region (F.5). On the corpus 12.
 * `comment-before-period`: comment lines between the last parameter and
   the period are attached to the period. origami writes the new `)` in
-  front of the period and the comments stay with the period, so the
-  formatter prints them behind the statement, as `origami format` does
-  with the statement as written; ABAP Cleaner writes `)` behind them, so
-  they stay inside the brackets. The tokens of the call are the same in
-  both. The comparison shows the difference at the statement that
-  follows, which the comment lines lead in origami's output. On the
-  corpus 3 (`abap2xlsx-demos`, `zdemo_excel39.prog.abap`).
+  front of them, and the comment lines stay in front of the period, on
+  lines of their own (ABAP-SPACE-001 leaves such a period where it is);
+  ABAP Cleaner writes `)` behind them, so they stay inside the brackets.
+  The tokens of the call are the same in both. On the corpus 3
+  (`abap2xlsx-demos`, `zdemo_excel39.prog.abap`), counted before layout
+  revision 11, when the formatter still printed these comment lines behind
+  the statement; `cargo xtask fix-compare` sorts the statements anew with
+  ABAP Cleaner at hand.
 * Same in both: 168 statements; instance, static and `super->` calls,
   interface methods, `IMPORTING`, `CHANGING`, `RECEIVING` and `EXCEPTIONS`
   kept in the bracket, the prefix of a call with brackets removed, a pragma
