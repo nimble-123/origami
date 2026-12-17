@@ -38,7 +38,10 @@ fn aligned_style_differs_from_abap_cleaner_there() {
         &LanguageHint::Path("input.clas.abap".into()),
         &Options::default(),
     );
-    let out = String::from_utf8(r.output.unwrap()).unwrap();
+    // A checkout with CRLF line endings (Windows) gives CRLF output.
+    let out = String::from_utf8(r.output.unwrap())
+        .unwrap()
+        .replace("\r\n", "\n");
     assert!(out.contains("    METHODS read_all\n      RETURNING VALUE(rt_all) TYPE ty_all.\n"));
     assert!(out.contains("      ENTITY demo\n        UPDATE FIELDS ( status )\n"));
     assert!(out.contains("         WHERE     status   = 'A'\n"));
