@@ -1022,9 +1022,65 @@ FORM read_flights
       iv_date TYPE s_date.
 ```
 
-Other classic statements (`REPORT`, `PARAMETERS`, `SELECT-OPTIONS`,
-`SELECTION-SCREEN`, `PERFORM`, `WRITE`, `FUNCTION`, `RAISE`, list and dataset
-statements, …) follow the general keyword-statement and chain rules.
+### ABAP-FUNCTION-001: FUNCTION with an interface
+Milestone: M4
+Explanation: each section and parameter on its own line
+
+Approved by the maintainer, Nils Lutz, on 2026-12-17 (#271). ADT returns a
+function module with its interface in the `FUNCTION` statement (`FUNCTION
+name IMPORTING … EXPORTING … CHANGING … TABLES … EXCEPTIONS|RAISING …`),
+where abapGit stores a `*"` comment block. Such a statement is laid out like
+a method signature (ABAP-METHODS-001) in each style: in `aligned` a table
+below the name (also with one parameter), with the section keywords at the
+continuation indent and names, types and `OPTIONAL`/`DEFAULT` in columns;
+in `compact` the form of ABAP-FORM-001; in `cleaner` the first section stays
+behind the name where the input has it there. The keywords follow
+`keyword_case`. `FUNCTION name.` without an interface stays as it is.
+
+```abap
+FUNCTION z_demo_check
+  IMPORTING  iv_number      TYPE i
+             VALUE(iv_date) TYPE d          DEFAULT sy-datum
+  EXPORTING  ev_partner     TYPE string
+  TABLES     et_items       STRUCTURE zitem OPTIONAL
+  EXCEPTIONS not_found.
+```
+
+ABAP Cleaner 1.29.2 leaves this statement as written.
+
+### ABAP-SELSCREEN-001: PARAMETERS and SELECT-OPTIONS
+Milestone: M4
+Explanation: each element on its own line, additions where they fit
+
+Approved by the maintainer, Nils Lutz, on 2026-12-17 (#272). In the aligned
+and cleaner styles, `PARAMETERS`, `PARAMETER` and `SELECT-OPTIONS` are laid
+out like declarations (ABAP-DECL-001): a chain of two or more elements has
+one element per line, and the part after the names starts in one column.
+The part after a name that does not fit continues in its column, with a line
+break in front of an addition only where the next addition does not fit
+(`DEFAULT`, `OBLIGATORY`, `LOWER CASE`, `AS CHECKBOX|LISTBOX`,
+`RADIOBUTTON GROUP`, `MEMORY ID`, `MATCHCODE OBJECT`, `VALUE CHECK`,
+`NO-DISPLAY`, `NO-EXTENSION`, `NO INTERVALS`, `VISIBLE LENGTH`, `MODIF ID`,
+`USER-COMMAND`, `HELP-REQUEST`, `VALUE-REQUEST`). A statement with a comment
+or a pragma inside keeps the general chain layout.
+
+```abap
+PARAMETERS: p_all  RADIOBUTTON GROUP g1 DEFAULT 'X' USER-COMMAND ucom,
+            p_open RADIOBUTTON GROUP g1,
+            p_name TYPE c LENGTH 10 LOWER CASE.
+SELECT-OPTIONS: s_a    FOR t001-bukrs,
+                s_bbbb FOR t001-land1 NO INTERVALS.
+PARAMETERS: p_pack TYPE i DEFAULT 100 OBLIGATORY MATCHCODE OBJECT z_demo_search_help MEMORY ID zmp MODIF ID abc
+                   USER-COMMAND change.
+```
+
+ABAP Cleaner 1.29.2 keeps the alignment and the line breaks of the input.
+
+**Compact:** the general keyword-statement and chain rules.
+
+Other classic statements (`REPORT`, `SELECTION-SCREEN`, `PERFORM`, `WRITE`,
+`RAISE`, list and dataset statements, …) follow the general
+keyword-statement and chain rules.
 Dynpro flow logic (`*.screen_<nr>.abap`) follows the same rules: a
 `PROCESS BEFORE OUTPUT` / `AFTER INPUT` / `ON HELP-REQUEST` /
 `ON VALUE-REQUEST` block is indented like an event block (ABAP-EVENT-001),

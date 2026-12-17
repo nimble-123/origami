@@ -146,6 +146,16 @@ pub const RULE_PHRASES: &[(RuleId, &str, &str)] = &[
         "each section and parameter on its own line",
         "FORM signature",
     ),
+    (
+        "ABAP-FUNCTION-001",
+        "each section and parameter on its own line",
+        "FUNCTION interface",
+    ),
+    (
+        "ABAP-SELSCREEN-001",
+        "each element on its own line, additions where they fit",
+        "statement",
+    ),
     ("ABAP-SQL-001", "each clause on its own line", "statement"),
     ("ABAP-SQL-003", "one field per line", "field list"),
     (

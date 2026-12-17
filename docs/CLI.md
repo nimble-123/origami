@@ -524,7 +524,7 @@ Codes are stable once released. `I`-codes are reserved.
 ```json
 {"version":"1.0.0","style_edition":"2026","json_schema":1,
  "required_version":">=1.0, <2","satisfies_required_version":true,
- "layout_revision":11,"required_layout_revision":11,"satisfies_layout_revision":true}
+ "layout_revision":12,"required_layout_revision":12,"satisfies_layout_revision":true}
 ```
 
 `required_version` and `satisfies_required_version` are `null` unless
@@ -545,7 +545,7 @@ the `initialize` result as `_meta["origami/layout_revision"]`, and the plain
 ```toml
 style_edition    = "2026"       # which version of the style rules to apply
 required_version = ">=1.0, <2"  # semver range (Rust syntax); mismatch is E020
-layout_revision  = 11           # the layout revision to format with; any other is E020
+layout_revision  = 12           # the layout revision to format with; any other is E020
 line_width       = 120          # 40..=255
 indent_width     = 2            # 1..=8
 style            = "aligned"    # "aligned" (ABAP Cleaner layout) | "compact" (0.3 layout) | "cleaner" (ABAP Cleaner's line breaks)

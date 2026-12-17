@@ -23,7 +23,7 @@ release exactly, pin it (`required_version = "=0.1.1"`), or pin the layout
 revision instead, which accepts every release that formats alike:
 
 ```toml
-layout_revision = 11    # origami --version --json prints the binary's revision
+layout_revision = 12    # origami --version --json prints the binary's revision
 ```
 
 A binary with another revision refuses to format (E020), the VS Code

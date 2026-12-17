@@ -34,7 +34,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 /// each later release with a "Formatting output" section added one).
 /// The `layout-revision` check of the PR title workflow fails a `style`
 /// pull request that does not change this line.
-pub const LAYOUT_REVISION: u32 = 11;
+pub const LAYOUT_REVISION: u32 = 12;
 
 /// Largest input that is formatted, in bytes: 8 MiB, 25 times the largest
 /// file of the corpus. A larger file is left as written (W004), which bounds

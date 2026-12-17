@@ -378,7 +378,7 @@ pub struct P<'c, 'a> {
     /// The last operand ended with a call `( … )`.
     last_call: bool,
     /// Index of the terminating period; `end` stops before trailing pragmas.
-    period_at: usize,
+    pub period_at: usize,
 }
 
 /// Format options of embedded expressions in string templates.
