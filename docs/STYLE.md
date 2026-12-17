@@ -45,7 +45,7 @@ written and approved before its layout code is merged.
 
 ## Styles
 
-Approved by the maintainer, Nils Lutz, on 2026-11-25. origami has two styles,
+Approved by the maintainer, Nils Lutz, on 2026-11-25. origami has three styles,
 chosen with `style` in `origami.toml` (or `--style`):
 
 * **`aligned`** (default from 0.4): follows ABAP Cleaner's layout where the
@@ -55,7 +55,7 @@ chosen with `style` in `origami.toml` (or `--style`):
   two or more parameters or components put each on its own line, and blank
   lines are added between sections and groups.
 * **`compact`**: the output of origami 0.3.
-* **`cleaner`** (proposed in #266, not yet approved by the maintainer):
+* **`cleaner`** (#266, approved on 2026-12-17):
   `aligned`, with ABAP Cleaner's line breaks for the constructs where
   `aligned` deliberately differs from it; see "The cleaner style" below.
 
@@ -67,7 +67,7 @@ at `Milestone: M5`.
 
 ### The cleaner style
 
-Proposed in #266, not yet approved by the maintainer. `style = "cleaner"`
+Approved by the maintainer, Nils Lutz, on 2026-12-17 (#266). `style = "cleaner"`
 is for teams that format with ABAP Cleaner and want origami not to rewrite
 their code once. It is `aligned` (every rule and its alignment apply) with
 three overrides, all of which keep line breaks of the input where ABAP
