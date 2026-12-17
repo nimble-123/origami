@@ -9902,7 +9902,8 @@ rule and in the run with all rules, because abaplint reads an assignment as
 `Move`: ABAP-FIX-005's `Add`, `Subtract`, `Multiply` or `Divide`,
 ABAP-FIX-010's `CreateObject`, ABAP-FIX-013's `Call` with `RECEIVING`,
 ABAP-FIX-014's `Describe`, ABAP-FIX-040's `Condense` and ABAP-FIX-041's
-`Translate`. ABAP-FIX-006, 011, 012, 015 and 042 keep the type (`Move`,
+`Translate`; and ABAP-FIX-045 writes a `ReadTable` as an `Assign`.
+ABAP-FIX-006, 011, 012, 015 and 042 keep the type (`Move`,
 `Raise`, `Call`, `Data` or `Constant` or `Type`, and for 042 that of the
 statement). With engine stage
 E2 the proof compares abaplint's statements per statement group (F.6): a

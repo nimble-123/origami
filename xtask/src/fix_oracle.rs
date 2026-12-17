@@ -127,8 +127,12 @@ fn check(name: &str, path: &PathBuf, runs: &[(&'static str, Vec<FixRule>)]) -> C
 /// (`Describe`), ABAP-FIX-040 (`Condense`) and ABAP-FIX-041 (`Translate`)
 /// write as an assignment becomes a `Move`. The rules ABAP-FIX-006, 011, 012,
 /// 015 and 042 keep the type: `Move`, `Raise`, `Call`, `Data`, `Constant`,
-/// `Type`, and for 042 the `Move` or `Call` the statement was.
+/// `Type`, and for 042 the `Move` or `Call` the statement was. ABAP-FIX-045
+/// writes a `ReadTable` as an `Assign`.
 fn becomes_assignment(run: &str, from: &str, to: &str) -> bool {
+    if from == "ReadTable" {
+        return to == "Assign" && (run == "ABAP-FIX-045" || run == "all");
+    }
     let rule = match from {
         "Add" | "Subtract" | "Multiply" | "Divide" => "ABAP-FIX-005",
         "CreateObject" => "ABAP-FIX-010",
