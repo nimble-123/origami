@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.9.0](https://github.com/nimble-123/origami/compare/v0.8.2...v0.9.0) (2026-12-17)
+
+
+### Features
+
+* **abap:** ASSIGN itab[ … ] instead of READ TABLE … ASSIGNING (ABAP-FIX-045) ([#265](https://github.com/nimble-123/origami/issues/265)) ([cb05992](https://github.com/nimble-123/origami/commit/cb059925fa275bd3e30ad59d0cb5f396392488ac))
+* **abap:** style "cleaner" with ABAP Cleaner's line breaks ([#266](https://github.com/nimble-123/origami/issues/266)) ([cb05992](https://github.com/nimble-123/origami/commit/cb059925fa275bd3e30ad59d0cb5f396392488ac))
+* **cli:** fix presets (all, cleaner-default, -ID) and origami fix --list-rules ([#268](https://github.com/nimble-123/origami/issues/268)) ([cb05992](https://github.com/nimble-123/origami/commit/cb059925fa275bd3e30ad59d0cb5f396392488ac))
+* **cli:** layout_revision in --version --json, pinnable in origami.toml ([#269](https://github.com/nimble-123/origami/issues/269)) ([cb05992](https://github.com/nimble-123/origami/commit/cb059925fa275bd3e30ad59d0cb5f396392488ac))
+
+
+### Fixes
+
+* **abap:** ABAP-FIX-039 leaves the German and French "Ressource" alone ([#273](https://github.com/nimble-123/origami/issues/273)) ([cb05992](https://github.com/nimble-123/origami/commit/cb059925fa275bd3e30ad59d0cb5f396392488ac))
+
+
+### Formatting output
+
+* **abap:** FUNCTION with an interface laid out like a method signature (ABAP-FUNCTION-001) ([#271](https://github.com/nimble-123/origami/issues/271)) ([cb05992](https://github.com/nimble-123/origami/commit/cb059925fa275bd3e30ad59d0cb5f396392488ac))
+* **abap:** keep comment lines in front of the closing period where they are (ABAP-SPACE-001) ([#267](https://github.com/nimble-123/origami/issues/267)) ([cb05992](https://github.com/nimble-123/origami/commit/cb059925fa275bd3e30ad59d0cb5f396392488ac))
+* **abap:** PARAMETERS and SELECT-OPTIONS aligned like declarations, within the line width (ABAP-SELSCREEN-001) ([#272](https://github.com/nimble-123/origami/issues/272)) ([cb05992](https://github.com/nimble-123/origami/commit/cb059925fa275bd3e30ad59d0cb5f396392488ac))
+
 ## [0.8.2](https://github.com/nimble-123/origami/compare/v0.8.1...v0.8.2) (2026-12-16)
 
 
