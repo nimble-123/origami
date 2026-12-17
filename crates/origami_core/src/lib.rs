@@ -26,6 +26,16 @@ use origami_fix::Confirmed;
 use origami_syntax::{Diagnostic, LineIndex, SourceText, TriviaPosition};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+/// The layout revision: increases by one with every change that makes the
+/// formatter print some existing input differently (a `style` commit,
+/// docs/STYLE.md, "Stability"). Two builds with the same revision format
+/// every input alike, at the same options; `layout_revision` in
+/// `origami.toml` pins it. 0.8.2 had revision 10 (0.1.0 counts as 1, and
+/// each later release with a "Formatting output" section added one).
+/// The `layout-revision` check of the PR title workflow fails a `style`
+/// pull request that does not change this line.
+pub const LAYOUT_REVISION: u32 = 11;
+
 /// Largest input that is formatted, in bytes: 8 MiB, 25 times the largest
 /// file of the corpus. A larger file is left as written (W004), which bounds
 /// the time and memory one file can take.

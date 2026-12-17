@@ -19,8 +19,17 @@ same output. Raise the range in a pull request when you move to a new version.
 While origami is 0.x, any release can change the formatted output, patch
 releases included (0.1.1 did), and the changelog lists each change with its
 rule ID. The range above takes new patch releases; to keep the output of one
-release exactly, pin it (`required_version = "=0.1.1"`). To upgrade: raise the
-range, run `origami` once, review the diff by sampling, and commit it on its
+release exactly, pin it (`required_version = "=0.1.1"`), or pin the layout
+revision instead, which accepts every release that formats alike:
+
+```toml
+layout_revision = 11    # origami --version --json prints the binary's revision
+```
+
+A binary with another revision refuses to format (E020), the VS Code
+extension included, so a version bump that would reformat the code base
+stops CI instead of producing a mass diff; one that does not passes. To
+upgrade: raise the range (or the revision), run `origami` once, review the diff by sampling, and commit it on its
 own (step 2). From 1.0, new and changed rules come behind `--preview` first and
 become the default only with a new style edition; see [STYLE.md](STYLE.md),
 "Stability".

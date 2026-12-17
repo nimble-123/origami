@@ -65,6 +65,15 @@ Release binaries for macOS, Linux and Windows, each with a `.sha256` file, and
 the VS Code extension (`.vsix`) are on the
 [releases page](https://github.com/nimble-123/origami/releases).
 
+On macOS, a binary downloaded with a browser cannot start yet: the release
+binaries are not notarized, and macOS stops a quarantined download without a
+message (exit code 137). Use Homebrew, `gh release download` or `curl` (they
+do not set the quarantine attribute), or clear it after a browser download:
+
+```sh
+xattr -d com.apple.quarantine origami-*-apple-darwin
+```
+
 Try it without installing: the [playground](https://nimble-123.github.io/origami/#playground)
 runs origami in your browser (WebAssembly, nothing is uploaded).
 

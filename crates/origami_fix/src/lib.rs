@@ -24,6 +24,7 @@
 //! without a check reports nothing.
 
 mod apply;
+pub mod catalog;
 pub mod cds;
 mod check;
 pub mod checks;

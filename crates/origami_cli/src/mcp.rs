@@ -443,6 +443,7 @@ fn handle(msg: &Value, cancel: &AtomicBool) -> Option<Value> {
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "origami", "version": env!("CARGO_PKG_VERSION")},
+                    "_meta": {"origami/layout_revision": origami_core::LAYOUT_REVISION},
                     "instructions": "Formatter for ABAP and the CDS family: layout only by default, verified rewrites on request. Use `format` for source text and `format_files` for files in the workspace. Formatting never changes tokens: it re-lexes its own output and refuses to write if anything but layout changed. The experimental tools `fix` and `fix_files` additionally apply opt-in rewrite rules that change code, not only layout; `format` and `format_files` never change anything but layout."
                 }),
             )
@@ -510,7 +511,7 @@ fn tools() -> Value {
                     "source": {"type": "string", "description": "The ABAP or CDS source text."},
                     "filename": {"type": "string", "description": "abapGit-style name used to detect the language and find origami.toml, e.g. zcl_foo.clas.abap."},
                     "language": {"type": "string", "enum": ["abap", "ddls", "ddlx", "dcl", "bdef", "srvd", "cds"], "description": "Overrides detection from the filename."},
-                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."},
+                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, presets (\"all\", \"cleaner-default\") and exclusions (\"-ABAP-FIX-005\"), e.g. [\"ABAP-FIX-001\"] or [\"all\", \"-ABAP-FIX-005\"]; replaces the list in origami.toml for this call. [] enables no rule."},
                     "abap_release": {"type": "string", "description": "ABAP release the code runs on, e.g. \"7.54\" or \"754\"; replaces fix.abap_release in origami.toml for this call. A rule that needs a later release does not run, and the summary says so (W102)."}
                 },
                 "required": ["source"]
@@ -526,7 +527,7 @@ fn tools() -> Value {
                 "properties": {
                     "paths": {"type": "array", "items": {"type": "string"}, "description": "Files or directories; default: the working directory."},
                     "write": {"type": "boolean", "description": "Rewrite changed files in place. Default false."},
-                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, e.g. [\"ABAP-FIX-001\"]; replaces the list in origami.toml for this call. [] enables no rule."},
+                    "rules": {"type": "array", "items": {"type": "string"}, "description": "Rule IDs, presets (\"all\", \"cleaner-default\") and exclusions (\"-ABAP-FIX-005\"), e.g. [\"ABAP-FIX-001\"] or [\"all\", \"-ABAP-FIX-005\"]; replaces the list in origami.toml for this call. [] enables no rule."},
                     "abap_release": {"type": "string", "description": "ABAP release the code runs on, e.g. \"7.54\" or \"754\"; replaces fix.abap_release in origami.toml for this call. A rule that needs a later release does not run, and the summary says so (W102)."}
                 }
             },

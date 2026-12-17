@@ -26,7 +26,18 @@ written and approved before its layout code is merged.
   "Formatting output" with its rule ID, and the style edition (`2026`) stays
   the same. `--preview` is accepted but no rule reads it yet. To keep the
   output of one release, pin it with `required_version` in `origami.toml`
-  (see [adoption.md](adoption.md)). 0.4 changes the default style from
+  (see [adoption.md](adoption.md)), or pin the layout revision with
+  `layout_revision`, which lets releases without output changes through.
+  **Layout revision.** `origami --version --json` reports `layout_revision`,
+  an integer that increases by one with every change that makes origami print
+  some existing input differently: every `style` commit bumps
+  `LAYOUT_REVISION` in `crates/origami_core/src/lib.rs`, and the PR title
+  workflow fails a `style` pull request that leaves it alone. 0.8.2 has
+  revision 10, and the revision is never reused. A new style or a new option
+  value that existing configurations do not select changes no existing
+  output and needs no bump. Patch releases can still change the output while
+  origami is 0.x; the revision, not the version number, says whether they
+  do. 0.4 changes the default style from
   `compact` to `aligned` (see "Styles"); `style = "compact"` keeps the 0.3
   layout. From 1.0, a new or changed rule first
   appears behind `--preview` and becomes the default only with a new style

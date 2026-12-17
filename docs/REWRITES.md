@@ -12,7 +12,8 @@ can be written independently of each other.
   edits, and the formatter then works on the rewritten tokens. Its
   self-check ([INVARIANTS.md](INVARIANTS.md)) compares its output with the
   rewritten tokens, not with the input.
-* **Experimental.** The behaviour of a rule may change in a minor version.
+* **Experimental.** The behaviour of a rule may change in a minor version,
+  until it meets the criteria of "Stability of the rules" (none does yet).
 * **Scope of the proof.** Each rule is checked against its specification at
   run time, and its output on the test corpus is compared with ABAP Cleaner
   and parsed by abaplint. Equivalence is shown against these two tools, not
@@ -39,7 +40,33 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-F
 abap_release = "7.54"
 ```
 
+or, with a preset:
+
+```toml
+[fix]
+rules = "all"                         # every rule
+rules = ["all", "-ABAP-FIX-005"]      # every rule but one
+abap_release = "7.58"                 # ABAP Cleaner: --release 758
+```
+
 * `rules` is a list of rule IDs. The first version has no per-rule options.
+* An entry of the list can also be a **preset**, which stands for a set of
+  rules, and the whole value can be one preset as a string
+  (`rules = "all"`). An entry `-ID` takes that rule out again, wherever it
+  stands in the list; it is applied after all presets and IDs. The presets:
+  * `all`: every rule of this document that the build has, the warning
+    rules included. A release that adds a rule adds it to `all`.
+  * `cleaner-default`: the rules whose ABAP Cleaner rule (section
+    "Verification") is active in ABAP Cleaner's default profile (1.29.2).
+    Each of them is today, so it holds the same rules as `all`; it differs
+    once a rule is added whose ABAP Cleaner rule is off by default.
+  A name that is neither a rule ID nor a preset is E020, after `-` too.
+* `origami fix --list-rules` prints every rule of the build with its title,
+  language, kind (rewrite or warning), minimum `abap_release` and status
+  (section "Stability of the rules"), and the presets;
+  `origami fix --list-rules --json` prints the same as JSON, with the IDs of
+  each preset and the corresponding ABAP Cleaner rule. A test compares the
+  list with the headings of this document.
   `ABAP-FIX-…` rules run on ABAP files, `CDS-FIX-…` rules on CDS files
   (section "CDS sources (E4)"); one list holds both, and a rule never runs
   on a file of the other family.
@@ -91,6 +118,42 @@ abap_release = "7.54"
   change"). They have no minimum release.
 * An unknown key in `[fix]` is W101, as for every other section.
   `origami format` does not read `[fix]`.
+
+`abap_release` and ABAP Cleaner's `--release` name the same releases:
+
+| `abap_release` | ABAP Cleaner `--release` |
+|---|---|
+| `"7.02"` or `"702"` | `702` |
+| `"7.40"` or `"740"` | `740` |
+| `"7.54"` or `"754"` | `754` |
+| `"7.58"` or `"758"` | `758` |
+| `"8.16"` or `"816"` | `816` |
+
+Any release of that form works the same way; the table shows the minimum
+releases of the rules and the newest ones.
+
+### Stability of the rules
+
+Every rule is **experimental** today: its output may change in a minor
+version, and `--list-rules` shows the status `experimental`. A rule becomes
+**stable** when all of these hold, and the pull request that says so changes
+its status in `crates/origami_fix/src/catalog.rs` and in the changelog:
+
+1. It has been part of at least three minor releases without a change to
+   what it writes, other than fixes that make it rewrite less or that make
+   it match this document.
+2. On the test corpus (`cargo xtask fix-compare`) every statement in which
+   its output differs from ABAP Cleaner's belongs to a difference its
+   section documents (no "unexplained" row), and abaplint parses every file
+   it rewrote.
+3. Neither the corpus nor `cargo xtask stress` produces a W005 for it, and
+   its fixtures cover each precondition of its section.
+4. No bug report against it is open, and its section has no open question.
+
+A stable rule changes its output only to fix a bug; such a change is listed
+in the changelog with the rule's ID, as a change of formatted output is.
+A rule that turns out to need a change in what it writes goes back to
+experimental for that release.
 
 ## Terms
 

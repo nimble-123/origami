@@ -4,7 +4,7 @@
 export type Probe =
   /** The binary satisfies required_version (or the file sets none). */
   | { kind: "satisfied" }
-  /** The binary does not satisfy required_version, or cannot answer the question. */
+  /** The binary does not satisfy required_version or layout_revision, or cannot answer the question. */
   | { kind: "unsatisfied" }
   /** Timeout or spawn error: says nothing about the binary, so do not remember it. */
   | { kind: "transient" }
@@ -32,8 +32,13 @@ export function classifyProbe(err: ProbeError | null, stdout: string, stderr: st
     return { kind: "unsatisfied" };
   }
   try {
-    const v = JSON.parse(stdout) as { satisfies_required_version: boolean | null };
-    return { kind: v.satisfies_required_version === false ? "unsatisfied" : "satisfied" };
+    const v = JSON.parse(stdout) as {
+      satisfies_required_version: boolean | null;
+      /** From 0.9: `layout_revision` of origami.toml (absent in older binaries). */
+      satisfies_layout_revision?: boolean | null;
+    };
+    const unsatisfied = v.satisfies_required_version === false || v.satisfies_layout_revision === false;
+    return { kind: unsatisfied ? "unsatisfied" : "satisfied" };
   } catch {
     return { kind: "unsatisfied" };
   }

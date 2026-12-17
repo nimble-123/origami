@@ -391,6 +391,8 @@ fn version_json() {
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["json_schema"], 1);
     assert_eq!(v["satisfies_required_version"], serde_json::Value::Null);
+    assert_eq!(v["layout_revision"], origami_core::LAYOUT_REVISION);
+    assert_eq!(v["satisfies_layout_revision"], serde_json::Value::Null);
 
     let d = dir();
     write(
@@ -405,6 +407,50 @@ fn version_json() {
         .unwrap();
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["satisfies_required_version"], true);
+}
+
+#[test]
+fn layout_revision_pins_the_output() {
+    let d = dir();
+    let here = origami_core::LAYOUT_REVISION;
+    write(d.path(), "a.prog.abap", "REPORT zdemo.\n");
+    for (revision, satisfied) in [(here, true), (here + 1, false), (here - 1, false)] {
+        write(
+            d.path(),
+            "origami.toml",
+            &format!("layout_revision = {revision}\n"),
+        );
+        let out = origami()
+            .current_dir(d.path())
+            .args(["--version", "--json", "--config", "origami.toml"])
+            .output()
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["required_layout_revision"], revision);
+        assert_eq!(v["satisfies_layout_revision"], satisfied);
+        let run = origami()
+            .current_dir(d.path())
+            .args(["--check", "."])
+            .output()
+            .unwrap();
+        if satisfied {
+            assert_eq!(run.status.code(), Some(0));
+        } else {
+            assert_eq!(run.status.code(), Some(3));
+            let err = String::from_utf8_lossy(&run.stderr);
+            assert!(err.contains("E020"), "{err}");
+            assert!(
+                err.contains(&format!("requires layout revision {revision}")),
+                "{err}"
+            );
+        }
+    }
+    write(d.path(), "origami.toml", "layout_revision = \"11\"\n");
+    origami()
+        .current_dir(d.path())
+        .args(["--check", "."])
+        .assert()
+        .code(3);
 }
 
 #[test]
@@ -2960,6 +3006,130 @@ fn fix_rules_are_a_set_that_runs_in_id_order() {
     );
 }
 
+/// The IDs of the implemented rules in docs/REWRITES.md: every
+/// `### ID: title` heading that is not "not planned".
+fn documented_rule_ids() -> Vec<String> {
+    let text =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/REWRITES.md"))
+            .unwrap();
+    let mut ids: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("### "))
+        .filter_map(|l| l.split_once(": "))
+        .filter(|(id, title)| {
+            (id.starts_with("ABAP-FIX-") || id.starts_with("CDS-FIX-"))
+                && !title.ends_with("(not planned)")
+                && *title != "ABAP Cleaner side"
+        })
+        .map(|(id, _)| id.to_string())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+#[test]
+fn list_rules_names_every_documented_rule() {
+    let out = origami()
+        .args(["fix", "--list-rules", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["json_schema"], 1);
+    let rules = v["rules"].as_array().unwrap();
+    let ids: Vec<String> = rules
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(ids, documented_rule_ids());
+    for r in rules {
+        assert_eq!(r["status"], "experimental", "{r}");
+        assert!(!r["title"].as_str().unwrap().is_empty(), "{r}");
+        assert!(
+            matches!(r["kind"].as_str(), Some("rewrite" | "warning")),
+            "{r}"
+        );
+        assert!(
+            matches!(r["language"].as_str(), Some("abap" | "cds")),
+            "{r}"
+        );
+    }
+    let by_id = |id: &str| rules.iter().find(|r| r["id"] == id).unwrap();
+    assert_eq!(by_id("ABAP-FIX-006")["min_abap_release"], "7.54");
+    assert_eq!(
+        by_id("ABAP-FIX-001")["min_abap_release"],
+        serde_json::Value::Null
+    );
+    assert_eq!(by_id("ABAP-FIX-043")["kind"], "warning");
+    assert_eq!(by_id("CDS-FIX-001")["language"], "cds");
+    assert_eq!(v["presets"]["all"].as_array().unwrap().len(), ids.len());
+
+    let text = origami().args(["fix", "--list-rules"]).output().unwrap();
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.starts_with(
+            "ABAP-FIX-001  Comparison operators as symbols (abap, rewrite, experimental)\n"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("Presets for `rules`"), "{text}");
+
+    origami().arg("--list-rules").assert().code(3);
+    origami().arg("--json").assert().code(3);
+}
+
+#[test]
+fn fix_rules_take_presets_and_exclusions() {
+    const SRC: &str = "IF 1 EQ 1.\n  MOVE 1 TO sy-index.\nENDIF.\n";
+    let run = |rules: &str| {
+        let d = fix_project(&format!("[fix]\nrules = {rules}\n"), SRC);
+        let (code, _, err) = fix_in(d.path(), &[], None);
+        assert_eq!(code, Some(0), "{rules}: {err}");
+        fs::read_to_string(d.path().join("z.prog.abap")).unwrap()
+    };
+    let all = run("\"all\"");
+    assert_eq!(all, "IF 1 = 1.\n  sy-index = 1.\nENDIF.\n");
+    assert_eq!(run("\"cleaner-default\""), all);
+    assert_eq!(run("[\"all\"]"), all);
+    assert_eq!(
+        run("[\"all\", \"-ABAP-FIX-004\"]"),
+        "IF 1 = 1.\n  MOVE 1 TO sy-index.\nENDIF.\n"
+    );
+    assert_eq!(
+        run("[\"-ABAP-FIX-001\", \"ABAP-FIX-001\", \"ABAP-FIX-004\"]"),
+        "IF 1 EQ 1.\n  sy-index = 1.\nENDIF.\n"
+    );
+    for (rules, what) in [
+        (
+            "\"safe\"",
+            "must be a preset (all, cleaner-default) or a list of strings, got `safe`",
+        ),
+        (
+            "[\"all\", \"-ABAP-FIX-999\"]",
+            "Unknown rule `ABAP-FIX-999` in `fix.rules`",
+        ),
+        (
+            "[\"everything\"]",
+            "Unknown rule `everything` in `fix.rules`",
+        ),
+    ] {
+        let d = dir();
+        let (code, doc) = fix_diagnostics(
+            d.path(),
+            &format!("[fix]\nrules = {rules}\n"),
+            &["z.prog.abap"],
+        );
+        assert_eq!(code, Some(3), "{rules}");
+        let d0 = &doc["files"][0]["diagnostics"][0];
+        assert_eq!(d0["code"], "E020");
+        assert!(
+            d0["message"].as_str().unwrap().contains(what),
+            "{rules}: {d0}"
+        );
+    }
+}
+
 #[test]
 fn fix_with_an_unknown_rule_lists_the_known_ones() {
     for (config_id, shown) in [
@@ -2978,7 +3148,7 @@ fn fix_with_an_unknown_rule_lists_the_known_ones() {
         assert_eq!(
             d0["message"],
             format!(
-                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006, ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011, ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-018, ABAP-FIX-019, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-038, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, CDS-FIX-001"
+                "Unknown rule `{shown}` in `fix.rules`; known rules: ABAP-FIX-001, ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006, ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011, ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-018, ABAP-FIX-019, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-038, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, CDS-FIX-001; presets: all, cleaner-default"
             )
         );
     }

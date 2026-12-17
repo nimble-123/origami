@@ -203,9 +203,17 @@ setting makes it do so. The rules are specified in
 [REWRITES.md](REWRITES.md); the decision is recorded in
 [ADR 0001](adr/0001-rewrite-mode.md).
 
-* **Opt-in.** Every rule is off until its ID is listed in `origami.toml`.
+* **Opt-in.** Every rule is off until its ID, or a preset that holds it, is
+  listed in `origami.toml` (`rules = ["ABAP-FIX-001"]`, `rules = "all"`,
+  `rules = ["all", "-ABAP-FIX-005"]`; REWRITES.md, "Configuration").
   Without a list, `origami fix` rewrites nothing and only formats.
-* **Experimental.** The behaviour of a rule may change in a minor version.
+* **Experimental.** The behaviour of a rule may change in a minor version,
+  until it meets the criteria of REWRITES.md, "Stability of the rules".
+* **Rules.** `origami fix --list-rules` lists the rules of the binary: ID,
+  title, language, kind (rewrite or warning), minimum `abap_release` and
+  status, then the presets. With `--json`:
+  `{"json_schema":1,"version":"…","rules":[{"id":"ABAP-FIX-006","title":"…","language":"abap","kind":"rewrite","min_abap_release":"7.54","status":"experimental","abap_cleaner_rule":"CALCULATION_ASSIGNMENT"},…],"presets":{"all":["ABAP-FIX-001",…],"cleaner-default":[…]}}`.
+  `--list-rules` without `fix` is E021.
 * **Verified, but not against the compiler.** Every rewrite is checked when
   it runs, by code written independently of the rule, against the rule's
   specification. On the test corpus the rules' output is parsed by abaplint
@@ -470,7 +478,7 @@ for the path `<internal>`.
 | E005 | error | input is not valid UTF-8 | 2 | file | yes |
 | E010 | error | language not detected | 2 | file | yes |
 | E011 | error | file named explicitly but not a supported type | 3 | file | yes |
-| E020 | error | invalid config file or value (for `origami fix` also an unknown rule ID in `[fix]`), or `required_version` mismatch | 3 | run | no |
+| E020 | error | invalid config file or value (for `origami fix` also an unknown rule ID in `[fix]`), or `required_version` or `layout_revision` mismatch | 3 | run | no |
 | E021 | error | invalid command-line usage (for `origami fix` also `--lines` and `--changed`) | 3 | run | no |
 | E030 | error | file cannot be read | 4 | file | yes |
 | E031 | error | file cannot be written (a read-only file is not replaced) | 4 | file | yes |
@@ -514,7 +522,8 @@ Codes are stable once released. `I`-codes are reserved.
 
 ```json
 {"version":"1.0.0","style_edition":"2026","json_schema":1,
- "required_version":">=1.0, <2","satisfies_required_version":true}
+ "required_version":">=1.0, <2","satisfies_required_version":true,
+ "layout_revision":11,"required_layout_revision":11,"satisfies_layout_revision":true}
 ```
 
 `required_version` and `satisfies_required_version` are `null` unless
@@ -522,11 +531,20 @@ Codes are stable once released. `I`-codes are reserved.
 `required_version` against its own version. The VS Code extension uses this, so
 it needs no TOML or semver code.
 
+`layout_revision` is the binary's layout revision: it increases with every
+change that makes origami print some existing input differently (STYLE.md,
+"Stability"). Two binaries with the same revision format every input alike.
+`required_layout_revision` and `satisfies_layout_revision` are `null` unless
+`--config FILE` sets `layout_revision`. The MCP server reports the revision in
+the `initialize` result as `_meta["origami/layout_revision"]`, and the plain
+`--version` prints it after the style edition.
+
 ## Configuration: `origami.toml`
 
 ```toml
 style_edition    = "2026"       # which version of the style rules to apply
 required_version = ">=1.0, <2"  # semver range (Rust syntax); mismatch is E020
+layout_revision  = 11           # the layout revision to format with; any other is E020
 line_width       = 120          # 40..=255
 indent_width     = 2            # 1..=8
 style            = "aligned"    # "aligned" (ABAP Cleaner layout) | "compact" (0.3 layout)
@@ -536,8 +554,8 @@ preview          = false
 keyword_case = "upper"          # "upper" | "lower"
 
 [fix]                           # read only by `origami fix`
-rules = []                      # rule IDs, e.g. ["ABAP-FIX-001"]; none by default
-abap_release = "7.54"           # release the code compiles against; unset by default
+rules = []                      # rule IDs, e.g. ["ABAP-FIX-001"], or a preset: "all", ["all", "-ABAP-FIX-005"]; none by default
+abap_release = "7.54"           # release the code compiles against ("754" too, as ABAP Cleaner's --release 754); unset by default
 ```
 
 * **Discovery:** from each file's directory upwards, including the directory

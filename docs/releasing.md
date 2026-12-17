@@ -31,7 +31,7 @@ repository.
 | Secret | Needed for | If missing |
 |---|---|---|
 | `RELEASE_PLEASE_TOKEN` | release-please, so that the tag it pushes starts `release.yml` | the default token is used; the release pull request works, but **the tag does not start the release workflow** |
-| `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | macOS signing and notarization (all five) | macOS binaries are not signed |
+| `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | macOS signing and notarization (all five) | macOS binaries are not signed; the `release` job adds a note to the release notes on how to start a browser download (`xattr -d com.apple.quarantine`), which the README's Install section also gives |
 | `WINDOWS_CERT_PFX`, `WINDOWS_CERT_PASSWORD` | Windows signing (both) | Windows binaries are not signed |
 | `CARGO_REGISTRY_TOKEN` | publishing to crates.io | crates are checked with a dry run but not published |
 | `HOMEBREW_TAP_TOKEN` | the Homebrew formula in `nimble-123/homebrew-tap` | formula not updated |
@@ -67,6 +67,12 @@ membership (paid, per year).
 Details: [Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 A plain executable cannot be stapled, so Gatekeeper checks the notarization
 ticket online the first time a downloaded binary runs.
+
+Until these secrets exist, a browser download of a macOS binary carries the
+quarantine attribute and is stopped on its first launch without a message
+(exit code 137); `gh release download`, `curl` and Homebrew do not set the
+attribute. Check a signed release with `spctl -a -t exec -vv origami-…-apple-darwin`
+on a copy that has the attribute (`xattr -w com.apple.quarantine "0081;00000000;Safari;" FILE`).
 
 ### Windows: code signing
 
