@@ -2539,11 +2539,13 @@ fn selection_decl(p: &mut P, start: usize) -> Option<Doc> {
     let mut docs = vec![p.t(start)];
     if chain && items.len() > 1 {
         p.c.multi_line = true;
+        docs.push(p.sp(start + 1));
         docs.push(p.t(start + 1));
         docs.push(p.sp(start + 2));
         docs.push(b::hang(rows));
     } else {
         if chain {
+            docs.push(p.sp(start + 1));
             docs.push(p.t(start + 1));
         }
         docs.push(p.sp(items[0].0));

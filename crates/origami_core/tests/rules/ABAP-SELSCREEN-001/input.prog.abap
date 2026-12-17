@@ -15,3 +15,6 @@ PARAMETERS: p_pack2 TYPE i DEFAULT 100 OBLIGATORY MATCHCODE OBJECT z_demo_search
 " kept: a comment inside
 PARAMETERS: p_c TYPE i, " the c
             p_d TYPE i.
+" a blank in front of the colon
+PARAMETERS : p_chk TYPE c RADIOBUTTON GROUP rg1 MODIF ID rg1,
+  p_adjust TYPE c RADIOBUTTON GROUP rg1 MODIF ID rg1.
