@@ -86,6 +86,12 @@ pub fn parse(p: &mut P) -> Option<Stmt> {
             let saved = p.c.mark();
             if let Some(d) = eml(p) {
                 p.c.span(start, p.end, "ABAP-EML-001");
+                // The cleaner style keeps the line breaks of the input.
+                if p.c.style == Style::Cleaner
+                    && let Some(k) = p.kept_lines(None, true)
+                {
+                    return Some(Stmt::Doc(k));
+                }
                 return Some(Stmt::Doc(d));
             }
             p.c.reset(saved);
@@ -197,6 +203,14 @@ pub fn parse(p: &mut P) -> Option<Stmt> {
             if matches_words(p, start, spec.lead) {
                 let saved = p.c.mark();
                 if let Some(d) = keyword_statement(p, spec) {
+                    // The cleaner style keeps the line breaks of a
+                    // `LOOP AT … WHERE` in front of its condition.
+                    if p.c.style == Style::Cleaner && spec.lead == ["LOOP", "AT"] {
+                        let wh = loop_where_keyword(p, start);
+                        if let Some(k) = wh.and_then(|w| p.kept_lines(Some(w), false)) {
+                            return Some(Stmt::Doc(k));
+                        }
+                    }
                     return Some(Stmt::Doc(d));
                 }
                 p.c.reset(saved);
@@ -2560,7 +2574,7 @@ fn keyword_statement(p: &mut P, spec: &Spec) -> Option<Doc> {
             .bare
             .then(|| b::concat(vec![b::concat(head), p.period()]));
     }
-    if p.c.style == Style::Aligned
+    if p.c.style.is_aligned()
         && matches!(
             spec.lead,
             ["RAISE", "EXCEPTION"] | ["RAISE", "RESUMABLE", "EXCEPTION"] | ["RAISE", "EVENT"]
@@ -2573,7 +2587,7 @@ fn keyword_statement(p: &mut P, spec: &Spec) -> Option<Doc> {
         p.c.reset(saved);
         p.pos = start + spec.lead.len();
     }
-    if p.c.style == Style::Aligned
+    if p.c.style.is_aligned()
         && (spec.lead == ["READ", "TABLE"] || (spec.lead == ["DELETE"] && p.is(start + 1, "TABLE")))
     {
         let saved = p.c.mark();
@@ -2583,7 +2597,7 @@ fn keyword_statement(p: &mut P, spec: &Spec) -> Option<Doc> {
         p.c.reset(saved);
         p.pos = start + spec.lead.len();
     }
-    if p.c.style == Style::Aligned && matches!(spec.lead, ["SORT"] | ["CATCH"]) {
+    if p.c.style.is_aligned() && matches!(spec.lead, ["SORT"] | ["CATCH"]) {
         let saved = p.c.mark();
         if let Some(body) = one_per_line(p, start, spec) {
             return Some(b::concat(vec![b::concat(head), body, p.period()]));
@@ -2929,7 +2943,7 @@ fn spec_body(p: &mut P, spec: &Spec, first_gap: bool) -> Option<Doc> {
     // Cleaner's layout. `LOOP AT … WHERE` with the condition on several
     // lines starts `WHERE` on its own line, under `AT`: the WHERE clause's
     // keyword token and number of conditions.
-    let cond_at = (p.c.style == Style::Aligned && !spec.all_clauses).then_some(CondAt::Keyword);
+    let cond_at = (p.c.style.is_aligned() && !spec.all_clauses).then_some(CondAt::Keyword);
     let loop_at = cond_at.is_some() && spec.lead.starts_with(&["LOOP", "AT"]);
     let mut loop_where: Option<(usize, usize, usize)> = None;
     let mut clause_at = None;
@@ -3212,7 +3226,7 @@ fn spec_chain(p: &mut P, spec: &Spec, head: Doc) -> Option<Doc> {
     // ABAP-ALIGN-009, aligned style: `CLEAR:` and `FREE:` always one item
     // per line.
     let forced =
-        p.c.style == Style::Aligned && matches!(spec.lead, ["CLEAR"] | ["FREE"]) && items.len() > 1;
+        p.c.style.is_aligned() && matches!(spec.lead, ["CLEAR"] | ["FREE"]) && items.len() > 1;
     let mut docs = Vec::new();
     for (n, &(x, e)) in items.iter().enumerate() {
         p.pos = x;
@@ -4331,7 +4345,7 @@ fn declaration(p: &mut P) -> Option<Stmt> {
     let start = p.pos;
     let lead = p.kw(start);
     let chain = p.kind(start + 1) == COLON;
-    let aligned = p.c.style == Style::Aligned;
+    let aligned = p.c.style.is_aligned();
     if !chain {
         if start + 1 >= p.end {
             return None;
@@ -5124,10 +5138,12 @@ fn method_item_inner(p: &mut P, name: usize, sections_kw: &[&str]) -> Option<Met
     };
     // ABAP-METHODS-001, aligned style: the signature is a table (FORM keeps
     // the compact form in both styles).
-    if p.c.style == Style::Aligned && sections_kw == SECTIONS && i < p.end {
+    if p.c.style.is_aligned() && sections_kw == SECTIONS && i < p.end {
         // ABAP-ALIGN-005: a test method (`FOR TESTING RAISING …`) stays on
-        // one line if it fits.
-        let below = key != Some(AlignKey::ForTesting);
+        // one line if it fits. The cleaner style keeps the first section
+        // behind the name where the input has it there.
+        let below = key != Some(AlignKey::ForTesting)
+            && !(p.c.style == Style::Cleaner && !p.broken_before(i));
         let sections = method_table(p, i, below)?;
         return Some(MethodParts {
             name: name_docs,
@@ -5412,10 +5428,16 @@ fn method_table(p: &mut P, mut i: usize, below: bool) -> Option<Doc> {
         };
         items.push(b::row_cols(vec![kw_cell, r.name], head, tail));
     }
-    if items.len() > 1 || below {
+    // The cleaner style keeps a table behind the name where the input has
+    // its first section there, as ABAP Cleaner does, if it fits.
+    let behind = p.c.style == Style::Cleaner && !p.broken_before(first_kw);
+    if (items.len() > 1 && !behind) || below {
         // The table always starts below the method name.
         p.c.multi_line = true;
         return Some(b::cont(vec![p.hl(first_kw), b::align_broken(items)]));
+    }
+    if items.len() > 1 {
+        p.c.multi_line = true;
     }
     let table = b::shared(b::align_broken(items));
     Some(b::choice(
@@ -5441,6 +5463,20 @@ fn take_kw(p: &mut P, head: &mut Vec<Doc>) {
     head.push(p.sp(i));
     head.push(p.kw(i));
     p.pos += 1;
+}
+
+/// The `WHERE` of `LOOP AT itab … WHERE cond` outside brackets, if any.
+fn loop_where_keyword(p: &P, start: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    for k in start..p.end {
+        match p.kind(k) {
+            LPAREN | LBRACKET => depth += 1,
+            RPAREN | RBRACKET => depth -= 1,
+            _ if depth == 0 && !p.glued(k) && p.is(k, "WHERE") => return Some(k),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// `READ ENTITIES OF … | READ ENTITY … | MODIFY [AUGMENTING] ENTITIES OF … |
@@ -5491,7 +5527,7 @@ fn eml(p: &mut P) -> Option<Doc> {
         head.push(p.operand()?);
     }
     let op_level = if plural { 2 } else { 1 };
-    let aligned = p.c.style == Style::Aligned;
+    let aligned = p.c.style.is_aligned();
     let read = p.is(start, "READ");
     let mut lines: Vec<EmlLine> = Vec::new();
     let mut op_open = false;
@@ -5734,7 +5770,7 @@ fn call_with_groups(p: &mut P) -> Option<Doc> {
             operand_next = false;
         }
     }
-    let aligned = p.c.style == Style::Aligned;
+    let aligned = p.c.style.is_aligned();
     let first_group = p.pos;
     let mut groups = Vec::new();
     // Aligned style: one table for all groups (keyword column, `=` aligned

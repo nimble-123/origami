@@ -321,7 +321,7 @@ pub fn options(file: &FileConfig, args: &Args, path: &Path) -> Result<Options, C
     if let Some(s) = &file.style {
         o.lang.style = Style::parse(s).ok_or_else(|| {
             issue(format!(
-                "`style` must be \"aligned\" or \"compact\", got `{s}`"
+                "`style` must be \"aligned\", \"compact\" or \"cleaner\", got `{s}`"
             ))
         })?;
     }
@@ -374,6 +374,7 @@ pub fn apply_flags(o: &mut Options, args: &Args) {
         o.lang.style = match s {
             StyleArg::Aligned => Style::Aligned,
             StyleArg::Compact => Style::Compact,
+            StyleArg::Cleaner => Style::Cleaner,
         };
     }
     if let Some(k) = args.keyword_case {

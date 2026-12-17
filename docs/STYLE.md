@@ -55,12 +55,77 @@ chosen with `style` in `origami.toml` (or `--style`):
   two or more parameters or components put each on its own line, and blank
   lines are added between sections and groups.
 * **`compact`**: the output of origami 0.3.
+* **`cleaner`** (proposed in #266, not yet approved by the maintainer):
+  `aligned`, with ABAP Cleaner's line breaks for the constructs where
+  `aligned` deliberately differs from it; see "The cleaner style" below.
 
 Each rule describes the `aligned` style. Where `compact` differs, a paragraph
 starting with **Compact:** gives its form. `style` is the only option that
 changes the style; see "No new knobs" in CONTRIBUTING.md. Until all of it is
 implemented, `aligned` prints parts of the `compact` layout; new rules wait
 at `Milestone: M5`.
+
+### The cleaner style
+
+Proposed in #266, not yet approved by the maintainer. `style = "cleaner"`
+is for teams that format with ABAP Cleaner and want origami not to rewrite
+their code once. It is `aligned` (every rule and its alignment apply) with
+three overrides, all of which keep line breaks of the input where ABAP
+Cleaner keeps them:
+
+* **Method signatures (ABAP-METHODS-001):** where the first section
+  (`IMPORTING`, `RETURNING`, …) is behind the method name in the input, it
+  stays there if the table fits: `METHODS read_all RETURNING VALUE(rt_all)
+  TYPE ty_all.` stays on one line, and further parameters and sections are
+  aligned below the first. Where the input breaks after the name, the table
+  starts below it as in `aligned`.
+* **`READ ENTITIES`, `MODIFY ENTITIES`, `READ ENTITY`, `MODIFY ENTITY`
+  (ABAP-EML-001):** the statement keeps the line breaks of the input; each
+  continuation line starts in the column of the second word (`ENTITIES`).
+  A first line that does not fit breaks after the `#(` of a `VALUE` with a
+  single row of two or more components, and the row continues four columns
+  in, as ABAP Cleaner does. A statement with a line break inside brackets
+  (a `VALUE #(` over several lines) keeps all its lines as written and is
+  only re-indented as a whole, like an unknown statement.
+* **`LOOP AT … WHERE` (ABAP-COND-001):** a statement whose condition is on
+  one line in the input keeps the line breaks in front of the condition (so
+  a one-line `LOOP AT` stays one line, also past the line width); the
+  continuation lines start in the column of `AT`. A condition on several
+  lines gets the `aligned` layout.
+
+```abap
+METHODS read_all RETURNING VALUE(rt_all) TYPE ty_all.
+MODIFY ENTITIES OF zi_demo IN LOCAL MODE ENTITY demo UPDATE FIELDS ( status ) WITH VALUE #(
+    ( %tky = key-%tky status = 'X' ) ) REPORTED DATA(lt_reported).
+LOOP AT lt_items ASSIGNING FIELD-SYMBOL(<ls_item>) WHERE status = 'A' AND category = 'B' AND amount > 100 AND currency = 'EUR'.
+ENDLOOP.
+```
+
+Where the styles still differ from ABAP Cleaner 1.29.2 (layout profile of
+`scripts/abap-cleaner-compare`):
+
+| Construct | `aligned` | `cleaner` | ABAP Cleaner |
+| --- | --- | --- | --- |
+| `METHODS` with one parameter, on one line | table below the name | one line | one line |
+| `METHODS` with several parameters behind the name | table below the name | table behind the name if it fits | table behind the name, also past the width |
+| `READ`/`MODIFY ENTITIES` | one line if it fits, else one clause per line | input line breaks | input line breaks |
+| `VALUE #(` rows inside `ENTITIES` on several lines | one row per line, components on one line | lines as written, re-indented | components aligned one per line |
+| A `VALUE` row in a too-long `ENTITIES` line | one clause per line | break after `#(` (one row with two or more components) | break after `#(`, by its own threshold |
+| `LOOP AT … WHERE` | `WHERE` below `AT`, one condition per line from three conditions on | input line breaks (condition on one line) | input line breaks |
+| `LOOP AT … WHERE` with the condition on several lines | as above | as `aligned` | condition aligned behind `WHERE` |
+| Line breaks in other statements (`APPEND … TO`, `INTO TABLE`, `RAISING`) | origami's own | as `aligned` | input line breaks |
+
+**Agreement.** `python3 scripts/abap-cleaner-compare/agreement.py <folders>`
+formats every `.abap` file with ABAP Cleaner's layout profile, runs origami
+over the result in both styles and counts the files origami leaves
+unchanged. On the `src` folders of `abap-platform-refscen-flight` and
+`abap-cheat-sheets` at the commits of `corpus/manifest.toml` (200 files,
+100,290 lines; 2026-12-17): `aligned` leaves 39 files (19.5 %) unchanged and
+changes 43,477 lines, `cleaner` leaves 39 files (19.5 %) unchanged and
+changes 38,732 lines. The overrides cover the three constructs of #266;
+most remaining changes are the rows above and the alignment of components
+and declarations. The share of unchanged files that `cleaner` must reach
+is the maintainer's decision.
 
 ## Line-break notes
 

@@ -55,13 +55,16 @@ pub enum Case {
 }
 
 /// The style (STYLE.md, "Styles"): `Aligned` follows ABAP Cleaner's layout,
-/// `Compact` is the layout of origami 0.3.
+/// `Compact` is the layout of origami 0.3, and `Cleaner` is `Aligned` with
+/// ABAP Cleaner's line breaks where `Aligned` deliberately differs
+/// (STYLE.md, "The cleaner style").
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Style {
     #[default]
     Aligned,
     Compact,
+    Cleaner,
 }
 
 impl Style {
@@ -69,13 +72,21 @@ impl Style {
         match self {
             Style::Aligned => "aligned",
             Style::Compact => "compact",
+            Style::Cleaner => "cleaner",
         }
+    }
+
+    /// `Aligned` and `Cleaner`: every rule of the aligned style applies;
+    /// `Cleaner` only overrides some line breaks.
+    pub fn is_aligned(self) -> bool {
+        matches!(self, Style::Aligned | Style::Cleaner)
     }
 
     pub fn parse(s: &str) -> Option<Style> {
         match s {
             "aligned" => Some(Style::Aligned),
             "compact" => Some(Style::Compact),
+            "cleaner" => Some(Style::Cleaner),
             _ => None,
         }
     }

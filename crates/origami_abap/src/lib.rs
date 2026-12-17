@@ -176,10 +176,10 @@ fn format_with(
         keyword_case: Some(opts.abap_keyword_case),
         identity,
         cont_levels: match opts.style {
-            Style::Aligned => 1,
+            Style::Aligned | Style::Cleaner => 1,
             Style::Compact => 2,
         },
-        comment_style: opts.style == Style::Aligned,
+        comment_style: opts.style.is_aligned(),
         blank_after_comments: laid.blank_after_comments.clone(),
         forced_blanks: laid.forced_blanks.clone(),
         comment_overrides,

@@ -346,6 +346,13 @@ fn style_is_read_from_config_and_flag() {
         .args(["--style", "aligned"])
         .assert()
         .code(0);
+    write(d.path(), "origami.toml", "style = \"cleaner\"\n");
+    origami().current_dir(d.path()).assert().code(0);
+    origami()
+        .current_dir(d.path())
+        .args(["--style", "cleaner", "--check"])
+        .assert()
+        .code(0);
     write(d.path(), "origami.toml", "style = \"wide\"\n");
     let out = origami()
         .current_dir(d.path())

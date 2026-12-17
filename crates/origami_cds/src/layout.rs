@@ -495,7 +495,7 @@ pub fn layout(
     explain: bool,
     opts: &origami_syntax::LangOptions,
 ) -> Laid {
-    let aligned = opts.style == origami_syntax::Style::Aligned;
+    let aligned = opts.style.is_aligned();
     let view = aligned && lang == Language::Ddls && is_view(text, stream, units);
     let alias_pads = if view {
         alias_pads(text, stream, units)

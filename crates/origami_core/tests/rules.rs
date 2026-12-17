@@ -11,7 +11,8 @@
 //!
 //! `expected.*` is the output of the default style (`aligned`). The same
 //! checks run with `style = compact` against `expected.compact.*` if the
-//! directory has one, else against `expected.*`.
+//! directory has one, else against `expected.*`, and with `style = cleaner`
+//! against `expected.cleaner.*`, else `expected.*`.
 
 use origami_core::{Code, LanguageHint, Options, RULE_PHRASES, Style, explain, format};
 use std::collections::BTreeMap;
@@ -70,7 +71,9 @@ fn try_find(dir: &Path, prefix: &str) -> Option<PathBuf> {
         .find(|p| {
             let name = p.file_name().unwrap().to_string_lossy();
             name.starts_with(prefix)
-                && (prefix != "expected." || !name.starts_with("expected.compact."))
+                && (prefix != "expected."
+                    || !(name.starts_with("expected.compact.")
+                        || name.starts_with("expected.cleaner.")))
         })
 }
 
@@ -98,6 +101,8 @@ fn style_rules() {
     let opts = Options::default();
     let mut compact = Options::default();
     compact.lang.style = Style::Compact;
+    let mut cleaner = Options::default();
+    cleaner.lang.style = Style::Cleaner;
     let mut ran = 0;
     for (id, milestone) in &rules {
         if *milestone > CURRENT_MILESTONE {
@@ -113,9 +118,14 @@ fn style_rules() {
             Some(p) => std::fs::read(p).unwrap(),
             None => exp_bytes.clone(),
         };
+        let cleaner_bytes = match try_find(&dir, "expected.cleaner.") {
+            Some(p) => std::fs::read(p).unwrap(),
+            None => exp_bytes.clone(),
+        };
         for (style, opts, exp_bytes) in [
             ("aligned", &opts, &exp_bytes),
             ("compact", &compact, &compact_bytes),
+            ("cleaner", &cleaner, &cleaner_bytes),
         ] {
             for (label, bytes) in [("input", &in_bytes), ("expected", exp_bytes)] {
                 let label = format!("{label} ({style})");

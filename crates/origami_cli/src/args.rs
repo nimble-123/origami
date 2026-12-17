@@ -23,6 +23,7 @@ pub enum CaseArg {
 pub enum StyleArg {
     Aligned,
     Compact,
+    Cleaner,
 }
 
 /// The paragraph after the options of `origami --help`: `fix` is not a clap
@@ -143,8 +144,9 @@ pub struct Args {
     #[arg(long, value_enum, value_name = "CASE")]
     pub keyword_case: Option<CaseArg>,
 
-    /// Layout style: aligned (ABAP Cleaner layout, default) or compact
-    /// (the layout of origami 0.3)
+    /// Layout style: aligned (ABAP Cleaner layout, default), compact
+    /// (the layout of origami 0.3) or cleaner (aligned with ABAP Cleaner's
+    /// line breaks)
     #[arg(long, value_enum, value_name = "STYLE")]
     pub style: Option<StyleArg>,
 
