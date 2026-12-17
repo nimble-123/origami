@@ -3,9 +3,9 @@
 //!
 //! The layout cannot remove a gap the input has (the builder keeps every
 //! gap), so this pass prepares the token stream that the layout and the
-//! printer see: each period or comma it glues is marked `glued`, and the
-//! comments between it and the previous token are anchored behind it (an
-//! end-of-line comment trails it, comment lines lead the next token). The
+//! printer see: each period or comma it glues is marked `glued`, and an
+//! end-of-line comment of the previous token is anchored behind it. A period
+//! or comma behind comment lines is not glued: it stays behind them. The
 //! input stream only gets `may_glue`, for the self-check.
 
 use crate::kinds::*;
@@ -19,7 +19,7 @@ pub struct Glue {
     pub at: usize,
     /// Index of its statement.
     pub statement: usize,
-    /// Comments stand between it and the previous token, so they move.
+    /// The previous token has an end-of-line comment, which moves behind it.
     pub moves: bool,
 }
 
@@ -63,7 +63,15 @@ pub fn candidates(text: &str, stream: &TokenStream, statements: &[Statement]) ->
             if prev.kind == OPAQUE || prev.text(text) == "/" {
                 continue;
             }
-            let moves = trailing[k - 1] || leading[k];
+            // A period or comma behind comment lines stays behind them:
+            // moved in front of them, the comment lines would follow the
+            // statement and read as part of the next one (issue #267). Only
+            // an end-of-line comment of the previous token moves, and it
+            // stays on its line, behind the glued period or comma.
+            if leading[k] {
+                continue;
+            }
+            let moves = trailing[k - 1];
             // A period or comma with its own end-of-line comment cannot move
             // in front of other comments: it would end up with two.
             if moves && (trailing[k] || (period && function)) {
@@ -79,7 +87,9 @@ pub fn candidates(text: &str, stream: &TokenStream, statements: &[Statement]) ->
     out
 }
 
-/// Marks each glued token and anchors the comments in front of it behind it.
+/// Marks each glued token and anchors the end-of-line comment of the token
+/// in front of it behind it. Comment lines never stand in front of a glued
+/// token ([`candidates`] leaves such a period or comma alone).
 pub fn apply(stream: &mut TokenStream, glue: &[Glue]) {
     let n = stream.tokens.len();
     let mut moved = vec![false; n + 1];
@@ -87,31 +97,10 @@ pub fn apply(stream: &mut TokenStream, glue: &[Glue]) {
         stream.tokens[g.at].glued = true;
         moved[g.at] |= g.moves;
     }
-    // Last comment line in front of each moved token: the line breaks after
-    // it stay with the token, so they do not add a blank line before the
-    // next one.
-    let mut last_line = vec![usize::MAX; n + 1];
-    for (k, t) in stream.trivia.iter().enumerate() {
+    for t in stream.trivia.iter_mut() {
         let a = t.anchor.0 as usize;
-        if moved[a] && t.is_comment() && t.position == TriviaPosition::Leading {
-            last_line[a] = k;
-        }
-    }
-    for (k, t) in stream.trivia.iter_mut().enumerate() {
-        let a = t.anchor.0 as usize;
-        match t.position {
-            // An end-of-line comment of the previous token.
-            TriviaPosition::Trailing if a < n && moved[a + 1] => {
-                t.anchor = TokenIndex(a as u32 + 1);
-            }
-            // Comment lines in front of the token, with the blank lines
-            // between them.
-            TriviaPosition::Leading
-                if moved[a] && last_line[a] != usize::MAX && k <= last_line[a] =>
-            {
-                t.anchor = TokenIndex(a as u32 + 1)
-            }
-            _ => {}
+        if t.position == TriviaPosition::Trailing && a < n && moved[a + 1] {
+            t.anchor = TokenIndex(a as u32 + 1);
         }
     }
 }

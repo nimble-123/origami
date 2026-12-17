@@ -1,6 +1,6 @@
 //! Command-line arguments (see `docs/CLI.md`).
 
-use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
+use clap::{ArgGroup, CommandFactory, FromArgMatches, Parser, ValueEnum};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -23,6 +23,7 @@ pub enum CaseArg {
 pub enum StyleArg {
     Aligned,
     Compact,
+    Cleaner,
 }
 
 /// The paragraph after the options of `origami --help`: `fix` is not a clap
@@ -37,10 +38,13 @@ Commands:
 /// The help of `origami fix`.
 const FIX_ABOUT: &str = "origami fix: rewrite ABAP and CDS code with the rules enabled in [fix] of origami.toml, then format it (experimental)";
 const FIX_AFTER_HELP: &str = "\
-Every rule is off until its ID is listed in origami.toml:
+Every rule is off until its ID, or a preset that holds it, is listed in
+origami.toml:
 
   [fix]
-  rules = [\"ABAP-FIX-001\"]    # the rule IDs: docs/REWRITES.md
+  rules = [\"ABAP-FIX-001\"]    # the rule IDs: origami fix --list-rules
+  rules = \"all\"               # or a preset: all, cleaner-default
+  rules = [\"all\", \"-ABAP-FIX-005\"]   # a preset without one rule
 
 Without a list, `origami fix` only formats. A rewrite that fails its check is
 dropped and reported as W005. The options are those of `origami`, except
@@ -54,7 +58,8 @@ a directory named `fix`, write `origami ./fix`.";
     name = "origami",
     about = "Formatter for ABAP and the CDS family (DDLS, DDLX, DCL, BDEF, SRVD): layout only by default, verified rewrites on request",
     after_help = PLAIN_AFTER_HELP,
-    disable_version_flag = true
+    disable_version_flag = true,
+    group(ArgGroup::new("json_target").args(["version", "list_rules"]).multiple(true))
 )]
 pub struct Args {
     /// Files or directories. Directories are walked, honoring .gitignore and
@@ -139,8 +144,9 @@ pub struct Args {
     #[arg(long, value_enum, value_name = "CASE")]
     pub keyword_case: Option<CaseArg>,
 
-    /// Layout style: aligned (ABAP Cleaner layout, default) or compact
-    /// (the layout of origami 0.3)
+    /// Layout style: aligned (ABAP Cleaner layout, default), compact
+    /// (the layout of origami 0.3) or cleaner (aligned with ABAP Cleaner's
+    /// line breaks)
     #[arg(long, value_enum, value_name = "STYLE")]
     pub style: Option<StyleArg>,
 
@@ -156,9 +162,14 @@ pub struct Args {
     #[arg(long)]
     pub version: bool,
 
-    /// With --version: print JSON.
-    #[arg(long, requires = "version")]
+    /// With --version or --list-rules: print JSON.
+    #[arg(long, requires = "json_target")]
     pub json: bool,
+
+    /// With `origami fix`: list the rules (ID, title, language, minimum
+    /// abap_release, kind, status) and the presets of `fix.rules`, then exit.
+    #[arg(long)]
+    pub list_rules: bool,
 
     /// Set by `origami fix`, never by a flag (see [`Args::from_argv`]).
     #[arg(skip)]
@@ -196,7 +207,7 @@ impl Args {
     fn command_for(fix: bool) -> clap::Command {
         let cmd = Args::command();
         if !fix {
-            return cmd;
+            return cmd.mut_arg("list_rules", |a| a.hide(true));
         }
         cmd.about(FIX_ABOUT)
             .override_usage("origami fix [OPTIONS] [PATHS]...")

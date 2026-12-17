@@ -196,7 +196,7 @@ pub fn layout(
         ctx.multi_line = false;
         ctx.end_gap = None;
         let mut include_gap = 0;
-        if style == Style::Aligned {
+        if style.is_aligned() {
             let s = cross_structure(text, stream, st);
             if s.include {
                 include_gap = open_structs.last().copied().unwrap_or(0);
@@ -221,7 +221,7 @@ pub fn layout(
         // One blank line is kept, except directly after an opener and
         // directly before a closer.
         let blank = id > 0 && !opens(prev_role) && !closes(st.role);
-        if style == Style::Aligned && !blank && !closes(st.role) {
+        if style.is_aligned() && !blank && !closes(st.role) {
             blank_after_comments.insert(first.0 as usize);
         }
         // A statement glued to the previous one without being an opaque body
@@ -320,7 +320,7 @@ pub fn layout(
         });
         prev_role = st.role;
     }
-    let forced_blanks = if style == Style::Aligned {
+    let forced_blanks = if style.is_aligned() {
         forced_blanks(text, stream, statements, &multi)
     } else {
         Default::default()

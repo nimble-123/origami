@@ -75,8 +75,9 @@ CLASS lcl_demo IMPLEMENTATION.
     lv_length = lv_count ##NEEDED.
     " the leading comment stays in front of the statement
     rs_result-date = <ls_line>-date. " the comment after the period stays
-    lv_offset = lv_count. " the comment of TO moves to the source
-    " and the comment after the target
+    lv_offset = lv_count " the comment of TO moves to the source
+      " and the comment after the target
+      .
     lv_code = lv_name. " one more
 
     " forms that stay as written

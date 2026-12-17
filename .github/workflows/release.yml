@@ -443,6 +443,25 @@ jobs:
               --title "origami $GITHUB_REF_NAME" \
               --notes "See CHANGELOG.md. Checksums: *.sha256. Provenance: gh attestation verify FILE --repo $GITHUB_REPOSITORY. SBOM: *.sbom.cdx.json. Output changes on the test corpus: release-diff.patch."
           fi
+      - name: Note on macOS binaries that are not notarized
+        # Without the Apple credentials the macOS binaries are only ad-hoc
+        # signed, and macOS stops a quarantined (browser) download on its
+        # first launch without a message. The release notes say how to start
+        # it. Only a boolean of the secrets reaches this step.
+        env:
+          HAVE_APPLE: ${{ secrets.APPLE_CERT_P12 != '' && secrets.APPLE_CERT_PASSWORD != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
+        run: |
+          set -euo pipefail
+          [ "$HAVE_APPLE" = true ] && exit 0
+          marker="<!-- macos-not-notarized -->"
+          gh release view "$GITHUB_REF_NAME" --json body --jq .body > notes.md
+          grep -qF "$marker" notes.md && exit 0
+          cat >> notes.md <<EOF
+
+          $marker
+          **macOS:** the macOS binaries of this release are not notarized. A binary downloaded with a browser is stopped on its first launch without a message (exit code 137). Install with Homebrew (\`brew install nimble-123/tap/origami\`), download with \`gh release download\` or \`curl\`, or run \`xattr -d com.apple.quarantine origami-*-apple-darwin\` after a browser download.
+          EOF
+          gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
 
   homebrew:
     # Writes Formula/origami.rb to nimble-123/homebrew-tap. Needs a token with

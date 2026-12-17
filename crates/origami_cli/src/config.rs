@@ -15,6 +15,8 @@ pub const FILE_NAME: &str = "origami.toml";
 pub struct FileConfig {
     pub style_edition: Option<String>,
     pub required_version: Option<String>,
+    /// `layout_revision`: the layout revision the file was formatted with.
+    pub layout_revision: Option<u32>,
     pub line_width: Option<u16>,
     pub indent_width: Option<u8>,
     pub preview: Option<bool>,
@@ -67,6 +69,11 @@ pub fn parse(text: &str, path: &Path, fix: bool) -> Result<FileConfig, ConfigIss
             "required_version" => {
                 c.required_version = Some(v.as_str().ok_or_else(|| wrong("a string"))?.into())
             }
+            "layout_revision" => {
+                let n = v.as_integer().ok_or_else(|| wrong("an integer"))?;
+                c.layout_revision =
+                    Some(u32::try_from(n).map_err(|_| wrong("an integer of 1 or more"))?);
+            }
             "line_width" => {
                 let n = v.as_integer().ok_or_else(|| wrong("an integer"))?;
                 c.line_width = Some(u16::try_from(n).map_err(|_| wrong("40..=255"))?);
@@ -113,8 +120,18 @@ pub fn parse(text: &str, path: &Path, fix: bool) -> Result<FileConfig, ConfigIss
 }
 
 /// The IDs of `fix.rules`, each once and in ID order, which is the order
-/// the rules run in.
+/// the rules run in: a list of rule IDs, presets and exclusions, or one
+/// preset as a string (`rules = "all"`).
 fn fix_rules(v: &toml::Value) -> Result<Vec<String>, String> {
+    if let Some(name) = v.as_str() {
+        if origami_fix::catalog::preset(name).is_none() {
+            return Err(format!(
+                "`fix.rules` must be a preset ({}) or a list of strings, got `{name}`",
+                origami_fix::catalog::PRESETS.join(", ")
+            ));
+        }
+        return known_rules(&[name], "fix.rules");
+    }
     let ids = v
         .as_array()
         .and_then(|a| {
@@ -122,36 +139,54 @@ fn fix_rules(v: &toml::Value) -> Result<Vec<String>, String> {
                 .map(toml::Value::as_str)
                 .collect::<Option<Vec<_>>>()
         })
-        .ok_or("`fix.rules` must be a list of strings")?;
+        .ok_or("`fix.rules` must be a list of strings, or a preset such as \"all\"")?;
     known_rules(&ids, "fix.rules")
 }
 
-/// `ids` each once and in ID order; an ID that is not registered is an error
-/// naming `key`, the setting or argument it came from.
+/// `ids` each once and in ID order. An entry is a registered rule ID, a
+/// preset (`all`, `cleaner-default`), which stands for its rules, or a rule
+/// ID after `-`, which takes that rule out again wherever it stands in the
+/// list. Anything else is an error naming `key`, the setting or argument it
+/// came from.
 pub(crate) fn known_rules(ids: &[&str], key: &str) -> Result<Vec<String>, String> {
-    let mut set = BTreeSet::new();
-    for id in ids {
-        if origami_fix::rule(id).is_none()
-            && origami_fix::cds::rule(id).is_none()
-            && origami_fix::warning_rule(id).is_none()
-        {
-            let mut known: Vec<&str> = origami_fix::rule_ids()
-                .chain(origami_fix::cds::rule_ids())
-                .chain(origami_fix::warning_rule_ids())
-                .collect();
-            known.sort_unstable();
-            return Err(if known.is_empty() {
-                format!("Unknown rule `{id}` in `{key}`; this version has no rules")
-            } else {
-                format!(
-                    "Unknown rule `{id}` in `{key}`; known rules: {}",
-                    known.join(", ")
-                )
-            });
+    let known = |id: &str| {
+        origami_fix::rule(id).is_some()
+            || origami_fix::cds::rule(id).is_some()
+            || origami_fix::warning_rule(id).is_some()
+    };
+    let unknown = |id: &str| {
+        let mut known: Vec<&str> = origami_fix::rule_ids()
+            .chain(origami_fix::cds::rule_ids())
+            .chain(origami_fix::warning_rule_ids())
+            .collect();
+        known.sort_unstable();
+        if known.is_empty() {
+            format!("Unknown rule `{id}` in `{key}`; this version has no rules")
+        } else {
+            format!(
+                "Unknown rule `{id}` in `{key}`; known rules: {}; presets: {}",
+                known.join(", "),
+                origami_fix::catalog::PRESETS.join(", ")
+            )
         }
-        set.insert(id.to_string());
+    };
+    let mut set = BTreeSet::new();
+    let mut out = BTreeSet::new();
+    for id in ids {
+        if let Some(rest) = id.strip_prefix('-') {
+            if !known(rest) {
+                return Err(unknown(rest));
+            }
+            out.insert(rest.to_string());
+        } else if let Some(preset) = origami_fix::catalog::preset(id) {
+            set.extend(preset.into_iter().map(String::from));
+        } else if known(id) {
+            set.insert(id.to_string());
+        } else {
+            return Err(unknown(id));
+        }
     }
-    Ok(set.into_iter().collect())
+    Ok(set.difference(&out).cloned().collect())
 }
 
 /// An `abap_release` value; an invalid one is an error naming `key`.
@@ -235,6 +270,12 @@ pub fn satisfies(required: &str) -> Result<bool, String> {
     Ok(req.matches(&me))
 }
 
+/// Checks `layout_revision` against this binary: only the same revision
+/// formats alike, so a higher or lower one is refused.
+pub fn satisfies_layout(required: u32) -> bool {
+    required == origami_core::LAYOUT_REVISION
+}
+
 /// Builds options from defaults, a config file and flags (flags win).
 pub fn options(file: &FileConfig, args: &Args, path: &Path) -> Result<Options, ConfigIssue> {
     let issue = |m: String| ConfigIssue {
@@ -258,6 +299,16 @@ pub fn options(file: &FileConfig, args: &Args, path: &Path) -> Result<Options, C
             path.display()
         )));
     }
+    if let Some(r) = file.layout_revision
+        && !satisfies_layout(r)
+    {
+        return Err(issue(format!(
+            "This is origami {} with layout revision {}, but {} requires layout revision {r}",
+            env!("CARGO_PKG_VERSION"),
+            origami_core::LAYOUT_REVISION,
+            path.display()
+        )));
+    }
     if let Some(w) = file.line_width {
         o.lang.line_width = w;
     }
@@ -270,7 +321,7 @@ pub fn options(file: &FileConfig, args: &Args, path: &Path) -> Result<Options, C
     if let Some(s) = &file.style {
         o.lang.style = Style::parse(s).ok_or_else(|| {
             issue(format!(
-                "`style` must be \"aligned\" or \"compact\", got `{s}`"
+                "`style` must be \"aligned\", \"compact\" or \"cleaner\", got `{s}`"
             ))
         })?;
     }
@@ -323,6 +374,7 @@ pub fn apply_flags(o: &mut Options, args: &Args) {
         o.lang.style = match s {
             StyleArg::Aligned => Style::Aligned,
             StyleArg::Compact => Style::Compact,
+            StyleArg::Cleaner => Style::Cleaner,
         };
     }
     if let Some(k) = args.keyword_case {

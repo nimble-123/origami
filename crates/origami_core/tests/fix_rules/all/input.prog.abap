@@ -104,6 +104,11 @@ ENDCLASS.
 
 CLASS lcl_more IMPLEMENTATION.
   METHOD constructor.
+    DATA lt_values TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    READ TABLE lt_values ASSIGNING FIELD-SYMBOL(<lv_value>) INDEX 1.
+    IF sy-subrc = 0.
+      <lv_value> = iv_x.
+    ENDIF.
   ENDMETHOD.
 
   METHOD get.

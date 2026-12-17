@@ -599,7 +599,8 @@ fn registry_holds_the_specified_rules() {
             "ABAP-FIX-039",
             "ABAP-FIX-040",
             "ABAP-FIX-041",
-            "ABAP-FIX-042"
+            "ABAP-FIX-042",
+            "ABAP-FIX-045"
         ]
     );
     assert!(origami_fix::rule("ABAP-FIX-001").is_some());
@@ -1022,13 +1023,15 @@ fn f8_the_rules_see_a_period_behind_a_comment_where_format_puts_it() {
         fixed_once("* note\nCOMMIT\n  .\n", &["ABAP-FIX-034"]),
         "* note\nCOMMIT.\n"
     );
-    // a comment line between the pseudo comment and the period
+    // a comment line between the pseudo comment and the period: the period
+    // stays behind it (ABAP-SPACE-001), and the pseudo comment, which a
+    // pragma could not replace in its place, stays too
     assert_eq!(
         fixed_once(
             "x = 'a' \"#EC NOTEXT\n* foo\n\n  .\ny = 1.\n",
             &["ABAP-FIX-034"]
         ),
-        "x = 'a' ##NO_TEXT.\n* foo\ny = 1.\n"
+        "x = 'a' \"#EC NOTEXT\n* foo\n  .\ny = 1.\n"
     );
     // other rules that read or exclude comments
     assert_eq!(

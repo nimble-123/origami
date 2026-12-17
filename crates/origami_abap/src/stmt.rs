@@ -378,7 +378,7 @@ pub struct P<'c, 'a> {
     /// The last operand ended with a call `( … )`.
     last_call: bool,
     /// Index of the terminating period; `end` stops before trailing pragmas.
-    period_at: usize,
+    pub period_at: usize,
 }
 
 /// Format options of embedded expressions in string templates.
@@ -926,7 +926,7 @@ impl<'c, 'a> P<'c, 'a> {
                 LBRACKET => {
                     let close = self.matching(j)?;
                     self.mark_table_expr(j, close);
-                    let keys = if self.c.style == Style::Aligned {
+                    let keys = if self.c.style.is_aligned() {
                         self.table_keys(j, close)
                     } else {
                         None
@@ -1148,7 +1148,7 @@ impl<'c, 'a> P<'c, 'a> {
                 let head = b::concat(vec![self.t(when), self.sp(when + 1), b::cont(vec![cond])]);
                 (head, 1)
             } else {
-                let at = (self.c.style == Style::Aligned).then_some(CondAt::When(when));
+                let at = self.c.style.is_aligned().then_some(CondAt::When(when));
                 let Condition {
                     doc: head, count, ..
                 } = self.condition(at)?;
@@ -1189,7 +1189,7 @@ impl<'c, 'a> P<'c, 'a> {
         let content = if branches.len() == 1 {
             // One line if it fits; else every part below the previous one.
             // Aligned style: with an `ELSE`, always below each other.
-            let below = self.c.style == Style::Aligned && otherwise.is_some();
+            let below = self.c.style.is_aligned() && otherwise.is_some();
             let brk = |p: &Self, i: usize| if below { p.hl(i) } else { p.ln(i) };
             let br = &branches[0];
             let mut docs = Vec::new();
@@ -1353,7 +1353,7 @@ impl<'c, 'a> P<'c, 'a> {
             .iter()
             .filter(|i| matches!(i, AlignItem::Row(_)))
             .count();
-        if self.c.style == Style::Aligned && n > 1 {
+        if self.c.style.is_aligned() && n > 1 {
             b::align_broken(rows)
         } else {
             b::align(rows)
@@ -1394,7 +1394,7 @@ impl<'c, 'a> P<'c, 'a> {
                     self.c.span(*k, last, "ABAP-CALL-001");
                 }
             }
-            if call && self.c.style == Style::Aligned {
+            if call && self.c.style.is_aligned() {
                 // Aligned style: one table for all groups, the keywords
                 // padded to the longest, `=` aligned across the groups.
                 let several = groups.len() > 1;
@@ -1762,7 +1762,7 @@ impl<'c, 'a> P<'c, 'a> {
     /// Constructor body: rows `( … )`, component assignments, or one value.
     fn ctor_body(&mut self, lp: usize, rp: usize) -> Option<Doc> {
         let first = self.pos;
-        if self.c.style == Style::Aligned {
+        if self.c.style.is_aligned() {
             let mark = self.c.mark();
             let aligned = if self.is(first, "INIT") {
                 self.reduce_body(lp, rp)
@@ -2490,12 +2490,144 @@ impl<'c, 'a> P<'c, 'a> {
 
     // ---- statements ----------------------------------------------------
 
-    /// The terminating period.
+    /// The terminating period. Behind comment lines (ABAP-SPACE-001 leaves
+    /// it there), it and those lines get the continuation indent, as the
+    /// lines of the statement in front of them.
+    /// Whether the input has a line break (or a comment line) between token
+    /// `i - 1` and token `i`.
+    pub fn broken_before(&self, i: usize) -> bool {
+        let t = &self.c.stream.tokens;
+        i > 0
+            && i < t.len()
+            && self.c.text[t[i - 1].end as usize..t[i].start as usize].contains('\n')
+    }
+
+    /// The `cleaner` style (STYLE.md, "The cleaner style"): the statement
+    /// with the line breaks of the input, as ABAP Cleaner keeps them;
+    /// continuation lines start in the column of the second word. A first
+    /// line that does not fit breaks after the `#(` of a `VALUE` whose rows
+    /// follow, and continues four columns in, as ABAP Cleaner does.
+    ///
+    /// `None` (the aligned layout applies) for a chain, or when a line break
+    /// of the input follows token `stop` (the `WHERE` of `LOOP AT`, whose
+    /// condition ABAP Cleaner aligns). A line break inside brackets keeps
+    /// every line as written, re-indented as a whole (`inner`), or gives
+    /// `None` without `inner`.
+    pub fn kept_lines(&self, stop: Option<usize>, inner: bool) -> Option<Doc> {
+        let toks = &self.c.stream.tokens;
+        let (first, last) = (self.first, self.period_at);
+        // The row after `VALUE … #(` on the first line: a line break in
+        // front of it is this layout's own (below), not one to keep.
+        let row = |k: usize| {
+            k >= first + 3
+                && toks[k].kind == LPAREN
+                && !toks[k].glued
+                && toks[k - 1].kind == LPAREN
+                && toks[k - 1].glued
+                && self.text(k - 3).eq_ignore_ascii_case("VALUE")
+        };
+        let kept = |k: usize| self.broken_before(k) && !toks[k].glued && !row(k);
+        let mut depth = 0i32;
+        for (k, t) in toks.iter().enumerate().take(last + 1).skip(first) {
+            if k > first && kept(k) && stop.is_some_and(|w| k > w) {
+                return None;
+            }
+            if k > first && kept(k) && depth > 0 {
+                return inner.then(|| {
+                    b::unknown(
+                        TokenIndex(first as u32),
+                        TokenIndex(last as u32),
+                        self.blank,
+                    )
+                });
+            }
+            match t.kind {
+                COLON => return None,
+                LPAREN | LBRACKET => depth += 1,
+                RPAREN | RBRACKET => depth -= 1,
+                _ => {}
+            }
+        }
+        let col = self.text(first).chars().count() as u32 + 1;
+        let mut lines: Vec<Vec<usize>> = vec![vec![first]];
+        for k in first + 1..=last {
+            if kept(k) {
+                lines.push(Vec::new());
+            }
+            lines.last_mut().expect("one line").push(k);
+        }
+        let tokens = |line: &[usize], docs: &mut Vec<Doc>| {
+            for &k in line {
+                if k > first {
+                    docs.push(b::keep(self.c.stream, TokenIndex(k as u32)));
+                }
+                docs.push(self.t(k));
+            }
+        };
+        // `VALUE … #(` followed by a row `(`: the row may start a new line.
+        let row_at = lines[0].windows(4).position(|w| {
+            self.text(w[0]).eq_ignore_ascii_case("VALUE")
+                && toks[w[2]].kind == LPAREN
+                && toks[w[2]].glued
+                && self.text(w[1]) != "("
+                && toks[w[3]].kind == LPAREN
+                && !toks[w[3]].glued
+        });
+        // Only a single row with two or more components (`( a = 1 b = 2 )`):
+        // ABAP Cleaner leaves a row with one component behind `#(`, and
+        // aligns several rows under each other, which this layout does not.
+        let row_at = row_at.filter(|&r| {
+            let line = &lines[0];
+            let mut depth = 0i32;
+            let mut assigns = 0;
+            for (n, &k) in line.iter().enumerate().skip(r + 3) {
+                match toks[k].kind {
+                    LPAREN | LBRACKET => depth += 1,
+                    RPAREN | RBRACKET => depth -= 1,
+                    _ if depth == 1 && self.text(k) == "=" => assigns += 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    let next_row = line
+                        .get(n + 1)
+                        .is_some_and(|&j| toks[j].kind == LPAREN && !toks[j].glued);
+                    return assigns >= 2 && !next_row;
+                }
+            }
+            false
+        });
+        let mut docs = Vec::new();
+        match row_at {
+            Some(r) => {
+                let (head, tail) = lines[0].split_at(r + 3);
+                tokens(head, &mut docs);
+                let mut rest = vec![b::soft(self.c.stream, TokenIndex(tail[0] as u32))];
+                rest.push(self.t(tail[0]));
+                tokens(&tail[1..], &mut rest);
+                docs.push(b::group(vec![b::indent_cols(4, rest)]));
+            }
+            None => tokens(&lines[0], &mut docs),
+        }
+        let mut more = Vec::new();
+        for line in &lines[1..] {
+            more.push(b::hard(self.c.stream, TokenIndex(line[0] as u32)));
+            more.push(self.t(line[0]));
+            tokens(&line[1..], &mut more);
+        }
+        if !more.is_empty() {
+            docs.push(b::indent_cols(col, more));
+        }
+        Some(b::concat(docs))
+    }
+
     pub fn period(&self) -> Doc {
         let mut docs = Vec::new();
         for i in self.end..=self.period_at {
             docs.push(self.sp(i));
             docs.push(self.t(i));
+        }
+        if self.c.commented[self.end] {
+            return b::cont(docs);
         }
         b::concat(docs)
     }

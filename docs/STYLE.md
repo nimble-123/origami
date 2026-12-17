@@ -26,7 +26,18 @@ written and approved before its layout code is merged.
   "Formatting output" with its rule ID, and the style edition (`2026`) stays
   the same. `--preview` is accepted but no rule reads it yet. To keep the
   output of one release, pin it with `required_version` in `origami.toml`
-  (see [adoption.md](adoption.md)). 0.4 changes the default style from
+  (see [adoption.md](adoption.md)), or pin the layout revision with
+  `layout_revision`, which lets releases without output changes through.
+  **Layout revision.** `origami --version --json` reports `layout_revision`,
+  an integer that increases by one with every change that makes origami print
+  some existing input differently: every `style` commit bumps
+  `LAYOUT_REVISION` in `crates/origami_core/src/lib.rs`, and the PR title
+  workflow fails a `style` pull request that leaves it alone. 0.8.2 has
+  revision 10, and the revision is never reused. A new style or a new option
+  value that existing configurations do not select changes no existing
+  output and needs no bump. Patch releases can still change the output while
+  origami is 0.x; the revision, not the version number, says whether they
+  do. 0.4 changes the default style from
   `compact` to `aligned` (see "Styles"); `style = "compact"` keeps the 0.3
   layout. From 1.0, a new or changed rule first
   appears behind `--preview` and becomes the default only with a new style
@@ -34,7 +45,7 @@ written and approved before its layout code is merged.
 
 ## Styles
 
-Approved by the maintainer, Nils Lutz, on 2026-11-25. origami has two styles,
+Approved by the maintainer, Nils Lutz, on 2026-11-25. origami has three styles,
 chosen with `style` in `origami.toml` (or `--style`):
 
 * **`aligned`** (default from 0.4): follows ABAP Cleaner's layout where the
@@ -44,12 +55,77 @@ chosen with `style` in `origami.toml` (or `--style`):
   two or more parameters or components put each on its own line, and blank
   lines are added between sections and groups.
 * **`compact`**: the output of origami 0.3.
+* **`cleaner`** (#266, approved on 2026-12-17):
+  `aligned`, with ABAP Cleaner's line breaks for the constructs where
+  `aligned` deliberately differs from it; see "The cleaner style" below.
 
 Each rule describes the `aligned` style. Where `compact` differs, a paragraph
 starting with **Compact:** gives its form. `style` is the only option that
 changes the style; see "No new knobs" in CONTRIBUTING.md. Until all of it is
 implemented, `aligned` prints parts of the `compact` layout; new rules wait
 at `Milestone: M5`.
+
+### The cleaner style
+
+Approved by the maintainer, Nils Lutz, on 2026-12-17 (#266). `style = "cleaner"`
+is for teams that format with ABAP Cleaner and want origami not to rewrite
+their code once. It is `aligned` (every rule and its alignment apply) with
+three overrides, all of which keep line breaks of the input where ABAP
+Cleaner keeps them:
+
+* **Method signatures (ABAP-METHODS-001):** where the first section
+  (`IMPORTING`, `RETURNING`, …) is behind the method name in the input, it
+  stays there if the table fits: `METHODS read_all RETURNING VALUE(rt_all)
+  TYPE ty_all.` stays on one line, and further parameters and sections are
+  aligned below the first. Where the input breaks after the name, the table
+  starts below it as in `aligned`.
+* **`READ ENTITIES`, `MODIFY ENTITIES`, `READ ENTITY`, `MODIFY ENTITY`
+  (ABAP-EML-001):** the statement keeps the line breaks of the input; each
+  continuation line starts in the column of the second word (`ENTITIES`).
+  A first line that does not fit breaks after the `#(` of a `VALUE` with a
+  single row of two or more components, and the row continues four columns
+  in, as ABAP Cleaner does. A statement with a line break inside brackets
+  (a `VALUE #(` over several lines) keeps all its lines as written and is
+  only re-indented as a whole, like an unknown statement.
+* **`LOOP AT … WHERE` (ABAP-COND-001):** a statement whose condition is on
+  one line in the input keeps the line breaks in front of the condition (so
+  a one-line `LOOP AT` stays one line, also past the line width); the
+  continuation lines start in the column of `AT`. A condition on several
+  lines gets the `aligned` layout.
+
+```abap
+METHODS read_all RETURNING VALUE(rt_all) TYPE ty_all.
+MODIFY ENTITIES OF zi_demo IN LOCAL MODE ENTITY demo UPDATE FIELDS ( status ) WITH VALUE #(
+    ( %tky = key-%tky status = 'X' ) ) REPORTED DATA(lt_reported).
+LOOP AT lt_items ASSIGNING FIELD-SYMBOL(<ls_item>) WHERE status = 'A' AND category = 'B' AND amount > 100 AND currency = 'EUR'.
+ENDLOOP.
+```
+
+Where the styles still differ from ABAP Cleaner 1.29.2 (layout profile of
+`scripts/abap-cleaner-compare`):
+
+| Construct | `aligned` | `cleaner` | ABAP Cleaner |
+| --- | --- | --- | --- |
+| `METHODS` with one parameter, on one line | table below the name | one line | one line |
+| `METHODS` with several parameters behind the name | table below the name | table behind the name if it fits | table behind the name, also past the width |
+| `READ`/`MODIFY ENTITIES` | one line if it fits, else one clause per line | input line breaks | input line breaks |
+| `VALUE #(` rows inside `ENTITIES` on several lines | one row per line, components on one line | lines as written, re-indented | components aligned one per line |
+| A `VALUE` row in a too-long `ENTITIES` line | one clause per line | break after `#(` (one row with two or more components) | break after `#(`, by its own threshold |
+| `LOOP AT … WHERE` | `WHERE` below `AT`, one condition per line from three conditions on | input line breaks (condition on one line) | input line breaks |
+| `LOOP AT … WHERE` with the condition on several lines | as above | as `aligned` | condition aligned behind `WHERE` |
+| Line breaks in other statements (`APPEND … TO`, `INTO TABLE`, `RAISING`) | origami's own | as `aligned` | input line breaks |
+
+**Agreement.** `python3 scripts/abap-cleaner-compare/agreement.py <folders>`
+formats every `.abap` file with ABAP Cleaner's layout profile, runs origami
+over the result in both styles and counts the files origami leaves
+unchanged. On the `src` folders of `abap-platform-refscen-flight` and
+`abap-cheat-sheets` at the commits of `corpus/manifest.toml` (200 files,
+100,290 lines; 2026-12-17): `aligned` leaves 39 files (19.5 %) unchanged and
+changes 43,477 lines, `cleaner` leaves 39 files (19.5 %) unchanged and
+changes 38,732 lines. The overrides cover the three constructs of #266;
+most remaining changes are the rows above and the alignment of components
+and declarations. The share of unchanged files that `cleaner` must reach
+is the maintainer's decision.
 
 ## Line-break notes
 
@@ -946,9 +1022,65 @@ FORM read_flights
       iv_date TYPE s_date.
 ```
 
-Other classic statements (`REPORT`, `PARAMETERS`, `SELECT-OPTIONS`,
-`SELECTION-SCREEN`, `PERFORM`, `WRITE`, `FUNCTION`, `RAISE`, list and dataset
-statements, …) follow the general keyword-statement and chain rules.
+### ABAP-FUNCTION-001: FUNCTION with an interface
+Milestone: M4
+Explanation: each section and parameter on its own line
+
+Approved by the maintainer, Nils Lutz, on 2026-12-17 (#271). ADT returns a
+function module with its interface in the `FUNCTION` statement (`FUNCTION
+name IMPORTING … EXPORTING … CHANGING … TABLES … EXCEPTIONS|RAISING …`),
+where abapGit stores a `*"` comment block. Such a statement is laid out like
+a method signature (ABAP-METHODS-001) in each style: in `aligned` a table
+below the name (also with one parameter), with the section keywords at the
+continuation indent and names, types and `OPTIONAL`/`DEFAULT` in columns;
+in `compact` the form of ABAP-FORM-001; in `cleaner` the first section stays
+behind the name where the input has it there. The keywords follow
+`keyword_case`. `FUNCTION name.` without an interface stays as it is.
+
+```abap
+FUNCTION z_demo_check
+  IMPORTING  iv_number      TYPE i
+             VALUE(iv_date) TYPE d          DEFAULT sy-datum
+  EXPORTING  ev_partner     TYPE string
+  TABLES     et_items       STRUCTURE zitem OPTIONAL
+  EXCEPTIONS not_found.
+```
+
+ABAP Cleaner 1.29.2 leaves this statement as written.
+
+### ABAP-SELSCREEN-001: PARAMETERS and SELECT-OPTIONS
+Milestone: M4
+Explanation: each element on its own line, additions where they fit
+
+Approved by the maintainer, Nils Lutz, on 2026-12-17 (#272). In the aligned
+and cleaner styles, `PARAMETERS`, `PARAMETER` and `SELECT-OPTIONS` are laid
+out like declarations (ABAP-DECL-001): a chain of two or more elements has
+one element per line, and the part after the names starts in one column.
+The part after a name that does not fit continues in its column, with a line
+break in front of an addition only where the next addition does not fit
+(`DEFAULT`, `OBLIGATORY`, `LOWER CASE`, `AS CHECKBOX|LISTBOX`,
+`RADIOBUTTON GROUP`, `MEMORY ID`, `MATCHCODE OBJECT`, `VALUE CHECK`,
+`NO-DISPLAY`, `NO-EXTENSION`, `NO INTERVALS`, `VISIBLE LENGTH`, `MODIF ID`,
+`USER-COMMAND`, `HELP-REQUEST`, `VALUE-REQUEST`). A statement with a comment
+or a pragma inside keeps the general chain layout.
+
+```abap
+PARAMETERS: p_all  RADIOBUTTON GROUP g1 DEFAULT 'X' USER-COMMAND ucom,
+            p_open RADIOBUTTON GROUP g1,
+            p_name TYPE c LENGTH 10 LOWER CASE.
+SELECT-OPTIONS: s_a    FOR t001-bukrs,
+                s_bbbb FOR t001-land1 NO INTERVALS.
+PARAMETERS: p_pack TYPE i DEFAULT 100 OBLIGATORY MATCHCODE OBJECT z_demo_search_help MEMORY ID zmp MODIF ID abc
+                   USER-COMMAND change.
+```
+
+ABAP Cleaner 1.29.2 keeps the alignment and the line breaks of the input.
+
+**Compact:** the general keyword-statement and chain rules.
+
+Other classic statements (`REPORT`, `SELECTION-SCREEN`, `PERFORM`, `WRITE`,
+`RAISE`, list and dataset statements, …) follow the general
+keyword-statement and chain rules.
 Dynpro flow logic (`*.screen_<nr>.abap`) follows the same rules: a
 `PROCESS BEFORE OUTPUT` / `AFTER INPUT` / `ON HELP-REQUEST` /
 `ON VALUE-REQUEST` block is indented like an event block (ABAP-EVENT-001),
@@ -1472,15 +1604,24 @@ of a chain (`DATA:`, `CLEAR:`, `WRITE:`, …) and, as in ABAP Cleaner, the
 commas of ABAP SQL lists (`SELECT a, b`, `ORDER BY a, b`); commas inside
 brackets (`IN ( 'AA' , 'LH' )`, SQL function arguments, embedded expressions
 of string templates) keep their spacing. A period or comma on a line of its
-own after an end-of-line comment or comment lines moves up behind the token
-before it: the end-of-line comment then follows the period or comma, and the
-comment lines stand before the next item or statement. A pragma counts as a
-token (`##NEEDED.`).
+own after an end-of-line comment moves up behind the token before it, and the
+end-of-line comment then follows the period or comma on the same line. A
+period or comma behind comment lines stays behind them, on a line of its own:
+moved up, the comment lines (often commented-out parameters such as
+`*  IMPORTING …`) would stand after the statement and read as part of the
+next one. That period or comma and the comment lines in front of it get the
+continuation indent of the statement (ABAP-INDENT-001); a `*` comment stays
+in column 1. A pragma counts as a token (`##NEEDED.`).
+
+Changed on 2026-12-17 (issue #267, layout revision 11): before, the period or
+comma also moved up past comment lines, which then followed the statement,
+as in ABAP Cleaner.
 
 Kept as in ABAP Cleaner: a period or comma after `/` (`WRITE / .`), a
 period or comma with its own end-of-line comment that would have to move in
 front of other comments, and the period of a `FUNCTION` statement behind
-comment lines (the generated signature comment). Units printed as written
+comment lines (the generated signature comment). Unlike ABAP Cleaner, no
+other period or comma moves past comment lines either (see above). Units printed as written
 (W001, W002, W004) keep their spacing, and in statements without grammar
 (W003) only spaces and line breaks are removed; comments do not move there.
 One deviation: where a comma with its own end-of-line comment would move in
@@ -1497,12 +1638,24 @@ before: DATA lo_any TYPE REF TO object ##NEEDED .
                , lv_b
         * comment line
                .
+        CALL FUNCTION 'ZDEMO_FM'
+          EXPORTING
+            iv_wait = 'X'
+        *  IMPORTING
+        *    ev_return = ls_return
+        .
 after:  DATA lo_any TYPE REF TO object ##NEEDED.
         SELECT carrid, connid FROM spfli ORDER BY carrid, connid INTO TABLE @DATA(lt_conn).
         lv_a = 42. " the answer
         CLEAR: lv_a, " first item
-               lv_b.
+               lv_b
         * comment line
+          .
+        CALL FUNCTION 'ZDEMO_FM'
+          EXPORTING iv_wait = 'X'
+        *  IMPORTING
+        *    ev_return = ls_return
+          .
 ```
 
 ### ABAP-DOC-001: Align ABAP Doc parameters and exceptions

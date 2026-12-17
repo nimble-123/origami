@@ -38,7 +38,7 @@ origami [OPTIONS] [PATHS...]
   --line-width N        40..=255
   --indent-width N      1..=8
   --keyword-case C      upper | lower (ABAP keywords only)
-  --style S             aligned (default) | compact (STYLE.md, "Styles")
+  --style S             aligned (default) | compact | cleaner (STYLE.md, "Styles")
   -j, --jobs N          worker threads for directory mode (default: CPU count)
   --mcp                 run as an MCP server on stdin/stdout
   --version [--json] [--config FILE]
@@ -203,9 +203,17 @@ setting makes it do so. The rules are specified in
 [REWRITES.md](REWRITES.md); the decision is recorded in
 [ADR 0001](adr/0001-rewrite-mode.md).
 
-* **Opt-in.** Every rule is off until its ID is listed in `origami.toml`.
+* **Opt-in.** Every rule is off until its ID, or a preset that holds it, is
+  listed in `origami.toml` (`rules = ["ABAP-FIX-001"]`, `rules = "all"`,
+  `rules = ["all", "-ABAP-FIX-005"]`; REWRITES.md, "Configuration").
   Without a list, `origami fix` rewrites nothing and only formats.
-* **Experimental.** The behaviour of a rule may change in a minor version.
+* **Experimental.** The behaviour of a rule may change in a minor version,
+  until it meets the criteria of REWRITES.md, "Stability of the rules".
+* **Rules.** `origami fix --list-rules` lists the rules of the binary: ID,
+  title, language, kind (rewrite or warning), minimum `abap_release` and
+  status, then the presets. With `--json`:
+  `{"json_schema":1,"version":"…","rules":[{"id":"ABAP-FIX-006","title":"…","language":"abap","kind":"rewrite","min_abap_release":"7.54","status":"experimental","abap_cleaner_rule":"CALCULATION_ASSIGNMENT"},…],"presets":{"all":["ABAP-FIX-001",…],"cleaner-default":[…]}}`.
+  `--list-rules` without `fix` is E021.
 * **Verified, but not against the compiler.** Every rewrite is checked when
   it runs, by code written independently of the rule, against the rule's
   specification. On the test corpus the rules' output is parsed by abaplint
@@ -294,6 +302,7 @@ abap_release = "7.54"
 | [ABAP-FIX-042](REWRITES.md#abap-fix-042-no-me--where-no-local-name-hides-the-member) | no `me->` where no local name hides the member, in methods whose signature the file shows | `me->mv_count = me->mv_count + 1.` becomes `mv_count = mv_count + 1.` |
 | [ABAP-FIX-043](REWRITES.md#abap-fix-043-warning-for-parameters-a-method-never-uses) | warning (W006) for a parameter of a method that its body never mentions, in methods whose signature the file shows; changes nothing | ``ABAP-FIX-043: parameter `IV_ID` is never used in method `GET` `` |
 | [ABAP-FIX-044](REWRITES.md#abap-fix-044-warning-for-local-data-a-procedure-never-uses) | warning (W007) for local data (`DATA`, `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS`) that its procedure never mentions; changes nothing | ``ABAP-FIX-044: variable `LV_COUNT` is never used`` |
+| [ABAP-FIX-045](REWRITES.md#abap-fix-045-assign-itab--instead-of-read-table--assigning) | `ASSIGN itab[ … ] TO <fs>` instead of `READ TABLE … ASSIGNING` with a free key or `INDEX`, in methods whose reads of `sy-subrc` compare it with 0; from `abap_release` 7.40 | `READ TABLE lt_items ASSIGNING <ls_item> WITH KEY id = lv_id.` becomes `ASSIGN lt_items[ id = lv_id ] TO <ls_item>.` |
 | [CDS-FIX-001](REWRITES.md#cds-fix-001-structured-annotations-from-the-third-level-on) | structured annotations from the third level on, in DDLS and DDLX files; the order of the annotations is kept | `@A.b.c: 1 @A.b.d: 2` becomes `@A.b: { c: 1, d: 2 }` |
 
 * `rules` is a list of rule IDs; the first version has no per-rule options.
@@ -303,7 +312,7 @@ abap_release = "7.54"
   ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
   ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006,
   ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011,
-  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-018, ABAP-FIX-019, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-038, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, CDS-FIX-001``. So is a `rules` value that is not a list of
+  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-018, ABAP-FIX-019, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-038, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, ABAP-FIX-045, CDS-FIX-001; presets: all, cleaner-default``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
 * `abap_release` is the ABAP release the code must compile against:
@@ -312,7 +321,7 @@ abap_release = "7.54"
   Any other value is E020 (`` `fix.abap_release` must be an ABAP release
   such as "7.54" or "754", got `7.5` ``), and so is a value that is not a
   string. A rule with a minimum release runs only when `abap_release` is
-  set and at least that release; ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40),
+  set and at least that release; ABAP-FIX-006 (7.54), ABAP-FIX-010 and ABAP-FIX-045 (7.40),
   ABAP-FIX-011 (7.52) and ABAP-FIX-034, ABAP-FIX-040 and ABAP-FIX-041 (7.02)
   have one, the others of the table have none, so they run without it (ABAP-FIX-005 writes the long form then). A listed rule that does not run for this reason is
   **W102**, once per configuration file and rule (`` `ABAP-FIX-0NN` in
@@ -470,7 +479,7 @@ for the path `<internal>`.
 | E005 | error | input is not valid UTF-8 | 2 | file | yes |
 | E010 | error | language not detected | 2 | file | yes |
 | E011 | error | file named explicitly but not a supported type | 3 | file | yes |
-| E020 | error | invalid config file or value (for `origami fix` also an unknown rule ID in `[fix]`), or `required_version` mismatch | 3 | run | no |
+| E020 | error | invalid config file or value (for `origami fix` also an unknown rule ID in `[fix]`), or `required_version` or `layout_revision` mismatch | 3 | run | no |
 | E021 | error | invalid command-line usage (for `origami fix` also `--lines` and `--changed`) | 3 | run | no |
 | E030 | error | file cannot be read | 4 | file | yes |
 | E031 | error | file cannot be written (a read-only file is not replaced) | 4 | file | yes |
@@ -514,7 +523,8 @@ Codes are stable once released. `I`-codes are reserved.
 
 ```json
 {"version":"1.0.0","style_edition":"2026","json_schema":1,
- "required_version":">=1.0, <2","satisfies_required_version":true}
+ "required_version":">=1.0, <2","satisfies_required_version":true,
+ "layout_revision":12,"required_layout_revision":12,"satisfies_layout_revision":true}
 ```
 
 `required_version` and `satisfies_required_version` are `null` unless
@@ -522,22 +532,31 @@ Codes are stable once released. `I`-codes are reserved.
 `required_version` against its own version. The VS Code extension uses this, so
 it needs no TOML or semver code.
 
+`layout_revision` is the binary's layout revision: it increases with every
+change that makes origami print some existing input differently (STYLE.md,
+"Stability"). Two binaries with the same revision format every input alike.
+`required_layout_revision` and `satisfies_layout_revision` are `null` unless
+`--config FILE` sets `layout_revision`. The MCP server reports the revision in
+the `initialize` result as `_meta["origami/layout_revision"]`, and the plain
+`--version` prints it after the style edition.
+
 ## Configuration: `origami.toml`
 
 ```toml
 style_edition    = "2026"       # which version of the style rules to apply
 required_version = ">=1.0, <2"  # semver range (Rust syntax); mismatch is E020
+layout_revision  = 12           # the layout revision to format with; any other is E020
 line_width       = 120          # 40..=255
 indent_width     = 2            # 1..=8
-style            = "aligned"    # "aligned" (ABAP Cleaner layout) | "compact" (0.3 layout)
+style            = "aligned"    # "aligned" (ABAP Cleaner layout) | "compact" (0.3 layout) | "cleaner" (ABAP Cleaner's line breaks)
 preview          = false
 
 [abap]
 keyword_case = "upper"          # "upper" | "lower"
 
 [fix]                           # read only by `origami fix`
-rules = []                      # rule IDs, e.g. ["ABAP-FIX-001"]; none by default
-abap_release = "7.54"           # release the code compiles against; unset by default
+rules = []                      # rule IDs, e.g. ["ABAP-FIX-001"], or a preset: "all", ["all", "-ABAP-FIX-005"]; none by default
+abap_release = "7.54"           # release the code compiles against ("754" too, as ABAP Cleaner's --release 754); unset by default
 ```
 
 * **Discovery:** from each file's directory upwards, including the directory

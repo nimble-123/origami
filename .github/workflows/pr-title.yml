@@ -45,3 +45,38 @@ jobs:
             deps-dev
             main
           requireScope: false
+
+  layout-revision:
+    # A `style` commit changes the formatted output of existing input, so it
+    # must bump LAYOUT_REVISION (docs/STYLE.md, "Stability"). The commits are
+    # the title, or the lines of a BEGIN_COMMIT_OVERRIDE block in the body,
+    # which release-please reads instead of the title.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A style commit bumps LAYOUT_REVISION
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          commits=$(printf '%s\n' "$BODY" | tr -d '\r' | sed -n '/^BEGIN_COMMIT_OVERRIDE$/,/^END_COMMIT_OVERRIDE$/p')
+          [ -n "$commits" ] || commits="$TITLE"
+          if ! printf '%s\n' "$commits" | grep -qE '^style(\([a-z-]+\))?!?:'; then
+            echo "No style commit; LAYOUT_REVISION need not change."
+            exit 0
+          fi
+          file=crates/origami_core/src/lib.rs
+          before=$(git show "$BASE:$file" | sed -n 's/^pub const LAYOUT_REVISION: u32 = \([0-9]*\);$/\1/p')
+          after=$(sed -n 's/^pub const LAYOUT_REVISION: u32 = \([0-9]*\);$/\1/p' "$file")
+          echo "LAYOUT_REVISION: $before -> $after"
+          if [ -z "$after" ] || { [ -n "$before" ] && [ "$after" -le "$before" ]; }; then
+            echo "::error::A style commit changes the formatted output: raise LAYOUT_REVISION in $file (docs/STYLE.md, \"Stability\")."
+            exit 1
+          fi

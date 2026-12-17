@@ -12,7 +12,8 @@ can be written independently of each other.
   edits, and the formatter then works on the rewritten tokens. Its
   self-check ([INVARIANTS.md](INVARIANTS.md)) compares its output with the
   rewritten tokens, not with the input.
-* **Experimental.** The behaviour of a rule may change in a minor version.
+* **Experimental.** The behaviour of a rule may change in a minor version,
+  until it meets the criteria of "Stability of the rules" (none does yet).
 * **Scope of the proof.** Each rule is checked against its specification at
   run time, and its output on the test corpus is compared with ABAP Cleaner
   and parsed by abaplint. Equivalence is shown against these two tools, not
@@ -35,11 +36,37 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-F
          "ABAP-FIX-027", "ABAP-FIX-028", "ABAP-FIX-029", "ABAP-FIX-030", "ABAP-FIX-031",
          "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034", "ABAP-FIX-038", "ABAP-FIX-039",
          "ABAP-FIX-040", "ABAP-FIX-041", "ABAP-FIX-042", "ABAP-FIX-043", "ABAP-FIX-044",
-         "CDS-FIX-001"]
+         "ABAP-FIX-045", "CDS-FIX-001"]
 abap_release = "7.54"
 ```
 
+or, with a preset:
+
+```toml
+[fix]
+rules = "all"                         # every rule
+rules = ["all", "-ABAP-FIX-005"]      # every rule but one
+abap_release = "7.58"                 # ABAP Cleaner: --release 758
+```
+
 * `rules` is a list of rule IDs. The first version has no per-rule options.
+* An entry of the list can also be a **preset**, which stands for a set of
+  rules, and the whole value can be one preset as a string
+  (`rules = "all"`). An entry `-ID` takes that rule out again, wherever it
+  stands in the list; it is applied after all presets and IDs. The presets:
+  * `all`: every rule of this document that the build has, the warning
+    rules included. A release that adds a rule adds it to `all`.
+  * `cleaner-default`: the rules whose ABAP Cleaner rule (section
+    "Verification") is active in ABAP Cleaner's default profile (1.29.2).
+    Each of them is today, so it holds the same rules as `all`; it differs
+    once a rule is added whose ABAP Cleaner rule is off by default.
+  A name that is neither a rule ID nor a preset is E020, after `-` too.
+* `origami fix --list-rules` prints every rule of the build with its title,
+  language, kind (rewrite or warning), minimum `abap_release` and status
+  (section "Stability of the rules"), and the presets;
+  `origami fix --list-rules --json` prints the same as JSON, with the IDs of
+  each preset and the corresponding ABAP Cleaner rule. A test compares the
+  list with the headings of this document.
   `ABAP-FIX-…` rules run on ABAP files, `CDS-FIX-…` rules on CDS files
   (section "CDS sources (E4)"); one list holds both, and a rule never runs
   on a file of the other family.
@@ -64,7 +91,7 @@ abap_release = "7.54"
   in `rules` that does not run for this reason is reported once per
   configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
   `--strict`), not silently left out. Of the rules of this document,
-  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40), ABAP-FIX-011 (7.52),
+  ABAP-FIX-006 (7.54), ABAP-FIX-010 and ABAP-FIX-045 (7.40), ABAP-FIX-011 (7.52),
   ABAP-FIX-034, ABAP-FIX-040 and ABAP-FIX-041 (7.02) have one; the others have
   none. ABAP-FIX-020 and ABAP-FIX-021 write string
   templates and the short form of `VALUE`, but only where the input
@@ -91,6 +118,42 @@ abap_release = "7.54"
   change"). They have no minimum release.
 * An unknown key in `[fix]` is W101, as for every other section.
   `origami format` does not read `[fix]`.
+
+`abap_release` and ABAP Cleaner's `--release` name the same releases:
+
+| `abap_release` | ABAP Cleaner `--release` |
+|---|---|
+| `"7.02"` or `"702"` | `702` |
+| `"7.40"` or `"740"` | `740` |
+| `"7.54"` or `"754"` | `754` |
+| `"7.58"` or `"758"` | `758` |
+| `"8.16"` or `"816"` | `816` |
+
+Any release of that form works the same way; the table shows the minimum
+releases of the rules and the newest ones.
+
+### Stability of the rules
+
+Every rule is **experimental** today: its output may change in a minor
+version, and `--list-rules` shows the status `experimental`. A rule becomes
+**stable** when all of these hold, and the pull request that says so changes
+its status in `crates/origami_fix/src/catalog.rs` and in the changelog:
+
+1. It has been part of at least three minor releases without a change to
+   what it writes, other than fixes that make it rewrite less or that make
+   it match this document.
+2. On the test corpus (`cargo xtask fix-compare`) every statement in which
+   its output differs from ABAP Cleaner's belongs to a difference its
+   section documents (no "unexplained" row), and abaplint parses every file
+   it rewrote.
+3. Neither the corpus nor `cargo xtask stress` produces a W005 for it, and
+   its fixtures cover each precondition of its section.
+4. No bug report against it is open, and its section has no open question.
+
+A stable rule changes its output only to fix a bug; such a change is listed
+in the changelog with the rule's ID, as a change of formatted output is.
+A rule that turns out to need a change in what it writes goes back to
+experimental for that release.
 
 ## Terms
 
@@ -683,10 +746,10 @@ absence and needs P closed and its signature known.
 
 ### The source the rules see
 
-`format` puts a period or comma that stands behind an end-of-line comment or
-behind comment lines in front of them ([STYLE.md](STYLE.md),
-ABAP-SPACE-001). The comment then trails the period, or leads the next
-statement, and is attached to another token than before. A rule that reads
+`format` puts a period or comma that stands behind an end-of-line comment in
+front of it ([STYLE.md](STYLE.md), ABAP-SPACE-001). The comment then trails
+the period, and is attached to another token than before. (A period or
+comma behind comment lines stays where it is.) A rule that reads
 comments would decide one way on the input and another way on its own
 output, and `fix` would need a second run (F.8). `fix` therefore makes
 these moves in the source before the first rule runs:
@@ -695,7 +758,7 @@ these moves in the source before the first rule runs:
   with the same options, moves in front of comments. One that `format`
   leaves where it is stays for the rules too: in a statement without
   grammar (W003) or left as written (W001), one with an end-of-line comment
-  of its own, the period of a `FUNCTION` statement behind comment lines.
+  of its own, and every one behind comment lines.
 * A blank stays in front of the moved period or comma. Gluing it is left to
   `format`, so an edit may still put a comment in front of it (section
   "Comments of removed and moved tokens").
@@ -3604,13 +3667,14 @@ passes, if `x` qualifies for ABAP-FIX-013.
   changes a verbatim region (F.5). On the corpus 12.
 * `comment-before-period`: comment lines between the last parameter and
   the period are attached to the period. origami writes the new `)` in
-  front of the period and the comments stay with the period, so the
-  formatter prints them behind the statement, as `origami format` does
-  with the statement as written; ABAP Cleaner writes `)` behind them, so
-  they stay inside the brackets. The tokens of the call are the same in
-  both. The comparison shows the difference at the statement that
-  follows, which the comment lines lead in origami's output. On the
-  corpus 3 (`abap2xlsx-demos`, `zdemo_excel39.prog.abap`).
+  front of them, and the comment lines stay in front of the period, on
+  lines of their own (ABAP-SPACE-001 leaves such a period where it is);
+  ABAP Cleaner writes `)` behind them, so they stay inside the brackets.
+  The tokens of the call are the same in both. On the corpus 3
+  (`abap2xlsx-demos`, `zdemo_excel39.prog.abap`), counted before layout
+  revision 11, when the formatter still printed these comment lines behind
+  the statement; `cargo xtask fix-compare` sorts the statements anew with
+  ABAP Cleaner at hand.
 * Same in both: 168 statements; instance, static and `super->` calls,
   interface methods, `IMPORTING`, `CHANGING`, `RECEIVING` and `EXCEPTIONS`
   kept in the bracket, the prefix of a call with brackets removed, a pragma
@@ -8004,11 +8068,13 @@ typo and correction have two or more characters and no blank, the pair of
 both with their first letter in upper case, unless the typo so formed is
 already a key or the two are equal (`Adress` to `Address`, but not
 `French` to `French`; `CommentIdentifier.java`, lines 241 to 266): 600
-more, 1,217 keys. The pair `colour` to `color` is excluded: British
-spellings are no typos (see "Excluded"), so the table has no key `colour`
-and none `Colour`, 616 pairs and 599 more, 1,215 keys. The file keeps its
-617 lines as taken from ABAP Cleaner; the rule and its check leave the pair
-out. A word is looked up as written, in its letter case: `ADRESS` is not a
+more, 1,217 keys. Three pairs are excluded: `colour` to `color`, as
+British spellings are no typos (see "Excluded"), and `ressource` to
+`resource` and `ressources` to `resources`, as `Ressource` is correct German
+and both are correct French (#273). So the table has none of these keys,
+neither in lower case nor with an upper-case first letter: 614 pairs and
+597 more, 1,211 keys. The file keeps its 617 lines as taken from ABAP
+Cleaner; the rule and its check leave the three pairs out. A word is looked up as written, in its letter case: `ADRESS` is not a
 key. 15 corrections change only the letter case
 (`french` to `French`, `monday` to `Monday`).
 `frequent_british_english.txt` (34 pairs) is not taken (see "Excluded").
@@ -8128,6 +8194,9 @@ from the rule. No comment that this rule does not name changes (F.4).
 * British spellings (`behaviour`, `initialise`, and `colour`, which the data
   file holds as a typo of `color`): not typos; ABAP Cleaner's default
   changes them.
+* `Ressource`, `ressource` and `ressources`, which the data file holds as
+  typos of `resource(s)`: correct German and French words (#273); ABAP
+  Cleaner changes them.
 * Typos without an unambiguous correction (`activ`, `adhoc`): not in the
   committed table.
 * Verbatim regions, comments with a control character: condition 1.
@@ -8164,6 +8233,7 @@ MESSAGE e001(zz).
 " the adress for the message      (in front of MESSAGE, behind a pragma)
 ##NEEDED MESSAGE e001(zz).
 " the colour of it                 (British English, not a typo)
+" Die Ressource ist gesperrt       (German, not a typo)
 " lv_adress, ADRESS                (no word is a key)
 ```
 
@@ -9356,6 +9426,152 @@ procedures, analysability, mention test and needed marking of 043:
 * the names declared more than once in a procedure (condition 3);
 * the mention test with an extent left out.
 
+### ABAP-FIX-045: `ASSIGN itab[ … ]` instead of `READ TABLE … ASSIGNING`
+
+ABAP Cleaner rule: `READ_TABLE` ("Replace READ TABLE with table
+expression"), its option "Replace with ASSIGN itab[ ... ]" (on by
+default). Its options for `line_exists( )` and `line_index( )` have no
+counterpart yet. Minimum release: 7.40, as ABAP Cleaner (table expressions
+came with 7.40). Issue #265.
+
+**Pattern.** An anchor token R (the `READ`) is rewritten when all of these
+hold:
+
+1. R is the first token of its statement, the `WORD` `READ` in keyword
+   position, and the second token is the free `WORD` `TABLE`.
+2. The statement ends with a period and contains no `COLON`, `COMMA`,
+   `PRAGMA` and verbatim token. No comment is attached to its tokens except
+   comments that lead R and an end-of-line comment behind the period.
+3. The third token starts the table T: a data object (section "Terms")
+   whose head is a name and whose tokens are words and selectors only (no
+   bracket: no `itab[]`, no method call, no constructor expression).
+4. After T follow, in either order, up to the period and nothing else:
+   * the line L, one of
+     * the free `WORD`s `WITH` `KEY` and one or more pairs `c = v`: `c` a
+       single `WORD` that is a name and not the free `WORD` `ASSIGNING`, the
+       `WORD` `=`, and `v` a plain operand;
+     * the free `WORD` `INDEX` and a plain operand;
+   * the free `WORD` `ASSIGNING` and the field symbol F: a `WORD` `<fs>`, or
+     the `WORD` `FIELD-SYMBOL` with a glued `(`, a glued `WORD` `<fs>` and a
+     glued `)`.
+   A plain operand is a data object or a literal whose tokens are words,
+   selectors and literals only and whose head is no reserved word.
+5. The statement lies in a procedure whose opener has the lead word
+   `METHOD`.
+6. No token of the file contains `-TFILL` or `-TLENG` in its text (any
+   letter case), no `WORD` of the file is `sy` or `syst`, and no verbatim
+   token contains `sy` or `syst` as a word (as ABAP-FIX-014, condition 7).
+7. No statement from this one to the closer of the method has the lead
+   word `INCLUDE`.
+8. Every `WORD` `sy-subrc` or `syst-subrc` (any letter case) of the method
+   stands in `S op 0` or `0 op S`, `op` one of `=`, `<>`, `EQ`, `NE`, or in
+   `S IS INITIAL` or `S IS NOT INITIAL`.
+
+**After.** The edit names the range from R to the token before the period.
+Its sequence is: a new `WORD` `ASSIGN` with R's `glued` flag; the tokens of
+T, kept, the first not glued; a new `[`, glued; for a key, the tokens of the
+pairs, kept, in their order, the first not glued; for an index, the tokens
+of the operand, kept, the first not glued; a new `]`, not glued; a new
+`WORD` `TO`, not glued; the tokens of F, kept, the first not glued. `READ`,
+`TABLE`, `WITH`, `KEY`, `INDEX` and `ASSIGNING` are removed. Comments that
+led R lead `ASSIGN`; the period and its comment stay.
+
+```abap
+READ TABLE T WITH KEY c1 = v1 c2 = v2 ASSIGNING F.     ASSIGN T[ c1 = v1 c2 = v2 ] TO F.
+READ TABLE T ASSIGNING F INDEX i.                      ASSIGN T[ i ] TO F.
+```
+
+**Why the conditions.** Topic `ABAPASSIGN_MEM_AREA_WRITABLE_EXP` (`ASSIGN`,
+table expressions): "If the specified line is not found, an exception is
+not raised, unlike in other uses of table expressions", and "the value of
+`sy-subrc` and `sy-tabix` is set as in the statement `READ TABLE`". If no
+line is found, the field symbol keeps its state, as after `READ TABLE …
+ASSIGNING` (`ABAPREAD_TABLE_OUTDESC`). Topic `ABENTABLE_EXP_ITAB_LINE`: a
+free key `c1 = v1 c2 = v2 …` and an index `i` select the line as the free
+key of `WITH KEY` and the addition `INDEX` of `READ TABLE` do; the table
+expression has no `BINARY SEARCH`, no `FROM wa` and no `CASTING`, and
+condition 4 leaves every other addition (`USING KEY`, `WITH TABLE KEY`,
+`WITH KEY k COMPONENTS`, `ELSE UNASSIGN`, the obsolete `WITH KEY dobj` and
+`WITH KEY = dobj`). The pairs keep their order and their operands, so the
+comparison is the same; `EQ` in a pair (`WITH KEY c EQ v`) is left, as
+ABAP-FIX-001 leaves it (section ABAP-FIX-001, `read-key`).
+
+What `ASSIGN` does not do: `READ TABLE` also fills `sy-tfill` and
+`sy-tleng`; condition 6 leaves every file that reads them, for the reasons
+of ABAP-FIX-014. `sy-subrc` is set as by `READ TABLE`, but the values
+other than 0 differ between the forms of `READ TABLE` (2, 4, 8); like ABAP
+Cleaner (`ReadTableRule.skipDueToSySubrcUsage`), condition 8 lets through
+only methods that compare it with 0. Condition 5: a table with a header
+line is not allowed in a method (topic `ABENITAB_HEADER_LINE`), so `T`
+names the table body in both statements; in a form routine or a function
+module (`TABLES` parameters) `T[ … ]` could name the header line. Condition
+7 as in ABAP-FIX-014. Condition 3 and the plain operands of condition 4:
+a table expression does not take a method call or a constructor expression
+as its table, and an operand with brackets would need the formatter's
+grammar to be bounded. Condition 2 keeps the statement on the lines ABAP
+Cleaner also leaves (`getCommentOrPragmaOutsideOfTerms`).
+
+**Excluded, and why:**
+
+* `INTO`, `REFERENCE INTO`: `wa = itab[ … ]` raises `CX_SY_ITAB_LINE_NOT_FOUND`
+  where `READ TABLE` sets `sy-subrc` (ADR 0001); not planned.
+* `TRANSPORTING NO FIELDS` with a following `IF sy-subrc = 0`
+  (`line_exists( )`) and `sy-tabix` (`line_index( )`): they change two
+  statements; not yet specified.
+* `BINARY SEARCH`, `FROM wa`, table keys, `CASTING`, `ELSE UNASSIGN`:
+  condition 4.
+* Chains, pragmas, comments inside: condition 2.
+* Form routines, function modules, event blocks: condition 5.
+* A method that compares `sy-subrc` with another value or passes it on:
+  condition 8.
+
+**Examples.**
+
+```abap
+before: READ TABLE lt_items ASSIGNING <ls_item> WITH KEY id = lv_id.
+after:  ASSIGN lt_items[ id = lv_id ] TO <ls_item>.
+
+before: READ TABLE lt_items ASSIGNING FIELD-SYMBOL(<ls_first>) INDEX 1.
+after:  ASSIGN lt_items[ 1 ] TO FIELD-SYMBOL(<ls_first>).
+
+before: READ TABLE mt_items WITH KEY id = iv_id kind = 'A' ASSIGNING <ls_item>.
+after:  ASSIGN mt_items[ id   = iv_id
+                         kind = 'A' ] TO <ls_item>.
+```
+
+Not rewritten:
+
+```abap
+READ TABLE lt_items ASSIGNING <ls_item> WITH KEY id = lv_id BINARY SEARCH.   " condition 4
+READ TABLE lt_items INTO ls_item WITH KEY id = lv_id.                        " condition 4
+READ TABLE get_items( ) WITH KEY id = lv_id ASSIGNING <ls_item>.             " condition 3
+READ TABLE lt_items ASSIGNING <ls_item> INDEX 1.
+IF sy-subrc = 4.                                                             " condition 8
+```
+
+**Interaction.** ABAP-FIX-001 runs first and leaves the `EQ` of a key, so a
+pair with `EQ` stays as written. ABAP-FIX-003 runs first (`READ TABLE: lt
+ASSIGNING <ls> INDEX 1.`). None with the other rules.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `line-exists`: ABAP Cleaner also replaces `READ TABLE … TRANSPORTING NO
+  FIELDS` and the following check of `sy-subrc` or `sy-tabix` by
+  `line_exists( )` or `line_index( )`; origami leaves them.
+* `table-key`: ABAP Cleaner also rewrites `WITH TABLE KEY` and `WITH KEY k
+  COMPONENTS` (with `INTO`, `TRANSPORTING NO FIELDS`); origami leaves them.
+* `procedure`: ABAP Cleaner also rewrites in form routines and function
+  modules; origami only in methods (condition 5).
+* `sy-fields`: ABAP Cleaner follows the program flow; origami leaves every
+  file that reads `sy-tfill` or `sy-tleng` (condition 6) and every method
+  that reads `sy-subrc` other than in a comparison with 0 (condition 8).
+* `operand`: an operand with brackets (a method call as the value, `lines(
+  lt )` as the index): ABAP Cleaner rewrites it; origami leaves it.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5).
+* Not yet compared on the corpus: `cargo xtask fix-compare` needs ABAP
+  Cleaner and has no row for this rule yet.
+
 ## CDS
 
 ### CDS sources (E4)
@@ -9686,7 +9902,8 @@ rule and in the run with all rules, because abaplint reads an assignment as
 `Move`: ABAP-FIX-005's `Add`, `Subtract`, `Multiply` or `Divide`,
 ABAP-FIX-010's `CreateObject`, ABAP-FIX-013's `Call` with `RECEIVING`,
 ABAP-FIX-014's `Describe`, ABAP-FIX-040's `Condense` and ABAP-FIX-041's
-`Translate`. ABAP-FIX-006, 011, 012, 015 and 042 keep the type (`Move`,
+`Translate`; and ABAP-FIX-045 writes a `ReadTable` as an `Assign`.
+ABAP-FIX-006, 011, 012, 015 and 042 keep the type (`Move`,
 `Raise`, `Call`, `Data` or `Constant` or `Type`, and for 042 that of the
 statement). With engine stage
 E2 the proof compares abaplint's statements per statement group (F.6): a

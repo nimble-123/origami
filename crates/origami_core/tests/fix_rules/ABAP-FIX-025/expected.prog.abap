@@ -101,8 +101,10 @@ DATA: gv_c TYPE i, ##NEEDED gv_d TYPE i.
 CLEAR: gv_a,
        gv_b.
 WRITE: gv_a, gv_b.
-PARAMETERS: p_a TYPE i, p_b TYPE i.
-SELECT-OPTIONS: s_a FOR gv_a, s_b FOR gv_a.
+PARAMETERS: p_a TYPE i,
+            p_b TYPE i.
+SELECT-OPTIONS: s_a FOR gv_a,
+                s_b FOR gv_a.
 lv_x = : 1, 2.
 DATA: "#EC CHAIN_DECL_USAG
 gv_e TYPE i,

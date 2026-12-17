@@ -57,6 +57,7 @@ mod abap_fix_041;
 mod abap_fix_042;
 mod abap_fix_043;
 mod abap_fix_044;
+mod abap_fix_045;
 mod assert_call;
 mod blocks;
 pub(crate) mod cds_fix_001;
@@ -139,6 +140,11 @@ pub static RULES: &[(&str, RuleFn, Option<Release>)] = &[
         Some(Release::new(7, 2)),
     ),
     ("ABAP-FIX-042", abap_fix_042::edits, None),
+    (
+        "ABAP-FIX-045",
+        abap_fix_045::edits,
+        Some(Release::new(7, 40)),
+    ),
 ];
 
 /// Every warning rule by ID, in ID order, with the code of its findings

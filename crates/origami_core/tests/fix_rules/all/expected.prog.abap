@@ -131,6 +131,12 @@ ENDCLASS.
 
 CLASS lcl_more IMPLEMENTATION.
   METHOD constructor.
+    DATA lt_values TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+
+    ASSIGN lt_values[ 1 ] TO FIELD-SYMBOL(<lv_value>).
+    IF sy-subrc = 0.
+      <lv_value> = iv_x.
+    ENDIF.
   ENDMETHOD.
 
   METHOD get.

@@ -12,17 +12,19 @@ CALL FUNCTION 'POPUP_TO_CONFIRM'
               text_button_1         = 'Ja'
 *     ICON_BUTTON_1         = ' '
               display_cancel_button = abap_false
-    IMPORTING answer = lv_answer.
+    IMPORTING answer = lv_answer
 *   EXCEPTIONS
 *     TEXT_NOT_FOUND        = 1
+    .
 CALL METHOD lo_service->read
     EXPORTING
               " the key
               iv_id   = lv_id
               " the language
               iv_lang = sy-langu
-    IMPORTING es_data = ls_data.
-" no messages
+    IMPORTING es_data = ls_data
+    " no messages
+    .
 CALL FUNCTION 'SCMS_STRING_TO_XSTRING'
     EXPORTING text = lv_text
 *     MIMETYPE = ' '

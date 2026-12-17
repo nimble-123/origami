@@ -7,6 +7,17 @@ test("satisfies_required_version true or null is satisfied", () => {
   assert.deepEqual(classifyProbe(null, '{"satisfies_required_version":null}', ""), { kind: "satisfied" });
 });
 
+test("satisfies_layout_revision false is unsatisfied", () => {
+  assert.deepEqual(
+    classifyProbe(null, '{"satisfies_required_version":true,"satisfies_layout_revision":false}', ""),
+    { kind: "unsatisfied" },
+  );
+  assert.deepEqual(
+    classifyProbe(null, '{"satisfies_required_version":null,"satisfies_layout_revision":true}', ""),
+    { kind: "satisfied" },
+  );
+});
+
 test("satisfies_required_version false is unsatisfied", () => {
   assert.deepEqual(classifyProbe(null, '{"satisfies_required_version":false}', ""), { kind: "unsatisfied" });
 });

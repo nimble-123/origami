@@ -55,6 +55,12 @@ pub fn run(args: &Args) -> i32 {
     if args.version {
         return version(args);
     }
+    if args.list_rules {
+        if !args.fix {
+            return usage_error(args, "--list-rules works with `origami fix` only");
+        }
+        return list_rules(args);
+    }
     if let Some(l) = &args.language
         && l != "cds"
         && Language::parse(l).is_none()
@@ -133,19 +139,80 @@ pub fn internal_error(args: &Args, msg: &str) -> i32 {
     70
 }
 
+/// `origami fix --list-rules [--json]`: the registered rules and the
+/// presets of `fix.rules`.
+fn list_rules(args: &Args) -> i32 {
+    use origami_fix::catalog;
+    let rules = catalog::rules();
+    if args.json {
+        let presets: serde_json::Map<String, serde_json::Value> = catalog::PRESETS
+            .iter()
+            .map(|p| {
+                let ids = catalog::preset(p).unwrap_or_default();
+                (p.to_string(), serde_json::json!(ids))
+            })
+            .collect();
+        let doc = serde_json::json!({
+            "json_schema": 1,
+            "version": env!("CARGO_PKG_VERSION"),
+            "rules": rules.iter().map(|r| serde_json::json!({
+                "id": r.id,
+                "title": r.title,
+                "language": r.language.as_str(),
+                "kind": r.kind.as_str(),
+                "min_abap_release": r.min_release.map(|m| m.to_string()),
+                "status": r.status.as_str(),
+                "abap_cleaner_rule": r.cleaner_rule,
+            })).collect::<Vec<_>>(),
+            "presets": presets,
+        });
+        print_stdout(&format!("{doc}\n"));
+        return 0;
+    }
+    let mut out = String::new();
+    for r in &rules {
+        let release = r
+            .min_release
+            .map(|m| format!(", abap_release {m}+"))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "{}  {} ({}, {}{release}, {})\n",
+            r.id,
+            r.title,
+            r.language.as_str(),
+            r.kind.as_str(),
+            r.status.as_str()
+        ));
+    }
+    out.push_str(&format!(
+        "\nPresets for `rules` in [fix] of origami.toml: {}. Leave one rule out with \"-ID\", for example rules = [\"all\", \"-ABAP-FIX-005\"].\n",
+        catalog::PRESETS.join(", ")
+    ));
+    print_stdout(&out);
+    0
+}
+
 fn version(args: &Args) -> i32 {
     let v = env!("CARGO_PKG_VERSION");
     let edition = Edition::E2026.as_str();
     if !args.json {
-        print_stdout(&format!("origami {v} (style edition {edition})\n"));
+        print_stdout(&format!(
+            "origami {v} (style edition {edition}, layout revision {})\n",
+            origami_core::LAYOUT_REVISION
+        ));
         return 0;
     }
+    let mut layout: (Option<u32>, Option<bool>) = (None, None);
     let (required, satisfies) = match &args.config {
         Some(p) => match std::fs::read_to_string(p)
             .map_err(|e| e.to_string())
             .and_then(|t| config::parse(&t, p, args.fix).map_err(|i| i.message))
         {
             Ok(c) => {
+                layout = (
+                    c.layout_revision,
+                    c.layout_revision.map(config::satisfies_layout),
+                );
                 let s = c.required_version.as_deref().map(config::satisfies);
                 match s {
                     Some(Err(e)) => {
@@ -169,6 +236,9 @@ fn version(args: &Args) -> i32 {
         "json_schema": 1,
         "required_version": required,
         "satisfies_required_version": satisfies,
+        "layout_revision": origami_core::LAYOUT_REVISION,
+        "required_layout_revision": layout.0,
+        "satisfies_layout_revision": layout.1,
     });
     print_stdout(&format!("{doc}\n"));
     0

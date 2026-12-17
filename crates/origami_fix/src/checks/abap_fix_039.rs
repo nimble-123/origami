@@ -21,8 +21,16 @@ const TYPOS: &str = include_str!("../../data/abap_cleaner_typos.tsv");
 /// Keys of the list that are British spellings, not typos: the section
 /// excludes British English, but the list holds `colour` to `color`. Until
 /// the document settles it, the check takes the stricter reading and
-/// accepts no such correction.
-const BRITISH: &[&str] = &["colour", "Colour"];
+/// accepts no such correction. The same holds for the correct German and
+/// French words the list holds as typos (`Ressource`, `ressources`, #273).
+const BRITISH: &[&str] = &[
+    "colour",
+    "Colour",
+    "ressource",
+    "Ressource",
+    "ressources",
+    "Ressources",
+];
 
 /// The upper-case words of condition 8.
 const CONTINUATIONS: &[&str] = &[
@@ -414,6 +422,7 @@ mod tests {
             assert!(table().contains_key(*k), "{k}");
         }
         assert_eq!(c("\" the colour"), None);
+        assert_eq!(c("\" Die Ressource ist gesperrt"), None);
         assert_eq!(
             c("\" the Colour adress").as_deref(),
             Some("\" the Colour address")
