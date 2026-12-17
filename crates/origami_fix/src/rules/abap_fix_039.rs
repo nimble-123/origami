@@ -15,8 +15,10 @@ const ID: &str = "ABAP-FIX-039";
 /// (a typo, a tab, its correction); lines that start with `#` are notes.
 const DATA: &str = include_str!("../../data/abap_cleaner_typos.tsv");
 
-/// Pairs of the data file that are no typos: British spellings.
-const EXCLUDED: &[&str] = &["colour"];
+/// Pairs of the data file that are no typos: a British spelling, and
+/// correct German (`Ressource`) and French (`ressource`, `ressources`)
+/// words (#273).
+const EXCLUDED: &[&str] = &["colour", "ressource", "ressources"];
 
 /// The words of condition 8: with a blank or the start of the content in
 /// front of them and a blank or its end behind them, a comment continues a
@@ -233,9 +235,10 @@ mod tests {
     #[test]
     fn the_table() {
         let t = table();
-        // 617 pairs, the one of `colour` excluded, and 600 more with the
-        // first letter in upper case, 599 of them after the exclusion
-        assert_eq!(t.len(), 616 + 599);
+        // 617 pairs, the ones of `colour`, `ressource` and `ressources`
+        // excluded, and 600 more with the first letter in upper case, 597
+        // of them after the exclusion
+        assert_eq!(t.len(), 614 + 597);
         assert_eq!(t.get("adress").map(String::as_str), Some("address"));
         assert_eq!(t.get("Adress").map(String::as_str), Some("Address"));
         assert_eq!(t.get("atleast").map(String::as_str), Some("at least"));
@@ -244,6 +247,10 @@ mod tests {
         assert!(!t.contains_key("ADRESS"));
         // British spellings are no typos
         assert!(!t.contains_key("colour") && !t.contains_key("Colour"));
+        // correct German and French words are no typos (#273)
+        for k in ["ressource", "Ressource", "ressources", "Ressources"] {
+            assert!(!t.contains_key(k), "{k}");
+        }
         // a correction that changes only the letter case has no upper-case pair
         assert_eq!(t.get("french").map(String::as_str), Some("French"));
         assert!(!t.contains_key("French"));
@@ -325,6 +332,8 @@ mod tests {
     #[test]
     fn colour_is_no_typo() {
         none("\" the colour of it\nx = 1.\n");
+        none("\" Die Ressource ist gesperrt\nx = 1.\n");
+        none("\" les ressources\nx = 1.\n");
         none("\" Colour\nx = 1.\n");
     }
 

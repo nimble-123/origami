@@ -8068,11 +8068,13 @@ typo and correction have two or more characters and no blank, the pair of
 both with their first letter in upper case, unless the typo so formed is
 already a key or the two are equal (`Adress` to `Address`, but not
 `French` to `French`; `CommentIdentifier.java`, lines 241 to 266): 600
-more, 1,217 keys. The pair `colour` to `color` is excluded: British
-spellings are no typos (see "Excluded"), so the table has no key `colour`
-and none `Colour`, 616 pairs and 599 more, 1,215 keys. The file keeps its
-617 lines as taken from ABAP Cleaner; the rule and its check leave the pair
-out. A word is looked up as written, in its letter case: `ADRESS` is not a
+more, 1,217 keys. Three pairs are excluded: `colour` to `color`, as
+British spellings are no typos (see "Excluded"), and `ressource` to
+`resource` and `ressources` to `resources`, as `Ressource` is correct German
+and both are correct French (#273). So the table has none of these keys,
+neither in lower case nor with an upper-case first letter: 614 pairs and
+597 more, 1,211 keys. The file keeps its 617 lines as taken from ABAP
+Cleaner; the rule and its check leave the three pairs out. A word is looked up as written, in its letter case: `ADRESS` is not a
 key. 15 corrections change only the letter case
 (`french` to `French`, `monday` to `Monday`).
 `frequent_british_english.txt` (34 pairs) is not taken (see "Excluded").
@@ -8192,6 +8194,9 @@ from the rule. No comment that this rule does not name changes (F.4).
 * British spellings (`behaviour`, `initialise`, and `colour`, which the data
   file holds as a typo of `color`): not typos; ABAP Cleaner's default
   changes them.
+* `Ressource`, `ressource` and `ressources`, which the data file holds as
+  typos of `resource(s)`: correct German and French words (#273); ABAP
+  Cleaner changes them.
 * Typos without an unambiguous correction (`activ`, `adhoc`): not in the
   committed table.
 * Verbatim regions, comments with a control character: condition 1.
@@ -8228,6 +8233,7 @@ MESSAGE e001(zz).
 " the adress for the message      (in front of MESSAGE, behind a pragma)
 ##NEEDED MESSAGE e001(zz).
 " the colour of it                 (British English, not a typo)
+" Die Ressource ist gesperrt       (German, not a typo)
 " lv_adress, ADRESS                (no word is a key)
 ```
 
