@@ -153,6 +153,7 @@ does `origami fix`. The behaviour of a rule may change in a minor version.
 | ABAP-FIX-042 | `me->mv_count = me->mv_count + 1.` becomes `mv_count = mv_count + 1.` where no local name hides the member |
 | ABAP-FIX-043 | warning, no change: ``parameter `IV_ID` is never used in method `GET` `` for a parameter that the body of a method never mentions (W006) |
 | ABAP-FIX-044 | warning, no change: ``variable `LV_COUNT` is never used`` for local data that its procedure never mentions (W007) |
+| ABAP-FIX-045 | `READ TABLE lt_items ASSIGNING <ls_item> WITH KEY id = lv_id.` becomes `ASSIGN lt_items[ id = lv_id ] TO <ls_item>.` (also `INDEX n`), in methods, with `abap_release` 7.40 or later |
 | CDS-FIX-001 | `@A.b.c: 1 @A.b.d: 2` becomes `@A.b: { c: 1, d: 2 }` in DDLS and DDLX files (structured annotations from the third level on; the order is kept) |
 
 ```toml

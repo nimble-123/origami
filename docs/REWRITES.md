@@ -36,7 +36,7 @@ rules = ["ABAP-FIX-001", "ABAP-FIX-002", "ABAP-FIX-003", "ABAP-FIX-004", "ABAP-F
          "ABAP-FIX-027", "ABAP-FIX-028", "ABAP-FIX-029", "ABAP-FIX-030", "ABAP-FIX-031",
          "ABAP-FIX-032", "ABAP-FIX-033", "ABAP-FIX-034", "ABAP-FIX-038", "ABAP-FIX-039",
          "ABAP-FIX-040", "ABAP-FIX-041", "ABAP-FIX-042", "ABAP-FIX-043", "ABAP-FIX-044",
-         "CDS-FIX-001"]
+         "ABAP-FIX-045", "CDS-FIX-001"]
 abap_release = "7.54"
 ```
 
@@ -91,7 +91,7 @@ abap_release = "7.58"                 # ABAP Cleaner: --release 758
   in `rules` that does not run for this reason is reported once per
   configuration file, as W102 (a warning: the run goes on, exit 0, 5 with
   `--strict`), not silently left out. Of the rules of this document,
-  ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40), ABAP-FIX-011 (7.52),
+  ABAP-FIX-006 (7.54), ABAP-FIX-010 and ABAP-FIX-045 (7.40), ABAP-FIX-011 (7.52),
   ABAP-FIX-034, ABAP-FIX-040 and ABAP-FIX-041 (7.02) have one; the others have
   none. ABAP-FIX-020 and ABAP-FIX-021 write string
   templates and the short form of `VALUE`, but only where the input
@@ -9419,6 +9419,152 @@ procedures, analysability, mention test and needed marking of 043:
   inline) and extents, `BEGIN OF` groups as one declaration;
 * the names declared more than once in a procedure (condition 3);
 * the mention test with an extent left out.
+
+### ABAP-FIX-045: `ASSIGN itab[ … ]` instead of `READ TABLE … ASSIGNING`
+
+ABAP Cleaner rule: `READ_TABLE` ("Replace READ TABLE with table
+expression"), its option "Replace with ASSIGN itab[ ... ]" (on by
+default). Its options for `line_exists( )` and `line_index( )` have no
+counterpart yet. Minimum release: 7.40, as ABAP Cleaner (table expressions
+came with 7.40). Issue #265.
+
+**Pattern.** An anchor token R (the `READ`) is rewritten when all of these
+hold:
+
+1. R is the first token of its statement, the `WORD` `READ` in keyword
+   position, and the second token is the free `WORD` `TABLE`.
+2. The statement ends with a period and contains no `COLON`, `COMMA`,
+   `PRAGMA` and verbatim token. No comment is attached to its tokens except
+   comments that lead R and an end-of-line comment behind the period.
+3. The third token starts the table T: a data object (section "Terms")
+   whose head is a name and whose tokens are words and selectors only (no
+   bracket: no `itab[]`, no method call, no constructor expression).
+4. After T follow, in either order, up to the period and nothing else:
+   * the line L, one of
+     * the free `WORD`s `WITH` `KEY` and one or more pairs `c = v`: `c` a
+       single `WORD` that is a name and not the free `WORD` `ASSIGNING`, the
+       `WORD` `=`, and `v` a plain operand;
+     * the free `WORD` `INDEX` and a plain operand;
+   * the free `WORD` `ASSIGNING` and the field symbol F: a `WORD` `<fs>`, or
+     the `WORD` `FIELD-SYMBOL` with a glued `(`, a glued `WORD` `<fs>` and a
+     glued `)`.
+   A plain operand is a data object or a literal whose tokens are words,
+   selectors and literals only and whose head is no reserved word.
+5. The statement lies in a procedure whose opener has the lead word
+   `METHOD`.
+6. No token of the file contains `-TFILL` or `-TLENG` in its text (any
+   letter case), no `WORD` of the file is `sy` or `syst`, and no verbatim
+   token contains `sy` or `syst` as a word (as ABAP-FIX-014, condition 7).
+7. No statement from this one to the closer of the method has the lead
+   word `INCLUDE`.
+8. Every `WORD` `sy-subrc` or `syst-subrc` (any letter case) of the method
+   stands in `S op 0` or `0 op S`, `op` one of `=`, `<>`, `EQ`, `NE`, or in
+   `S IS INITIAL` or `S IS NOT INITIAL`.
+
+**After.** The edit names the range from R to the token before the period.
+Its sequence is: a new `WORD` `ASSIGN` with R's `glued` flag; the tokens of
+T, kept, the first not glued; a new `[`, glued; for a key, the tokens of the
+pairs, kept, in their order, the first not glued; for an index, the tokens
+of the operand, kept, the first not glued; a new `]`, not glued; a new
+`WORD` `TO`, not glued; the tokens of F, kept, the first not glued. `READ`,
+`TABLE`, `WITH`, `KEY`, `INDEX` and `ASSIGNING` are removed. Comments that
+led R lead `ASSIGN`; the period and its comment stay.
+
+```abap
+READ TABLE T WITH KEY c1 = v1 c2 = v2 ASSIGNING F.     ASSIGN T[ c1 = v1 c2 = v2 ] TO F.
+READ TABLE T ASSIGNING F INDEX i.                      ASSIGN T[ i ] TO F.
+```
+
+**Why the conditions.** Topic `ABAPASSIGN_MEM_AREA_WRITABLE_EXP` (`ASSIGN`,
+table expressions): "If the specified line is not found, an exception is
+not raised, unlike in other uses of table expressions", and "the value of
+`sy-subrc` and `sy-tabix` is set as in the statement `READ TABLE`". If no
+line is found, the field symbol keeps its state, as after `READ TABLE …
+ASSIGNING` (`ABAPREAD_TABLE_OUTDESC`). Topic `ABENTABLE_EXP_ITAB_LINE`: a
+free key `c1 = v1 c2 = v2 …` and an index `i` select the line as the free
+key of `WITH KEY` and the addition `INDEX` of `READ TABLE` do; the table
+expression has no `BINARY SEARCH`, no `FROM wa` and no `CASTING`, and
+condition 4 leaves every other addition (`USING KEY`, `WITH TABLE KEY`,
+`WITH KEY k COMPONENTS`, `ELSE UNASSIGN`, the obsolete `WITH KEY dobj` and
+`WITH KEY = dobj`). The pairs keep their order and their operands, so the
+comparison is the same; `EQ` in a pair (`WITH KEY c EQ v`) is left, as
+ABAP-FIX-001 leaves it (section ABAP-FIX-001, `read-key`).
+
+What `ASSIGN` does not do: `READ TABLE` also fills `sy-tfill` and
+`sy-tleng`; condition 6 leaves every file that reads them, for the reasons
+of ABAP-FIX-014. `sy-subrc` is set as by `READ TABLE`, but the values
+other than 0 differ between the forms of `READ TABLE` (2, 4, 8); like ABAP
+Cleaner (`ReadTableRule.skipDueToSySubrcUsage`), condition 8 lets through
+only methods that compare it with 0. Condition 5: a table with a header
+line is not allowed in a method (topic `ABENITAB_HEADER_LINE`), so `T`
+names the table body in both statements; in a form routine or a function
+module (`TABLES` parameters) `T[ … ]` could name the header line. Condition
+7 as in ABAP-FIX-014. Condition 3 and the plain operands of condition 4:
+a table expression does not take a method call or a constructor expression
+as its table, and an operand with brackets would need the formatter's
+grammar to be bounded. Condition 2 keeps the statement on the lines ABAP
+Cleaner also leaves (`getCommentOrPragmaOutsideOfTerms`).
+
+**Excluded, and why:**
+
+* `INTO`, `REFERENCE INTO`: `wa = itab[ … ]` raises `CX_SY_ITAB_LINE_NOT_FOUND`
+  where `READ TABLE` sets `sy-subrc` (ADR 0001); not planned.
+* `TRANSPORTING NO FIELDS` with a following `IF sy-subrc = 0`
+  (`line_exists( )`) and `sy-tabix` (`line_index( )`): they change two
+  statements; not yet specified.
+* `BINARY SEARCH`, `FROM wa`, table keys, `CASTING`, `ELSE UNASSIGN`:
+  condition 4.
+* Chains, pragmas, comments inside: condition 2.
+* Form routines, function modules, event blocks: condition 5.
+* A method that compares `sy-subrc` with another value or passes it on:
+  condition 8.
+
+**Examples.**
+
+```abap
+before: READ TABLE lt_items ASSIGNING <ls_item> WITH KEY id = lv_id.
+after:  ASSIGN lt_items[ id = lv_id ] TO <ls_item>.
+
+before: READ TABLE lt_items ASSIGNING FIELD-SYMBOL(<ls_first>) INDEX 1.
+after:  ASSIGN lt_items[ 1 ] TO FIELD-SYMBOL(<ls_first>).
+
+before: READ TABLE mt_items WITH KEY id = iv_id kind = 'A' ASSIGNING <ls_item>.
+after:  ASSIGN mt_items[ id   = iv_id
+                         kind = 'A' ] TO <ls_item>.
+```
+
+Not rewritten:
+
+```abap
+READ TABLE lt_items ASSIGNING <ls_item> WITH KEY id = lv_id BINARY SEARCH.   " condition 4
+READ TABLE lt_items INTO ls_item WITH KEY id = lv_id.                        " condition 4
+READ TABLE get_items( ) WITH KEY id = lv_id ASSIGNING <ls_item>.             " condition 3
+READ TABLE lt_items ASSIGNING <ls_item> INDEX 1.
+IF sy-subrc = 4.                                                             " condition 8
+```
+
+**Interaction.** ABAP-FIX-001 runs first and leaves the `EQ` of a key, so a
+pair with `EQ` stays as written. ABAP-FIX-003 runs first (`READ TABLE: lt
+ASSIGNING <ls> INDEX 1.`). None with the other rules.
+
+**Differences from ABAP Cleaner 1.29.2:**
+
+* `line-exists`: ABAP Cleaner also replaces `READ TABLE … TRANSPORTING NO
+  FIELDS` and the following check of `sy-subrc` or `sy-tabix` by
+  `line_exists( )` or `line_index( )`; origami leaves them.
+* `table-key`: ABAP Cleaner also rewrites `WITH TABLE KEY` and `WITH KEY k
+  COMPONENTS` (with `INTO`, `TRANSPORTING NO FIELDS`); origami leaves them.
+* `procedure`: ABAP Cleaner also rewrites in form routines and function
+  modules; origami only in methods (condition 5).
+* `sy-fields`: ABAP Cleaner follows the program flow; origami leaves every
+  file that reads `sy-tfill` or `sy-tleng` (condition 6) and every method
+  that reads `sy-subrc` other than in a comparison with 0 (condition 8).
+* `operand`: an operand with brackets (a method call as the value, `lines(
+  lt )` as the index): ABAP Cleaner rewrites it; origami leaves it.
+* `macro-body`: ABAP Cleaner rewrites inside macro bodies; origami never
+  changes a verbatim region (F.5).
+* Not yet compared on the corpus: `cargo xtask fix-compare` needs ABAP
+  Cleaner and has no row for this rule yet.
 
 ## CDS
 

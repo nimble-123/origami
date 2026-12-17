@@ -302,6 +302,7 @@ abap_release = "7.54"
 | [ABAP-FIX-042](REWRITES.md#abap-fix-042-no-me--where-no-local-name-hides-the-member) | no `me->` where no local name hides the member, in methods whose signature the file shows | `me->mv_count = me->mv_count + 1.` becomes `mv_count = mv_count + 1.` |
 | [ABAP-FIX-043](REWRITES.md#abap-fix-043-warning-for-parameters-a-method-never-uses) | warning (W006) for a parameter of a method that its body never mentions, in methods whose signature the file shows; changes nothing | ``ABAP-FIX-043: parameter `IV_ID` is never used in method `GET` `` |
 | [ABAP-FIX-044](REWRITES.md#abap-fix-044-warning-for-local-data-a-procedure-never-uses) | warning (W007) for local data (`DATA`, `CONSTANTS`, `STATICS`, `FIELD-SYMBOLS`) that its procedure never mentions; changes nothing | ``ABAP-FIX-044: variable `LV_COUNT` is never used`` |
+| [ABAP-FIX-045](REWRITES.md#abap-fix-045-assign-itab--instead-of-read-table--assigning) | `ASSIGN itab[ … ] TO <fs>` instead of `READ TABLE … ASSIGNING` with a free key or `INDEX`, in methods whose reads of `sy-subrc` compare it with 0; from `abap_release` 7.40 | `READ TABLE lt_items ASSIGNING <ls_item> WITH KEY id = lv_id.` becomes `ASSIGN lt_items[ id = lv_id ] TO <ls_item>.` |
 | [CDS-FIX-001](REWRITES.md#cds-fix-001-structured-annotations-from-the-third-level-on) | structured annotations from the third level on, in DDLS and DDLX files; the order of the annotations is kept | `@A.b.c: 1 @A.b.d: 2` becomes `@A.b: { c: 1, d: 2 }` |
 
 * `rules` is a list of rule IDs; the first version has no per-rule options.
@@ -311,7 +312,7 @@ abap_release = "7.54"
   ``Unknown rule `ABAP-FIX-099` in `fix.rules`; known rules: ABAP-FIX-001,
   ABAP-FIX-002, ABAP-FIX-003, ABAP-FIX-004, ABAP-FIX-005, ABAP-FIX-006,
   ABAP-FIX-007, ABAP-FIX-008, ABAP-FIX-009, ABAP-FIX-010, ABAP-FIX-011,
-  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-018, ABAP-FIX-019, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-038, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, CDS-FIX-001``. So is a `rules` value that is not a list of
+  ABAP-FIX-012, ABAP-FIX-013, ABAP-FIX-014, ABAP-FIX-015, ABAP-FIX-016, ABAP-FIX-017, ABAP-FIX-018, ABAP-FIX-019, ABAP-FIX-020, ABAP-FIX-021, ABAP-FIX-022, ABAP-FIX-023, ABAP-FIX-024, ABAP-FIX-025, ABAP-FIX-026, ABAP-FIX-027, ABAP-FIX-028, ABAP-FIX-029, ABAP-FIX-030, ABAP-FIX-031, ABAP-FIX-032, ABAP-FIX-033, ABAP-FIX-034, ABAP-FIX-038, ABAP-FIX-039, ABAP-FIX-040, ABAP-FIX-041, ABAP-FIX-042, ABAP-FIX-043, ABAP-FIX-044, ABAP-FIX-045, CDS-FIX-001; presets: all, cleaner-default``. So is a `rules` value that is not a list of
   strings (`` `fix.rules` must be a list of strings ``) and a `fix` that is
   not a table.
 * `abap_release` is the ABAP release the code must compile against:
@@ -320,7 +321,7 @@ abap_release = "7.54"
   Any other value is E020 (`` `fix.abap_release` must be an ABAP release
   such as "7.54" or "754", got `7.5` ``), and so is a value that is not a
   string. A rule with a minimum release runs only when `abap_release` is
-  set and at least that release; ABAP-FIX-006 (7.54), ABAP-FIX-010 (7.40),
+  set and at least that release; ABAP-FIX-006 (7.54), ABAP-FIX-010 and ABAP-FIX-045 (7.40),
   ABAP-FIX-011 (7.52) and ABAP-FIX-034, ABAP-FIX-040 and ABAP-FIX-041 (7.02)
   have one, the others of the table have none, so they run without it (ABAP-FIX-005 writes the long form then). A listed rule that does not run for this reason is
   **W102**, once per configuration file and rule (`` `ABAP-FIX-0NN` in

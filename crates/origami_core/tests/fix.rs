@@ -599,7 +599,8 @@ fn registry_holds_the_specified_rules() {
             "ABAP-FIX-039",
             "ABAP-FIX-040",
             "ABAP-FIX-041",
-            "ABAP-FIX-042"
+            "ABAP-FIX-042",
+            "ABAP-FIX-045"
         ]
     );
     assert!(origami_fix::rule("ABAP-FIX-001").is_some());

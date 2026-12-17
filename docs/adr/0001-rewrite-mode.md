@@ -33,8 +33,13 @@ A rewrite rule is admitted only if its correctness can be checked mechanically
 from the tokens, without knowing types, visibility or other objects.
 
 Rules that need such knowledge are not planned: removing unused variables,
-`FINAL` for inline declarations, `READ TABLE` to a table expression, and
-others of that kind (see "Classification"). Removing `me->`, `CONDENSE`
+`FINAL` for inline declarations, `READ TABLE … INTO` to a table
+expression, and others of that kind (see "Classification"). `READ TABLE …
+ASSIGNING` becomes `ASSIGN itab[ … ]` (ABAP-FIX-045, added 2026-12-17,
+issue #265): unlike `wa = itab[ … ]`, `ASSIGN` with a table expression
+raises no exception and sets `sy-subrc` and `sy-tabix` as `READ TABLE`
+does, so the file shows all the rule needs; `INTO`, `REFERENCE INTO` and
+`TRANSPORTING NO FIELDS` stay not planned for now. Removing `me->`, `CONDENSE`
 and `TRANSLATE` are implemented only where the file itself shows what they
 need: the type of the operand, or that no local name hides the member
 (engine stage E5, `docs/REWRITES.md`). The reason:
@@ -179,22 +184,25 @@ On 2026-12-02 `CONDENSE`, `TRANSLATE` and `SELF_REFERENCE_ME` moved to
 "Planned" in a restricted form: only where the type of the operand, or the
 absence of a local name that hides the member, is visible in the same
 procedure (engine stage E5; `docs/REWRITES.md`, ABAP-FIX-040 to 042).
+On 2026-12-17 `READ_TABLE` moved to "Planned" in a restricted form (issue
+#265): only `READ TABLE … ASSIGNING` with a free key or `INDEX`, as
+`ASSIGN itab[ … ]` (`docs/REWRITES.md`, ABAP-FIX-045).
 "Planned" often means a restricted form (for example `CREATE_OBJECT` without
 `EXCEPTIONS` and without a dynamic type); `docs/REWRITES.md` states the
 limits per rule.
 
 The heading "Planned" is the classification as it was made. Since then every
 rule of the table has been built: ABAP-FIX-001 to 034 and 038 to 044 for the
-ABAP rules (ABAP-FIX-043 and 044 as warnings that change nothing) and
-CDS-FIX-001, 42 rules of `origami fix` in all. ABAP-FIX-038 is built only
+ABAP rules (ABAP-FIX-043 and 044 as warnings that change nothing),
+ABAP-FIX-045 and CDS-FIX-001, 43 rules of `origami fix` in all. ABAP-FIX-038 is built only
 with the feature `cds-names` and is not in the playground. The comparison page
 states the present status of each of the 53 rules.
 
-### Planned (42)
+### Planned (43)
 
 | Issue | Rules |
 | --- | --- |
-| #131 | `COMPARISON_OPERATOR`, `NOT_IS`, `MOVE_TO`, `ADD_TO_ETC`, `CALCULATION_ASSIGNMENT`, `CREATE_OBJECT`, `RAISE_TYPE`, `CALL_METHOD`, `DESCRIBE_TABLE`, `EQUALS_SIGN_CHAIN`, `STRING_TEMPLATE`, `VALUE_STATEMENT`, `CONDENSE`, `TRANSLATE` |
+| #131 | `COMPARISON_OPERATOR`, `NOT_IS`, `MOVE_TO`, `ADD_TO_ETC`, `CALCULATION_ASSIGNMENT`, `CREATE_OBJECT`, `RAISE_TYPE`, `CALL_METHOD`, `DESCRIBE_TABLE`, `EQUALS_SIGN_CHAIN`, `STRING_TEMPLATE`, `VALUE_STATEMENT`, `CONDENSE`, `TRANSLATE`, `READ_TABLE` (#265, `ASSIGNING` only) |
 | #132 | `CHECK_IN_LOOP`, `CHECK_OUTSIDE_LOOP`, `EXIT_OUTSIDE_LOOP`, `IF_BLOCK_AT_LOOP_END`, `IF_BLOCK_AT_METHOD_END` |
 | #133 | `CHAIN_OF_ONE`, `DECLARATION_CHAIN`, `ESCAPE_CHAR_FOR_PARAMS`, `EMPTY_SECTIONS`, `IMPLICIT_TYPE`, `NEEDLESS_CLEAR`, `CLASS_DEFINITION`, `UNUSED_PARAMETERS`, `UNUSED_VARIABLES` |
 | #134 | `EMPTY_COMMAND`, `NEEDLESS_PARENTHESES`, `EXPORTING_KEYWORD`, `RECEIVING_KEYWORD`, `SELF_REFERENCE_ME` |
@@ -222,11 +230,10 @@ in a spelling that ABAP style could not have written, since a change of
 letter case of a name is neutral anywhere but the tokens do not show where
 a CDS name is meant.
 
-### Not planned: not provable from the tokens (7)
+### Not planned: not provable from the tokens (6)
 
 | Rule | Reason |
 | --- | --- |
-| `READ_TABLE` | `sy-subrc` against an exception: the behaviour changes |
 | `FINAL_VARIABLE` | macros, dynamic access, passing to `CHANGING` parameters of other objects |
 | `LOCAL_DECLARATION_ORDER` | moving a declaration changes from where a local name hides an attribute |
 | `ASSERT_CLASS` | replaces `ASSERT` by a project's own class, with different behaviour |

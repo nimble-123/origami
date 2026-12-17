@@ -119,6 +119,10 @@ pub const REWRITE_NOTES: &[(&str, &str)] = &[
         "warning: local data that the procedure never uses",
     ),
     (
+        "ABAP-FIX-045",
+        "READ TABLE … ASSIGNING replaced by ASSIGN itab[ … ]",
+    ),
+    (
         "CDS-FIX-001",
         "annotations of the third level on written as one structured annotation",
     ),

@@ -57,6 +57,7 @@ mod abap_fix_041;
 mod abap_fix_042;
 mod abap_fix_043;
 mod abap_fix_044;
+mod abap_fix_045;
 mod cds_fix_001;
 mod context;
 mod e5;
@@ -108,6 +109,7 @@ pub static CHECKS: &[(&str, CheckFn)] = &[
     ("ABAP-FIX-040", abap_fix_040::check),
     ("ABAP-FIX-041", abap_fix_041::check),
     ("ABAP-FIX-042", abap_fix_042::check),
+    ("ABAP-FIX-045", abap_fix_045::check),
 ];
 
 /// Every check of a CDS rule by rule ID, in ID order. A CDS rule without an

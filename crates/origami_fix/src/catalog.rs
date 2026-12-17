@@ -277,6 +277,11 @@ static CATALOG: &[(&str, &str, &str)] = &[
         "UNUSED_VARIABLES",
     ),
     (
+        "ABAP-FIX-045",
+        "`ASSIGN itab[ … ]` instead of `READ TABLE … ASSIGNING`",
+        "READ_TABLE",
+    ),
+    (
         "CDS-FIX-001",
         "Structured annotations from the third level on",
         "DDL_ANNO_NESTING",
