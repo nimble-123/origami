@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "abap-syntax"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c776062c227cafd94eb8cb87ef7d9eb182b3cfd256e4a26893549105a9168567"
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -97,6 +103,7 @@ dependencies = [
 name = "origami_abap"
 version = "0.9.0"
 dependencies = [
+ "abap-syntax",
  "origami_layout",
  "origami_syntax",
 ]
@@ -105,6 +112,7 @@ dependencies = [
 name = "origami_cds"
 version = "0.9.0"
 dependencies = [
+ "abap-syntax",
  "origami_layout",
  "origami_syntax",
 ]
@@ -142,6 +150,7 @@ dependencies = [
 name = "origami_syntax"
 version = "0.9.0"
 dependencies = [
+ "abap-syntax",
  "serde",
 ]
 

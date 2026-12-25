@@ -8,6 +8,7 @@ pub mod compare;
 pub mod diagnostic;
 pub mod explain;
 pub mod lang;
+pub mod lexed;
 pub mod source;
 pub mod token;
 pub mod trivia;

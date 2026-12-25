@@ -12,6 +12,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+abap-syntax.workspace = true
 origami_syntax.workspace = true
 origami_layout.workspace = true
 
