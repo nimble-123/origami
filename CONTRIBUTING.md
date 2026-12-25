@@ -46,6 +46,11 @@ cargo xtask ci           # fmt, clippy, test, corpus, explain, oracle, stress
 cargo xtask ci --full    # the same, plus the idempotency sweep (minutes)
 ```
 
+CI also runs [korsai](https://github.com/PfauLabs/korsai), a linter for whole
+workspaces (job `korsai`, rules in `Cargo.toml`). To run it yourself, install it
+and call `korsai check`. When a finding does not apply, say why in the line
+above it: `// korsai-ignore[<rule>]: <reason>`.
+
 The corpus steps need `cargo xtask corpus fetch` once; the oracle step is
 skipped, with a note, until you run `npm ci` in `tools/abaplint-oracle`.
 

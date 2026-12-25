@@ -122,6 +122,7 @@ impl CdsStep {
             .filter(move |c| c.position == position)
     }
 
+    // korsai-ignore[duplicate-body]: the check of CDS-FIX-001 is written apart from the generic one (docs/REWRITES.md)
     fn has_comment(&self, i: usize, position: TriviaPosition) -> bool {
         self.comments(TokenIndex(i as u32), position)
             .next()

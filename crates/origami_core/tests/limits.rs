@@ -5,6 +5,8 @@
 //! or exhausts memory, so the generous time bound fails it even in debug
 //! builds on slow runners.
 
+// korsai-ignore-file[time-in-test]: the tests guard against quadratic run time; ten seconds are far above a slow runner
+
 use origami_core::{
     Code, FormatResult, Language, LanguageHint, MAX_INPUT_LEN, Options, Status, format,
 };
