@@ -124,7 +124,7 @@ def pipeline(theme):
     body += label(572, 288, "print again", s, anchor="end")
     body += label(722, 398, "still different", s, anchor="start")
     body += node(24, 176, 104, 56, "Your file", "ABAP or CDS", s, oval=True)
-    body += node(168, 176, 136, 56, "Lex", "lossless tokens", s)
+    body += node(168, 176, 136, 56, "Lex", "abap-syntax, lossless", s)
     body += node(344, 176, 144, 56, "Parse and lay out", "layout tree", s)
     body += node(528, 176, 112, 56, "Print", "line width 120", s)
     # decision diamond (focal: the self-check)
