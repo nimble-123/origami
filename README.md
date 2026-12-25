@@ -264,7 +264,7 @@ format that ends with a `NEXT:` line.
   </picture>
 </div>
 
-- **Lossless lexer.** Every byte of the input is a token or trivia (space, line break, comment), so the output can be compared with the input exactly.
+- **Lossless lexer.** Every byte of the input is a token or trivia (space, line break, comment), so the output can be compared with the input exactly. The lexers come from [abap-syntax](https://crates.io/crates/abap-syntax), shared with the linter [kirigami](https://github.com/nimble-123/kirigami) ([ADR 0002](docs/adr/0002-shared-lexer-abap-syntax.md)).
 - **Grammar, then layout.** Each statement is parsed and turned into a layout tree: groups that print flat when they fit and break by fixed rules when they do not, hanging indentation, aligned `=` in parameter lists.
 - **Self-check and quarantine.** A statement whose output tokens differ from its input tokens is printed as written (W001); a line over ABAP's 255-character limit is avoided the same way (W002).
 - **Line-break notes.** The final layout is printed a second time without a width limit. A break that disappears there was caused by the width, one that stays by a rule or a comment; the rule that laid out the construct gives the note its ID.

@@ -41,7 +41,7 @@
         <rect x="168" y="176" width="136" height="56" rx="4" fill="#d5d6db"/>
         <rect x="168" y="176" width="136" height="56" rx="4" fill="#e6e7ed" stroke="#343b58" stroke-width="1"/>
         <text x="236" y="202" fill="#343b58" font-size="12" font-weight="600" font-family="'Schibsted Grotesk', system-ui, sans-serif" text-anchor="middle">Lex</text>
-        <text x="236" y="218" fill="#565a6e" font-size="9" font-family="'Martian Mono', ui-monospace, monospace" text-anchor="middle">lossless tokens</text>
+        <text x="236" y="218" fill="#565a6e" font-size="9" font-family="'Martian Mono', ui-monospace, monospace" text-anchor="middle">abap-syntax, lossless</text>
         <rect x="344" y="176" width="144" height="56" rx="4" fill="#d5d6db"/>
         <rect x="344" y="176" width="144" height="56" rx="4" fill="#e6e7ed" stroke="#343b58" stroke-width="1"/>
         <text x="416" y="202" fill="#343b58" font-size="12" font-weight="600" font-family="'Schibsted Grotesk', system-ui, sans-serif" text-anchor="middle">Parse and lay out</text>

@@ -1,6 +1,6 @@
 [package]
 name = "origami_abap"
-description = "ABAP lexer, structure check and layout for the origami formatter"
+description = "ABAP lexing (via abap-syntax), structure check and layout for the origami formatter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

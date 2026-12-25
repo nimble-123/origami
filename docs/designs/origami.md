@@ -212,25 +212,26 @@ Questions 1 to 3 are experiments. They are scheduled as spikes in milestone M0, 
                          ▼                   ▼                   ▼
                  ┌────────────────┐  ┌────────────────┐  ┌────────────────┐
                  │ origami_abap   │  │ origami_cds    │  │ origami_layout │
-                 │ lexer, parser, │  │ lexer; DDLS,   │  │ Doc IR, align  │
+                 │ lexing, parser,│  │ lexing; DDLS,  │  │ Doc IR, align  │
                  │ layout rules   │  │ DDLX, DCL,     │  │ groups, printer│
                  │                │  │ BDEF, SRVD     │  │ (no language   │
                  │                │  │ parsers+rules  │  │  knowledge)    │
                  └───────┬────────┘  └───────┬────────┘  └────────────────┘
                          └─────────┬─────────┘
                                    ▼
-                         ┌────────────────────┐
-                         │ origami_syntax     │
-                         │ tokens, trivia,    │
-                         │ shared types,      │
-                         │ token comparison   │
-                         └────────────────────┘
+                         ┌────────────────────┐    ┌──────────────────────┐
+                         │ origami_syntax     │    │ abap-syntax          │
+                         │ tokens, trivia,    │───▶│ (crates.io, shared   │
+                         │ shared types,      │    │ with kirigami):      │
+                         │ token comparison   │    │ ABAP and CDS lexers  │
+                         └────────────────────┘    └──────────────────────┘
 ```
 
 Dependency rules, enforced by the crate graph:
 
 *   `origami_layout` depends on no language crate.
 *   The language crates depend only on `origami_syntax` and `origami_layout`. Types they share with the core (options, units, results) live in `origami_syntax`.
+*   The lexers come from `abap-syntax`, the syntax crate of the linter kirigami ([ADR 0002](../adr/0002-shared-lexer-abap-syntax.md)). `origami_syntax::lexed` converts its lossless token list into origami's tokens and trivia; the language crates map the token kinds and errors.
 *   `origami_core` is the only crate the CLI uses.
 *   The core performs no file, network or environment access and starts no threads. Parallelism over files lives in the CLI.
 
@@ -246,7 +247,7 @@ Dependency rules, enforced by the crate graph:
     *   for CDS-family text, the first significant keywords after leading annotations and comments: `define view entity`, `define root view entity`, `define transient view entity`, `define view`, `define table entity`, `define table function`, `define scalar function`, `define external entity`, `define hierarchy`, `define custom entity`, `define abstract entity`, `define type` (CDS simple type), `extend view entity` → DDLS; `annotate entity|view` → DDLX; `define role|accesspolicy|aspect|pfcg_mapping` → DCL; `managed|unmanaged|abstract|projection|interface` followed by `implementation`, `extension` or `;`, or `extend behavior for` → BDEF; `define service`, `extend service` → SRVD.
     *   In path mode, a file name that matches no pattern is error E011. In stdin mode, and for the ADT language ID `acds`, an unmatched name falls back to content sniffing.
     *   If sniffing finds nothing, the result is error E010 "language not detected", and the input is left untouched.
-3.  **Lex (lossless).** Every byte of the input belongs to exactly one token or one piece of trivia (whitespace, newline, comment). Each token records its kind, its text, its byte span and a flag `glued` that is true when no whitespace separates it from the previous token. The `glued` flag is never changed by the printer.
+3.  **Lex (lossless).** The lexers are those of `abap-syntax` (ADR 0002). Every byte of the input belongs to exactly one token or one piece of trivia (whitespace, newline, comment). Each token records its kind, its text, its byte span and a flag `glued` that is true when no whitespace separates it from the previous token. The `glued` flag is never changed by the printer.
     *   **ABAP lexer modes:**
         *   normal code;
         *   string templates `|…{ expr }…|`, nested, with escapes `\|`, `\{`, `\}`, `\\`;
@@ -835,9 +836,9 @@ Dependency matrix:
 
 | Manifest | Runtime dependencies | Dev dependencies |
 |---|---|---|
-| `origami_syntax` | `rowan`, `serde`, `thiserror` | — |
+| `origami_syntax` | `abap-syntax`, `rowan`, `serde`, `thiserror` | — |
 | `origami_layout` | `origami_syntax` | — |
-| `origami_abap`, `origami_cds` | `origami_syntax`, `origami_layout`, `rowan` | — |
+| `origami_abap`, `origami_cds` | `abap-syntax`, `origami_syntax`, `origami_layout`, `rowan` | — |
 | `origami_core` | the four crates above, `serde` | `criterion` |
 | `abap-origami` (CLI) | `origami_core`, `clap`, `serde`, `serde_json`, `toml`, `semver`, `ignore`, `rayon`, `tempfile`, `similar` | `assert_cmd`, `jsonschema` |
 | `xtask` | `origami_core`, `serde`, `serde_json`, `toml` | — |
