@@ -826,7 +826,7 @@ All paths are relative to the repository root. The repository is a Cargo workspa
 Fixed technical choices:
 
 *   **Toolchain:** Rust edition 2024. The toolchain is pinned in `rust-toolchain.toml` to the stable release current at the start of M0. MSRV = that version. Fuzzing uses nightly (item 79).
-*   **Node:** Node 22 for every Node package.
+*   **Node:** Node 24 for the VS Code extension (`@vscode/test-electron` needs 24.5 or newer), Node 22 for the CI tools.
 *   **Extension tooling:** TypeScript 5, bundled with `esbuild`, tested with `@vscode/test-electron`. Minimal edits are computed with `diff` (jsdiff).
 *   **Release profile:** `lto = "fat"`, `codegen-units = 1`, `panic = "unwind"` (required so the core can catch panics).
 *   **Dependency versions:** each dependency is taken at its latest release on the M0 start date and recorded in `Cargo.lock` / `package-lock.json`. `[workspace.dependencies]` states `major.minor`.
