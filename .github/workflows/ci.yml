@@ -108,6 +108,25 @@ jobs:
           cargo llvm-cov --workspace --exclude xtask
           --features origami_core/fault-injection --fail-under-lines 85
 
+  # korsai (https://github.com/PfauLabs/korsai): whole-workspace checks that
+  # rustc and Clippy cannot make, such as dropped errors, copied functions and
+  # code only tests use. Findings are annotations on the pull request. The
+  # rules are set in Cargo.toml, `[workspace.metadata.korsai]`.
+  korsai:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/korsai
+          key: korsai-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: korsai-
+      - uses: PfauLabs/korsai@5c12e63e6b950e4ce565df678099411726da413f # v0.21.1
+
   corpus:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

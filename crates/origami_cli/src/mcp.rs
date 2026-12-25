@@ -203,7 +203,7 @@ pub fn serve() -> i32 {
                 }
             },
             Event::TooLong(start) => Some(error(
-                id_in(&start),
+                &id_in(&start),
                 -32600,
                 &format!(
                     "Message too long: more than {} MiB on one line; nothing was done. Send smaller sources, or use format_files with paths for large files.",
@@ -212,7 +212,7 @@ pub fn serve() -> i32 {
             )),
             Event::Line(line) if line.trim_ascii().is_empty() => None,
             Event::Line(line) => match serde_json::from_slice::<Value>(&line) {
-                Err(e) => Some(error(Value::Null, -32700, &format!("Parse error: {e}"))),
+                Err(e) => Some(error(&Value::Null, -32700, &format!("Parse error: {e}"))),
                 Ok(msg) if msg["method"] == "notifications/cancelled" => {
                     let id = &msg["params"]["requestId"];
                     if running.as_ref().is_some_and(|r| &r.id == id)
@@ -227,7 +227,7 @@ pub fn serve() -> i32 {
                 Ok(msg) if msg["method"] == "tools/call" && msg.get("id").is_some() => {
                     if queue.len() >= MAX_QUEUE {
                         Some(error(
-                            msg["id"].clone(),
+                            &msg["id"],
                             BUSY,
                             &format!(
                                 "Server busy: {MAX_QUEUE} calls are already waiting; nothing was done. Call again when earlier calls have finished."
@@ -289,7 +289,7 @@ fn start(
     let worker = move || {
         let reply = crate::panic::catch(|| handle(&msg, &cancel))
             .map(|r| r.unwrap_or(Value::Null))
-            .unwrap_or_else(|m| error(id, -32603, &format!("Internal error (X002): {m}")));
+            .unwrap_or_else(|m| error(&id, -32603, &format!("Internal error (X002): {m}")));
         let _ = tx.send(Event::Done { seq, reply });
     };
     match std::thread::Builder::new()
@@ -298,7 +298,7 @@ fn start(
     {
         Ok(_) => Ok(running),
         Err(e) => Err(error(
-            running.id,
+            &running.id,
             -32603,
             &format!("Internal error: cannot start a worker thread: {e}"),
         )),
@@ -317,7 +317,7 @@ impl Running {
 
 fn still_running(id: Value) -> Value {
     error(
-        id,
+        &id,
         BUSY,
         "Server busy: an earlier call that was cancelled or timed out is still running and cannot be stopped yet; this call was not started, so nothing was written. Call again later.",
     )
@@ -415,7 +415,7 @@ fn id_in(start: &[u8]) -> Value {
         .unwrap_or(Value::Null)
 }
 
-fn error(id: Value, code: i64, message: &str) -> Value {
+fn error(id: &Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
@@ -462,10 +462,10 @@ fn handle(msg: &Value, cancel: &AtomicBool) -> Option<Value> {
             };
             match result {
                 Ok(r) => ok(id, r),
-                Err(m) => error(id, -32602, &m),
+                Err(m) => error(&id, -32602, &m),
             }
         }
-        _ => error(id, -32601, &format!("Method not found: {method}")),
+        _ => error(&id, -32601, &format!("Method not found: {method}")),
     })
 }
 
@@ -537,6 +537,7 @@ fn tools() -> Value {
 }
 
 fn diagnostics_json(diags: &[origami_core::Reported]) -> Value {
+    // korsai-ignore[silent-error]: plain structs always serialize
     serde_json::to_value(diags).unwrap_or(Value::Null)
 }
 
@@ -829,14 +830,14 @@ fn source_tool(a: &Value, fix: bool) -> Result<Value, String> {
     let diags = diagnostics_json(&r.diagnostics);
     Ok(match (&r.status, r.output) {
         (Status::Formatted | Status::Unchanged, Some(out)) => {
-            let text = String::from_utf8_lossy(&out).into_owned();
-            let mut content = vec![json!({"type": "text", "text": text.clone()})];
+            let text = String::from_utf8_lossy(&out);
+            let mut content = vec![json!({"type": "text", "text": text})];
             let mut structured = json!({"source": text, "changed": r.changed, "status": r.status, "diagnostics": diags});
             if let Some(f) = &fixed {
                 let mut tally = Tally::default();
                 tally.add(f, &r.diagnostics);
                 let summary = tally.summary();
-                content.push(json!({"type": "text", "text": summary.clone()}));
+                content.push(json!({"type": "text", "text": summary}));
                 structured["rules"] = json!(f.rules);
                 structured["rewrites"] = f.rewrites_json();
                 structured["summary"] = json!(summary);
@@ -872,6 +873,7 @@ fn outside_cwd<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Vec<String> {
             let mut base = abs.as_path();
             let mut rest = Vec::new();
             let resolved = loop {
+                // korsai-ignore[silent-error]: a path that does not exist is resolved through its parent
                 if let Ok(c) = base.canonicalize() {
                     break Some(c);
                 }

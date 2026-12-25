@@ -2,7 +2,7 @@
 //! (docs/REWRITES.md).
 
 use super::blocks::Blocks;
-use super::shared::{contains_ci, contains_word};
+use super::shared::reads_system_fields;
 use super::terms::Terms;
 use crate::{Edit, Item, Step};
 use origami_abap::kinds::*;
@@ -160,20 +160,6 @@ fn field_symbol(terms: &Terms, i: usize, limit: usize) -> Option<usize> {
         && (i + 1..=i + 3).all(|k| terms.glued(k))
         && (i + 4 == limit || !terms.glued(i + 4)))
     .then_some(i + 4)
-}
-
-/// Condition 6: whether the file reads `sy-tfill` or `sy-tleng` in any way
-/// the tokens show.
-fn reads_system_fields(step: &Step, terms: &Terms) -> bool {
-    (0..step.tokens().len()).any(|i| {
-        let text = terms.text(i);
-        contains_ci(text, "-tfill")
-            || contains_ci(text, "-tleng")
-            || (terms.kind(i) == WORD
-                && (text.eq_ignore_ascii_case("sy") || text.eq_ignore_ascii_case("syst")))
-            || (terms.kind(i) == OPAQUE
-                && (contains_word(text, "sy") || contains_word(text, "syst")))
-    })
 }
 
 /// Conditions 5, 7 and 8.

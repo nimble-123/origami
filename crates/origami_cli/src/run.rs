@@ -99,6 +99,7 @@ pub fn run(args: &Args) -> i32 {
 /// (`| head -c1`) is a normal end, as in path mode.
 fn print_stdout(text: &str) {
     let mut stdout = std::io::stdout().lock();
+    // korsai-ignore[silent-error]: a reader that has gone away is a normal end
     let _ = stdout
         .write_all(text.as_bytes())
         .and_then(|_| stdout.flush());
@@ -451,6 +452,7 @@ fn complete(input: &[u8], diags: &mut [Reported]) {
     if diags.iter().any(|d| d.code == Code::E005) {
         let body = input.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(input);
         if let Err(e) = std::str::from_utf8(body) {
+            // korsai-ignore[silent-error]: the bytes before `valid_up_to` are valid UTF-8
             let valid = std::str::from_utf8(&body[..e.valid_up_to()]).unwrap_or_default();
             let p = report::position(valid, valid.len());
             for d in diags.iter_mut().filter(|d| d.code == Code::E005) {
@@ -715,6 +717,7 @@ fn write_diagnostics(
         fix,
     };
     let mut err = std::io::stderr().lock();
+    // korsai-ignore[silent-error]: nothing is left to report to when stderr is closed
     let _ = match format {
         DiagFormat::Human => report::human::write(&run, &mut err),
         DiagFormat::Json => report::json::write(&run, &mut err),

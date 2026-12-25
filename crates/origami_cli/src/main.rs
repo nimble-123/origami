@@ -20,6 +20,7 @@ fn main() {
         Ok(a) => a,
         Err(e) => {
             if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
+                // korsai-ignore[silent-error]: nothing is left to do when the terminal is gone
                 let _ = e.print();
                 std::process::exit(0);
             }

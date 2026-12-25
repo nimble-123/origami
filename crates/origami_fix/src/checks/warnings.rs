@@ -12,7 +12,7 @@
 //! reading (the one that reports less); each such place says so in its
 //! comment ("Reading:").
 
-use super::e5;
+use super::e5::{self, first};
 use super::terms::{free, glued, kind, text, word_in};
 use crate::Step;
 use origami_abap::kinds::{COLON, COMMA, LPAREN, OPAQUE, PERIOD, PRAGMA, SELECTOR, WORD};
@@ -109,14 +109,6 @@ fn count(file: usize, body: usize) {
         let (f, p) = b.get();
         b.set((f + file, p + body));
     });
-}
-
-/// The first token of statement `s` that is not a pragma.
-pub(super) fn first(step: &Step, s: usize) -> usize {
-    let r = &step.statements[s];
-    r.clone()
-        .find(|&k| kind(step, k) != PRAGMA)
-        .unwrap_or(r.start)
 }
 
 /// The name of the method that the `METHOD` statement `o` opens: the token

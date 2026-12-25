@@ -319,8 +319,8 @@ impl Writer<'_> {
             if k > 0 {
                 self.new_token(".", true);
             }
-            let text = self.r.text(t).to_string();
-            self.new_token(&text, k > 0 || first_glued);
+            let text = self.r.text(t);
+            self.new_token(text, k > 0 || first_glued);
         }
     }
 
@@ -329,7 +329,7 @@ impl Writer<'_> {
         let mut at = 0;
         let mut first = true;
         while at < m.len() {
-            let head = self.r.text(m[at].0[0]).to_string();
+            let head = self.r.text(m[at].0[0]);
             let mut end = at + 1;
             while end < m.len() && self.r.text(m[end].0[0]) == head {
                 end += 1;
@@ -393,7 +393,7 @@ fn canonical(
         out: Vec::new(),
         ok: true,
     };
-    let intro = r.text(introducer).to_string();
+    let intro = r.text(introducer);
     let mut at = 0;
     let mut first = true;
     while at < leaves.len() {
@@ -410,7 +410,7 @@ fn canonical(
         }
         let group = &leaves[at..end];
         at = end;
-        w.new_token(&intro, first && first_glued);
+        w.new_token(intro, first && first_glued);
         first = false;
         if group.len() == 1 {
             w.path(&group[0].path, true);
