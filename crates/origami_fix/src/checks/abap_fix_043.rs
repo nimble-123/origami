@@ -6,9 +6,10 @@
 //! and message (043.finding).
 
 use super::context::elements;
+use super::e5::first;
 use super::e5::{self, Section};
 use super::terms::{free, glued, kind, text, word_in};
-use super::warnings::{self, class_of, first, marked, marking_tokens, method_name};
+use super::warnings::{self, class_of, marked, marking_tokens, method_name};
 use crate::{Finding, Step, Violation};
 use origami_abap::kinds::{LPAREN, PRAGMA, RPAREN, WORD};
 use std::ops::Range;

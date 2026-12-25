@@ -319,7 +319,7 @@ fn opens(step: &Step, s: usize) -> bool {
 }
 
 /// The first token of statement `s` that is not a pragma.
-fn first(step: &Step, s: usize) -> usize {
+pub(super) fn first(step: &Step, s: usize) -> usize {
     let r = &step.statements[s];
     r.clone()
         .find(|&i| kind(step, i) != origami_abap::kinds::PRAGMA)

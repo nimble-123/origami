@@ -81,6 +81,7 @@ fn is_number_up_to_max(terms: &Terms, i: usize) -> bool {
         return false;
     }
     let digits = text.trim_start_matches('0');
+    // korsai-ignore[silent-error]: at most ten digits always fit a u64
     digits.len() <= 10 && digits.parse::<u64>().unwrap_or(0) <= MAX_I
 }
 

@@ -161,6 +161,7 @@ pub unsafe extern "C" fn fix(
     // SAFETY: both pointers come from `alloc` and JavaScript wrote the bytes.
     let (input, cfg) = unsafe { (take_buffer(ptr, len), take_buffer(cfg_ptr, cfg_len)) };
     let source = String::from_utf8_lossy(&input[..len]);
+    // korsai-ignore[silent-error]: the page writes this JSON itself; without it no rule runs
     let cfg: Value = serde_json::from_slice(&cfg[..cfg_len]).unwrap_or(Value::Null);
     let rules: Vec<&str> = cfg["rules"]
         .as_array()

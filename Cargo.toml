@@ -46,7 +46,7 @@ tempfile = "3.27"
 similar = { version = "3.2", features = ["inline"] }
 criterion = "0.8"
 assert_cmd = "2.2"
-jsonschema = { version = "0.65", default-features = false }
+jsonschema = { version = "0.66", default-features = false }
 unicode-general-category = "1.1"
 
 [workspace.lints.rust]
@@ -54,6 +54,19 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+
+# korsai (https://github.com/PfauLabs/korsai), run in CI: whole-workspace checks
+# that rustc and Clippy cannot make. Exceptions in the code are
+# `// korsai-ignore[<rule>]: <reason>`.
+[workspace.metadata.korsai]
+profile = "slop"
+# Errors that end up as text for a person only; no caller tells them apart.
+ignore = ["stringly-error"]
+
+# A check is written apart from its rule on purpose, so both may hold the same
+# code (docs/REWRITES.md).
+[workspace.metadata.korsai.rules.duplicate-body]
+exclude_paths = ["crates/origami_fix/src/checks/**"]
 
 [profile.release]
 lto = "fat"

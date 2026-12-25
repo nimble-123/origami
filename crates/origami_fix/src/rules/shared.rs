@@ -4,6 +4,7 @@
 //! an inline declaration and a word inside a verbatim token.
 
 use super::terms::Terms;
+use crate::Step;
 use origami_abap::kinds::*;
 use std::ops::Range;
 
@@ -153,6 +154,20 @@ pub fn contains_ci(text: &str, needle: &str) -> bool {
     text.as_bytes()
         .windows(n.len())
         .any(|w| w.eq_ignore_ascii_case(n))
+}
+
+/// Whether the file reads `sy-tfill` or `sy-tleng` in any way
+/// the tokens show.
+pub fn reads_system_fields(step: &Step, terms: &Terms) -> bool {
+    (0..step.tokens().len()).any(|i| {
+        let text = terms.text(i);
+        contains_ci(text, "-tfill")
+            || contains_ci(text, "-tleng")
+            || (terms.kind(i) == WORD
+                && (text.eq_ignore_ascii_case("sy") || text.eq_ignore_ascii_case("syst")))
+            || (terms.kind(i) == OPAQUE
+                && (contains_word(text, "sy") || contains_word(text, "syst")))
+    })
 }
 
 /// An assignment of an assignment list ("Terms"): the name token and the
