@@ -15,7 +15,6 @@ mod space;
 mod statements;
 mod stmt;
 pub mod structure;
-pub mod verbatim;
 
 use origami_layout::{PrintOptions, print_sparing};
 use origami_syntax::{

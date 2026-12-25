@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "abap-syntax"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c776062c227cafd94eb8cb87ef7d9eb182b3cfd256e4a26893549105a9168567"
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -95,42 +101,56 @@ dependencies = [
 
 [[package]]
 name = "origami_abap"
-version = "0.1.1"
+version = "0.9.0"
 dependencies = [
+ "abap-syntax",
  "origami_layout",
  "origami_syntax",
 ]
 
 [[package]]
 name = "origami_cds"
-version = "0.1.1"
+version = "0.9.0"
 dependencies = [
+ "abap-syntax",
  "origami_layout",
  "origami_syntax",
 ]
 
 [[package]]
 name = "origami_core"
-version = "0.1.1"
+version = "0.9.0"
 dependencies = [
  "origami_abap",
  "origami_cds",
+ "origami_fix",
  "origami_syntax",
  "serde",
  "similar",
 ]
 
 [[package]]
+name = "origami_fix"
+version = "0.9.0"
+dependencies = [
+ "origami_abap",
+ "origami_cds",
+ "origami_syntax",
+ "unicode-general-category",
+]
+
+[[package]]
 name = "origami_layout"
-version = "0.1.1"
+version = "0.9.0"
 dependencies = [
  "origami_syntax",
 ]
 
 [[package]]
 name = "origami_syntax"
-version = "0.1.1"
+version = "0.9.0"
 dependencies = [
+ "abap-syntax",
  "serde",
 ]
 
@@ -213,6 +233,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "unicode-general-category"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
 
 [[package]]
 name = "unicode-ident"
