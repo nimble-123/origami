@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/nimble-123/origami/compare/v0.9.0...v0.9.1) (2026-12-25)
+
+
+### Documentation
+
+* describe the shared lexer from abap-syntax ([#285](https://github.com/nimble-123/origami/issues/285)) ([7cfca12](https://github.com/nimble-123/origami/commit/7cfca1201f695dab522e1ef5e916e6450d0300fd))
+
 ## [0.9.0](https://github.com/nimble-123/origami/compare/v0.8.2...v0.9.0) (2026-12-17)
 
 
