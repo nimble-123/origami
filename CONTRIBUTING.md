@@ -27,7 +27,7 @@ show the problem are enough.
 
 ## Set up
 
-You need Rust 1.100 or newer (edition 2024). For the VS Code extension, Node 22;
+You need Rust 1.100 or newer (edition 2024). For the VS Code extension, Node 24.5 or newer;
 for the website, the `wasm32-unknown-unknown` target.
 
 ```sh
