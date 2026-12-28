@@ -115,7 +115,7 @@
     "test:e2e": "npm run build && tsc -p tsconfig.e2e.json && node out-test/test/e2e/run.js"
   },
   "dependencies": {
-    "diff": "9.0.0"
+    "diff": "10.0.1"
   },
   "overrides": {
     "@vscode/vsce": {
@@ -131,6 +131,6 @@
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.76.0"
+    "typescript-eslint": "8.77.0"
   }
 }
